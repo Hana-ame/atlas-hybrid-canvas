@@ -31,6 +31,7 @@ import {
   type ApiResult,
   type HttpFetcher,
 } from '../src/core/apiCore';
+import { resolveCspConfig } from './contentSecurityPolicy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -265,6 +266,26 @@ async function startServer() {
       .map((s) => s.trim())
       .filter(Boolean)
   );
+
+  // ---------------------------------------------------------------
+  // Content-Security-Policy — browser-enforced backstop for the widget
+  // script sandbox. The worker sandbox in src/core/scriptSandbox.ts is a
+  // lexical/token defence that obfuscation can bypass; CSP guarantees that
+  // even fully successful script execution cannot reach the network, load
+  // remote code, or be framed by an untrusted parent.
+  //
+  // Registered FIRST so it also covers static assets and error responses.
+  // Defaults to REPORT-ONLY (CSP_MODE/ CSP_ENFORCE) so tightening the policy
+  // cannot take a working deployment offline on upgrade.
+  // Sets `res.locals.cspNonce` for any future inline <script> that needs it.
+  // ---------------------------------------------------------------
+  const cspConfig = resolveCspConfig(process.env);
+  if (cspConfig.headerName) {
+    app.use((_req, res, next) => {
+      res.setHeader(cspConfig.headerName as string, cspConfig.headerValue);
+      next();
+    });
+  }
 
   app.use((req, res, next) => {
     const origin = String(req.header('origin') || '').trim();

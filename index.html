@@ -4,22 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Atlas Hybrid Canvas — React Flow × Chunk 瓦片混合画布示例</title>
-    <script>
-      (function () {
-        try {
-          var pref = window.localStorage.getItem('atlas-hybrid-canvas:theme');
-          var isDark =
-            pref === 'dark' ||
-            (pref !== 'light' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var root = document.documentElement;
-          root.classList.toggle('dark', isDark);
-          root.dataset.theme = isDark ? 'dark' : 'light';
-          root.style.colorScheme = isDark ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
+    <!-- 主题引导脚本外提，配合严格 CSP（禁止 unsafe-inline） -->
+    <script src="./theme-init.js"></script>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased overflow-hidden">
     <div id="root"></div>
