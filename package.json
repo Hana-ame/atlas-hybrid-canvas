@@ -11,7 +11,8 @@
     "test": "tsx --test tests/*.test.ts",
     "bench": "tsx scripts/benchmark.ts",
     "build:server": "esbuild server/server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.mjs",
-    "build:mcp": "esbuild server/mcpServer.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/mcp-server.mjs"
+    "build:mcp": "esbuild server/mcpServer.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/mcp-server.mjs",
+    "test:mutation": "node scripts/security-mutations.mjs"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

@@ -43,3 +43,22 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+  # 安全变异校验：把每条 CSP 不变量故意改弱，测试必须变红。
+  # CSP 是 widget 脚本沙箱的浏览器级兜底；如果它的不变量没人守，
+  # 策略会被后续改动一点点放宽，而每次放宽都「测试全绿」。
+  mutation:
+    name: Mutation / CSP invariants
+    runs-on: ubuntu-latest
+    needs: [verify]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Install dependencies
+        run: npm ci
+      - name: Show mutants
+        run: node scripts/security-mutations.mjs --list
+      - name: Every CSP invariant must be killed by a test
+        run: node scripts/security-mutations.mjs
