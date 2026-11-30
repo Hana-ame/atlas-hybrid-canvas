@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Image as ImageIcon, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { isSafeImageUrl } from '../core/mediaHelper';
+import { MediaSourcePicker } from './MediaSourcePicker';
 
 export interface ImageNodeBlockProps {
   url: string;
@@ -85,38 +86,18 @@ export function ImageNodeBlock({
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
             <ImageIcon className="h-5 w-5" />
           </div>
-          <div className="text-center text-xs font-medium text-slate-700">加载外链图片到画布</div>
-          <div className="flex w-full max-w-[320px] items-center gap-1.5">
-            <input
-              type="text"
-              value={urlDraft}
-              placeholder="粘贴图片外链（https://...）"
-              onChange={(e) => setUrlDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  applyUrl(urlDraft);
-                }
-              }}
-              className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-indigo-500"
-            />
-            <button
-              type="button"
-              onClick={() => applyUrl(urlDraft)}
-              className="shrink-0 rounded bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
-            >
-              加载
-            </button>
-          </div>
-          {safeUrl && (
-            <button
-              type="button"
-              onClick={() => setEditingSource(false)}
-              className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-200/70"
-            >
-              取消
-            </button>
-          )}
+          <div className="text-center text-xs font-medium text-slate-700">加载图片（外链或直接上传）</div>
+          <MediaSourcePicker
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            placeholder="粘贴图片外链（https://...）"
+            initialUrl={urlDraft}
+            accentClass="bg-indigo-600 hover:bg-indigo-700"
+            onApplyUrl={(next) => {
+              setUrlDraft(next);
+              applyUrl(next);
+            }}
+            onCancel={safeUrl ? () => setEditingSource(false) : undefined}
+          />
           {errorMsg && <div className="text-center text-[11px] text-rose-600">{errorMsg}</div>}
         </div>
       ) : (

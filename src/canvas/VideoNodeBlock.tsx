@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Film, RefreshCw, Repeat, Volume2, VolumeX } from 'lucide-react';
 import { isSafeVideoUrl } from '../core/mediaHelper';
+import { MediaSourcePicker } from './MediaSourcePicker';
 
 const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
 
@@ -97,38 +98,18 @@ export function VideoNodeBlock({
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-50 text-rose-600">
             <Film className="h-5 w-5" />
           </div>
-          <div className="text-center text-xs font-medium text-slate-700">加载外链视频到画布</div>
-          <div className="flex w-full max-w-[340px] items-center gap-1.5">
-            <input
-              type="text"
-              value={urlDraft}
-              placeholder="粘贴 MP4 / WebM 视频外链（https://...）"
-              onChange={(e) => setUrlDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  applyUrl(urlDraft);
-                }
-              }}
-              className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-rose-500"
-            />
-            <button
-              type="button"
-              onClick={() => applyUrl(urlDraft)}
-              className="shrink-0 rounded bg-rose-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
-            >
-              加载
-            </button>
-          </div>
-          {safeUrl && (
-            <button
-              type="button"
-              onClick={() => setEditingSource(false)}
-              className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-200/70"
-            >
-              取消
-            </button>
-          )}
+          <div className="text-center text-xs font-medium text-slate-700">加载视频（外链或直接上传）</div>
+          <MediaSourcePicker
+            accept="video/mp4,video/webm,video/ogg"
+            placeholder="粘贴 MP4 / WebM 视频外链（https://...）"
+            initialUrl={urlDraft}
+            accentClass="bg-rose-600 hover:bg-rose-700"
+            onApplyUrl={(next) => {
+              setUrlDraft(next);
+              applyUrl(next);
+            }}
+            onCancel={safeUrl ? () => setEditingSource(false) : undefined}
+          />
           {errorMsg && <div className="text-center text-[11px] text-rose-600">{errorMsg}</div>}
         </div>
       ) : (

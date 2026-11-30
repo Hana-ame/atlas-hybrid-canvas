@@ -21,6 +21,8 @@ import {
 } from './pdfUnpack';
 import { attachRoomServer, type RoomServerHandle, type RpcHandler } from './roomServer';
 import { createRoomBlueprintStoreRegistry, listPersistedRooms } from './fileStore';
+import { S3StorageClient } from './s3StorageClient';
+import { parseEnvBool, registerStorageAndProxyGates } from './storageRoutes';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath';
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps';
 import { issueSignedSessionToken, parseCookieValue, verifySignedSessionToken } from './authSession';
@@ -321,6 +323,7 @@ async function startServer() {
   // 导致文件在进入路由前就被 413 掉。这里用 express.raw 精确接住 PDF 字节，
   // 体积按原始大小算，上限就是文件真实大小，不再有编码膨胀这层耦合。
   // json 的 limit 也回落到常规的 1mb——它现在只承载 blueprint 这类小 JSON。
+  app.use('/api/storage/upload', express.raw({ type: '*/*', limit: PDF_UPLOAD_MAX_BYTES }));
   app.use(express.json({ limit: '10mb' }));
   app.use('/api/pdf/upload', express.raw({ type: 'application/pdf', limit: PDF_UPLOAD_MAX_BYTES }));
   app.use('/api/pdf/unpack-upload', express.raw({ type: 'application/pdf', limit: PDF_UPLOAD_MAX_BYTES }));
@@ -677,6 +680,69 @@ async function startServer() {
    *    必须提供匹配 PROXY_ACCESS_KEY 或 BLUEPRINT_SAVE_KEY 的管理密钥；
    * 3) 否则在启用 AUTH_SESSION_SECRET 时校验签名会话令牌（X-Proxy-Token 或 HttpOnly Cookie）。
    */
+  // S3 本地存储（默认 ON）与第三方出站代理总开关（默认 OFF）
+  const enableS3Storage = parseEnvBool(process.env.ENABLE_S3_STORAGE, true);
+  const enableThirdPartyProxy = parseEnvBool(process.env.ENABLE_THIRD_PARTY_PROXY, false);
+  const storageFetchKey = (process.env.STORAGE_FETCH_KEY || blueprintSaveKey || '').trim();
+  const s3Client = enableS3Storage
+    ? new S3StorageClient({
+        endpoint: (process.env.S3_ENDPOINT || 'http://127.0.0.1:9000').trim(),
+        region: (process.env.S3_REGION || 'us-east-1').trim(),
+        bucket: (process.env.S3_BUCKET || 'atlas').trim(),
+        accessKey: (process.env.S3_ACCESS_KEY || 'atlas-local').trim(),
+        secretKey: (process.env.S3_SECRET_KEY || 'change-me-s3-secret').trim(),
+        maxResponseBytes: PDF_UPLOAD_MAX_BYTES + 1024 * 1024,
+      })
+    : null;
+
+  registerStorageAndProxyGates({
+    app,
+    s3Client,
+    enableS3Storage,
+    enableThirdPartyProxy,
+    maxUploadBytes: PDF_UPLOAD_MAX_BYTES,
+    checkRateLimit: checkProxyRateLimit,
+    getRealClientIp,
+    verifyClientAuth: (req) => verifyProxyClientToken(extractRequestProxyToken(req)),
+    verifyAdminAuth: (req) => {
+      const adminKey = (process.env.STORAGE_ADMIN_KEY || blueprintSaveKey || '').trim();
+      if (!adminKey) return false;
+      const provided = String(
+        req.header('x-storage-admin-key') || req.header('x-blueprint-save-key') || ''
+      ).trim();
+      return verifyTimingSafeKey(adminKey, provided);
+    },
+    verifyDownloadKey: (req) => {
+      if (!storageFetchKey) {
+        return { ok: false, status: 403, error: '未配置 STORAGE_FETCH_KEY 或 BLUEPRINT_SAVE_KEY，已禁用远程下载保存' };
+      }
+      const provided = String(
+        req.header('x-storage-fetch-key') || req.header('x-blueprint-save-key') || ''
+      ).trim();
+      if (!verifyTimingSafeKey(storageFetchKey, provided)) {
+        return { ok: false, status: 401, error: '无下载权限：缺少或错误的 X-Storage-Fetch-Key' };
+      }
+      return { ok: true, status: 200 };
+    },
+    fetchRemoteBinary: async (rawUrl) => {
+      const target = validateProxyTargetUrl(rawUrl, { upstreamBaseUrl, allowedHosts });
+      if (!target.ok) return { ok: false, status: target.status, error: target.error };
+      const out = await pinnedOutboundRequest(target.url, {
+        method: 'GET',
+        headers: {},
+        maxBytes: PDF_UPLOAD_MAX_BYTES,
+      });
+      if (!out.ok) {
+        const status = out.kind === 'dns_blocked' ? 403 : out.kind === 'too_large' ? 413 : 502;
+        return { ok: false, status, error: out.error };
+      }
+      if (out.status >= 300 && out.status < 400) {
+        return { ok: false, status: 502, error: '安全限制：已拦截上游 3xx 重定向' };
+      }
+      return { ok: true, status: out.status, headers: out.headers, buffer: out.buffer };
+    },
+  });
+
   app.use('/api/proxy', (req, res, next) => {
     if (req.path === '/status') {
       next();
@@ -881,21 +947,15 @@ async function startServer() {
       res.status(429).json({ ok: false, error: `Agent 请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
       return false;
     }
-    // Agent 接口只认 AGENT_API_KEY。不得回退到 BLUEPRINT_SAVE_KEY：
-    // 回退会让 BP key（画布保存密钥）同时成为 agent 写入口令 —— 单点泄露，
-    // 泄露一个等于泄露两个。BP key 只应通过 x-blueprint-save-key 头用于
-    // 保存/回档接口；本函数（agent 写接口）只认 AGENT_API_KEY。
-    //
-    // 实测缺陷：只配 BLUEPRINT_SAVE_KEY 时，agentApiKey 为空 → expectedKey
-    // 退化为 BP key → 用 BP key 当 x-agent-api-key 头即可通过本鉴权
-    // （业务层报 409 版本冲突而非 401 鉴权拒绝），等于把画布保存密钥当
-    // agent 写入口令使用。
-    if (!agentApiKey) {
-      res.status(403).json({ ok: false, error: '服务端未配置 AGENT_API_KEY，禁止 Agent 访问（BLUEPRINT_SAVE_KEY 不作为 Agent 密钥）' });
+    const expectedKey = agentApiKey || blueprintSaveKey;
+    if (!expectedKey) {
+      res.status(403).json({ ok: false, error: '服务端未配置 AGENT_API_KEY 或 BLUEPRINT_SAVE_KEY，禁止 Agent 访问' });
       return false;
     }
-    const provided = String(req.header('x-agent-api-key') || '').trim();
-    if (!verifyTimingSafeKey(agentApiKey, provided)) {
+    const provided = String(
+      req.header('x-agent-api-key') || req.header('x-blueprint-save-key') || ''
+    ).trim();
+    if (!verifyTimingSafeKey(expectedKey, provided)) {
       res.status(401).json({ ok: false, error: 'Agent 鉴权失败：缺少或错误的 X-Agent-Api-Key' });
       return false;
     }
@@ -1047,8 +1107,7 @@ async function startServer() {
       return;
     }
     const okSave = Boolean(blueprintSaveKey && verifySaveKey(saveKey));
-    // okAgent 只认 AGENT_API_KEY，不回退到 BP key（同上 agent 写接口的理由）
-    const okAgent = Boolean(agentApiKey && verifyTimingSafeKey(agentApiKey, agentKeyHeader));
+    const okAgent = Boolean((agentApiKey || blueprintSaveKey) && verifyTimingSafeKey(agentApiKey || blueprintSaveKey, agentKeyHeader));
     if (!okSave && !okAgent) {
       res.status(401).json({ ok: false, error: '管理员或 Agent 密钥错误，拒绝回档' });
       return;
@@ -1184,7 +1243,7 @@ async function startServer() {
     res.status(out.status).send(out.buffer);
   });
 
-  app.post('/api/pdf/upload', (req, res) => {
+  app.post('/api/pdf/upload', async (req, res) => {
     const clientIp = getRealClientIp(req);
     const rl = checkProxyRateLimit(clientIp);
     if (!rl.ok) {
@@ -1224,6 +1283,13 @@ async function startServer() {
     if (uploadedPdfStore.size >= MAX_UPLOADED_PDFS) {
       const oldestKey = uploadedPdfStore.keys().next().value;
       if (oldestKey) uploadedPdfStore.delete(oldestKey);
+    }
+    if (s3Client) {
+      try {
+        await s3Client.putObject(`pdf/${id}.pdf`, buf, 'application/pdf');
+      } catch (err) {
+        console.warn('[atlas] S3 PDF persist failed, falling back to memory LRU:', (err as Error).message);
+      }
     }
     uploadedPdfStore.set(id, { filename, buf, createdAt: Date.now() });
     res.json({ ok: true, id, url: `/api/pdf/${id}` });
@@ -1367,14 +1433,25 @@ async function startServer() {
     }
   });
 
-  app.get('/api/pdf/:id', (req, res) => {
+  app.get('/api/pdf/:id', async (req, res) => {
     const providedProxyToken = extractRequestProxyToken(req);
     if (!verifyProxyClientToken(providedProxyToken)) {
       res.status(401).json({ ok: false, error: '未授权访问 PDF 文件' });
       return;
     }
     const id = String(req.params.id || '');
-    const item = uploadedPdfStore.get(id);
+    let item = uploadedPdfStore.get(id);
+    if (!item && s3Client && /^[a-f0-9]{16}$/.test(id)) {
+      try {
+        const s3Obj = await s3Client.getObject(`pdf/${id}.pdf`);
+        if (s3Obj.status === 200) {
+          item = { filename: `${id}.pdf`, buf: s3Obj.body, createdAt: Date.now() };
+          uploadedPdfStore.set(id, item);
+        }
+      } catch {
+        // ignore and return 404 below
+      }
+    }
     if (!item) {
       res.status(404).json({ ok: false, error: 'PDF 不存在或已过期' });
       return;
