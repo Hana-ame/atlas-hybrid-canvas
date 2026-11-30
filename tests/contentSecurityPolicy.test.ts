@@ -46,12 +46,12 @@ test('buildCspDirectives() blocks inline script but still allows blob workers', 
   assert.equal(d['form-action'], "'self'");
 });
 
-test('buildCspDirectives() lets the canvas talk to its own API and room WebSocket', () => {
+test('buildCspDirectives() restricts default connect-src to self without wildcard ws:/wss:', () => {
   const d = buildCspDirectives({});
-  // Same-origin API and the /ws room connection must keep working.
-  assert.ok(d['connect-src'].includes("'self'"));
-  assert.ok(d['connect-src'].includes('ws:'));
-  assert.ok(d['connect-src'].includes('wss:'));
+  // Same-origin API and same-origin /ws are covered by 'self'; wildcard ws:/wss: must not be present.
+  assert.equal(d['connect-src'], "'self'");
+  assert.ok(!d['connect-src'].includes('ws:'));
+  assert.ok(!d['connect-src'].includes('wss:'));
 });
 
 test('buildCspDirectives() allows data:/blob: images for PDF pages and pasted media', () => {

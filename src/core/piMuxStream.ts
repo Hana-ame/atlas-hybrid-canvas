@@ -4,7 +4,7 @@
  *
  * Solves the browser HTTP/1.1 6-concurrent-connection limit: regardless of how many
  * `PiAgentBlock` cards are active on a Canvas, they share ONE multiplexed SSE connection
- * per `(baseUrl, adminKey)` pair, with automatic `?afterSeq=` reconnect and per-(room, nodeId) routing.
+ * per `(origin, baseUrl, adminKey)` tuple, with automatic `?afterSeq=` reconnect and per-(room, nodeId) routing.
  */
 
 export interface PiMuxEnvelope {
@@ -17,6 +17,16 @@ export interface PiMuxEnvelope {
 
 export type PiMuxListener = (envelope: PiMuxEnvelope) => void;
 
+export interface SubscribePiMuxOptions {
+  /** 默认仅允许同源（prefix === ''）自动订阅；非同源必须显式传入 true 才允许建立连接。 */
+  allowCrossOrigin?: boolean;
+}
+
+export interface SseParseState {
+  pendingId: number | null;
+  dataLines: string[];
+}
+
 interface ChannelState {
   key: string;
   baseUrl: string;
@@ -25,39 +35,64 @@ interface ChannelState {
   abortController: AbortController | null;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   connecting: boolean;
+  retryCount: number;
+  authFailed: boolean;
   /** Map of `${room}::${nodeId}` -> Set<PiMuxListener> */
   subscribers: Map<string, Set<PiMuxListener>>;
 }
 
 const channels = new Map<string, ChannelState>();
+const BASE_RECONNECT_MS = 2000;
+const MAX_RECONNECT_MS = 30_000;
 
 function makeTargetKey(room: string, nodeId: string): string {
   return `${room}::${nodeId}`;
 }
 
+function normalizeOriginForChannel(baseUrl: string): string {
+  const prefix = baseUrl.trim().replace(/\/+$/, '');
+  if (typeof window === 'undefined' || !window.location?.origin) {
+    return prefix || 'same-origin';
+  }
+  try {
+    return new URL(prefix || '/', window.location.origin).origin;
+  } catch {
+    return 'invalid-origin';
+  }
+}
+
 function makeChannelKey(baseUrl: string, adminKey: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}::${adminKey}`;
+  const prefix = baseUrl.trim().replace(/\/+$/, '');
+  const origin = normalizeOriginForChannel(prefix);
+  return `${origin}::${prefix}::${adminKey}`;
 }
 
 /**
- * Pure SSE chunk parser helper (LF-delimited SSE records) exported for unit testing.
+ * Pure SSE chunk parser helper (LF/CRLF-delimited SSE records) exported for unit testing.
+ * Maintains `pendingId` and `dataLines` across chunk boundaries and dispatches complete events on blank lines.
  */
 export function parseSseBuffer(
   buffer: string,
   currentEvent: string,
-  onEvent: (eventName: string, data: string, id: number | null) => void
-): { remaining: string; currentEvent: string } {
+  onEvent: (eventName: string, data: string, id: number | null) => void,
+  state?: SseParseState
+): { remaining: string; currentEvent: string; pendingId: number | null; dataLines: string[] } {
   let buf = buffer;
   let evName = currentEvent;
-  let pendingId: number | null = null;
+  let pendingId: number | null = state ? state.pendingId : null;
+  let dataLines: string[] = state ? [...state.dataLines] : [];
   let idx: number;
 
   while ((idx = buf.indexOf('\n')) !== -1) {
     const rawLine = buf.slice(0, idx).replace(/\r$/, '');
     buf = buf.slice(idx + 1);
     if (!rawLine) {
+      if (dataLines.length > 0) {
+        onEvent(evName, dataLines.join('\n'), pendingId);
+      }
       evName = 'message';
       pendingId = null;
+      dataLines = [];
       continue;
     }
     if (rawLine.startsWith(':')) continue;
@@ -65,13 +100,14 @@ export function parseSseBuffer(
       const n = Number(rawLine.slice(3).trim());
       if (Number.isFinite(n) && n >= 0) pendingId = Math.floor(n);
     } else if (rawLine.startsWith('event:')) {
-      evName = rawLine.slice(6).trim();
+      evName = rawLine.slice(6).trim() || 'message';
     } else if (rawLine.startsWith('data:')) {
-      onEvent(evName, rawLine.slice(5).trim(), pendingId);
+      const value = rawLine.slice(5);
+      dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
     }
   }
 
-  return { remaining: buf, currentEvent: evName };
+  return { remaining: buf, currentEvent: evName, pendingId, dataLines };
 }
 
 function countTotalSubscribers(ch: ChannelState): number {
@@ -80,24 +116,34 @@ function countTotalSubscribers(ch: ChannelState): number {
   return total;
 }
 
-function scheduleReconnect(ch: ChannelState, delayMs = 2000): void {
-  if (ch.reconnectTimer || countTotalSubscribers(ch) === 0) return;
+function clearReconnectTimer(ch: ChannelState): void {
+  if (ch.reconnectTimer) {
+    clearTimeout(ch.reconnectTimer);
+    ch.reconnectTimer = null;
+  }
+}
+
+function scheduleReconnect(ch: ChannelState): void {
+  if (ch.reconnectTimer || ch.authFailed || countTotalSubscribers(ch) === 0) return;
+  const delayMs = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * Math.pow(2, ch.retryCount));
+  ch.retryCount += 1;
   ch.reconnectTimer = setTimeout(() => {
     ch.reconnectTimer = null;
-    if (countTotalSubscribers(ch) > 0) {
+    if (!ch.authFailed && countTotalSubscribers(ch) > 0) {
       void startChannelLoop(ch);
     }
   }, delayMs);
 }
 
 async function startChannelLoop(ch: ChannelState): Promise<void> {
-  if (ch.connecting || countTotalSubscribers(ch) === 0) return;
+  if (ch.connecting || ch.authFailed || countTotalSubscribers(ch) === 0) return;
+  clearReconnectTimer(ch);
   ch.connecting = true;
   const ac = new AbortController();
   ch.abortController = ac;
 
   try {
-    const prefix = ch.baseUrl.replace(/\/+$/, '');
+    const prefix = ch.baseUrl.trim().replace(/\/+$/, '');
     const url = `${prefix}/pi/admin/events/stream?afterSeq=${ch.lastSeq}`;
     const resp = await fetch(url, {
       method: 'GET',
@@ -107,40 +153,53 @@ async function startChannelLoop(ch: ChannelState): Promise<void> {
       },
       signal: ac.signal,
     });
+    if (resp.status === 401 || resp.status === 403) {
+      // 认证或权限失败立即停止重连，避免无限重试
+      ch.authFailed = true;
+      return;
+    }
     if (!resp.ok || !resp.body) {
       return;
     }
 
+    ch.retryCount = 0;
     const reader = resp.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let currentEvent = 'message';
+    let parseState: SseParseState = { pendingId: null, dataLines: [] };
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const parsed = parseSseBuffer(buffer, currentEvent, (eventName, dataStr, id) => {
-        if (id !== null && id > ch.lastSeq) ch.lastSeq = id;
-        if (eventName !== 'mux_event') return;
-        try {
-          const env = JSON.parse(dataStr) as PiMuxEnvelope;
-          if (!env || typeof env.room !== 'string' || typeof env.nodeId !== 'string') return;
-          const targetListeners = ch.subscribers.get(makeTargetKey(env.room, env.nodeId));
-          if (!targetListeners) return;
-          for (const fn of Array.from(targetListeners)) {
-            try {
-              fn(env);
-            } catch {
-              // isolate individual card listener errors
+      const parsed = parseSseBuffer(
+        buffer,
+        currentEvent,
+        (eventName, dataStr, id) => {
+          if (id !== null && id > ch.lastSeq) ch.lastSeq = id;
+          if (eventName !== 'mux_event') return;
+          try {
+            const env = JSON.parse(dataStr) as PiMuxEnvelope;
+            if (!env || typeof env.room !== 'string' || typeof env.nodeId !== 'string') return;
+            const targetListeners = ch.subscribers.get(makeTargetKey(env.room, env.nodeId));
+            if (!targetListeners) return;
+            for (const fn of Array.from(targetListeners)) {
+              try {
+                fn(env);
+              } catch {
+                // isolate individual card listener errors
+              }
             }
+          } catch {
+            // ignore malformed payload
           }
-        } catch {
-          // ignore malformed payload
-        }
-      });
+        },
+        parseState
+      );
       buffer = parsed.remaining;
       currentEvent = parsed.currentEvent;
+      parseState = { pendingId: parsed.pendingId, dataLines: parsed.dataLines };
     }
   } catch {
     // aborted or transient network disconnect
@@ -149,14 +208,15 @@ async function startChannelLoop(ch: ChannelState): Promise<void> {
       ch.abortController = null;
     }
     ch.connecting = false;
-    if (countTotalSubscribers(ch) > 0 && !ac.signal.aborted) {
-      scheduleReconnect(ch, 2000);
+    if (countTotalSubscribers(ch) > 0 && !ac.signal.aborted && !ch.authFailed) {
+      scheduleReconnect(ch);
     }
   }
 }
 
 /**
  * Subscribes a `PiAgentBlock` card to the shared multiplexed SSE stream.
+ * Defaults to same-origin (`prefix === ''`) only unless `options.allowCrossOrigin` is explicitly true.
  * Returns an unsubscribe function that tears down the shared connection once the last card unsubscribes.
  */
 export function subscribePiMux(
@@ -164,22 +224,29 @@ export function subscribePiMux(
   adminKey: string,
   room: string,
   nodeId: string,
-  listener: PiMuxListener
+  listener: PiMuxListener,
+  options?: SubscribePiMuxOptions
 ): () => void {
   const trimmedKey = adminKey.trim();
   if (!trimmedKey) return () => {};
+  const prefix = baseUrl.trim().replace(/\/+$/, '');
+  if (prefix !== '' && !options?.allowCrossOrigin) {
+    return () => {};
+  }
 
-  const chKey = makeChannelKey(baseUrl, trimmedKey);
+  const chKey = makeChannelKey(prefix, trimmedKey);
   let ch = channels.get(chKey);
   if (!ch) {
     ch = {
       key: chKey,
-      baseUrl,
+      baseUrl: prefix,
       adminKey: trimmedKey,
       lastSeq: 0,
       abortController: null,
       reconnectTimer: null,
       connecting: false,
+      retryCount: 0,
+      authFailed: false,
       subscribers: new Map(),
     };
     channels.set(chKey, ch);
@@ -192,6 +259,11 @@ export function subscribePiMux(
     ch.subscribers.set(tKey, set);
   }
   set.add(listener);
+
+  // 新订阅前清理挂起的重连定时器并重置重试状态
+  clearReconnectTimer(ch);
+  ch.authFailed = false;
+  ch.retryCount = 0;
 
   if (!ch.connecting && !ch.abortController) {
     void startChannelLoop(ch);
@@ -206,10 +278,7 @@ export function subscribePiMux(
       if (targetSet.size === 0) existing.subscribers.delete(tKey);
     }
     if (countTotalSubscribers(existing) === 0) {
-      if (existing.reconnectTimer) {
-        clearTimeout(existing.reconnectTimer);
-        existing.reconnectTimer = null;
-      }
+      clearReconnectTimer(existing);
       existing.abortController?.abort();
       existing.abortController = null;
       channels.delete(chKey);

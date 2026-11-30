@@ -2,7 +2,7 @@
  * @file storageRoutes.ts
  * @description 统一上传/存储路由与第三方代理开关：
  * - ENABLE_S3_STORAGE: 默认 true（on）
- * - ENABLE_THIRD_PARTY_PROXY: 默认 false（off），控制 /api/proxy、/api/proxy/binary 及 /api/storage/fetch-url
+ * - ENABLE_THIRD_PARTY_PROXY: 默认 false（off），控制 /api/proxy、/api/proxy/binary、/api/pdf/unpack 及 /api/storage/fetch-url
  * 安全加固：
  * - 上传魔数头校验（PNG/JPEG/WebP/GIF/MP4/WebM/OGG/PDF），拒绝伪装 HTML/SVG；
  * - 读取端强制鉴权 + X-Content-Type-Options: nosniff + 单区间 Range 校验；
@@ -121,6 +121,12 @@ export interface StorageRoutesDeps {
   >;
 }
 
+const asyncHandler = (
+  fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>
+): express.RequestHandler => (req, res, next) => {
+  void fn(req, res, next).catch(next);
+};
+
 export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   const {
     app,
@@ -162,6 +168,18 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     next();
   });
 
+  // 1.5) POST /api/pdf/unpack 同样发起第三方出站拉取，纳入 ENABLE_THIRD_PARTY_PROXY 总开关管控
+  app.post('/api/pdf/unpack', (_req, res, next) => {
+    if (!enableThirdPartyProxy) {
+      res.status(403).json({
+        ok: false,
+        error: '第三方出站代理接口默认已关闭（如需启用请设置 ENABLE_THIRD_PARTY_PROXY=true）',
+      });
+      return;
+    }
+    next();
+  });
+
   // 2) 前端能力探测接口：控件据此决定是否展示「直接上传」按钮
   app.get('/api/storage/status', (_req, res) => {
     res.json({
@@ -174,7 +192,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   });
 
   // 3) 画布统一文件上传接口（图片 / 视频 / PDF / 附件 -> s3-proxy）
-  app.post('/api/storage/upload', async (req, res) => {
+  app.post('/api/storage/upload', asyncHandler(async (req, res) => {
     if (!enableS3Storage || !s3Client) {
       res.status(503).json({ ok: false, error: 'S3 文件存储未启用（ENABLE_S3_STORAGE=false）' });
       return;
@@ -243,10 +261,10 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     } catch (err) {
       res.status(502).json({ ok: false, error: `写入 S3 存储失败：${(err as Error).message}` });
     }
-  });
+  }));
 
   // 4) 远程 URL 下载保存到 S3（需同时开启第三方代理开关 + 拥有下载权限密钥）
-  app.post('/api/storage/fetch-url', async (req, res) => {
+  app.post('/api/storage/fetch-url', asyncHandler(async (req, res) => {
     if (!enableS3Storage || !s3Client) {
       res.status(503).json({ ok: false, error: 'S3 文件存储未启用' });
       return;
@@ -283,7 +301,12 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     const spec = ALLOWED_UPLOAD_MIMES.get(finalMime) ?? { ext: 'bin', category: 'file' as const };
     const id = crypto.randomBytes(12).toString('hex');
     const key = `downloads/${spec.category}/${id}.${spec.ext}`;
-    await s3Client.putObject(key, fetched.buffer, finalMime);
+    try {
+      await s3Client.putObject(key, fetched.buffer, finalMime);
+    } catch (err) {
+      res.status(502).json({ ok: false, error: `写入 S3 存储失败：${(err as Error).message}` });
+      return;
+    }
     res.json({
       ok: true,
       key,
@@ -292,10 +315,10 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
       size: fetched.buffer.byteLength,
       url: `/api/storage/files/${key}`,
     });
-  });
+  }));
 
   // 5) 统一文件读取（带鉴权 + Range 断点续传 + nosniff，供 <img> / <video> / PDF 使用）
-  app.get('/api/storage/files/*', async (req, res) => {
+  app.get('/api/storage/files/*', asyncHandler(async (req, res) => {
     if (!enableS3Storage || !s3Client) {
       res.status(503).json({ ok: false, error: 'S3 文件存储未启用' });
       return;
@@ -330,6 +353,9 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
       res.setHeader('Content-Type', safe.contentType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Disposition', safe.disposition);
+      if (isAdminWebPath) {
+        res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
+      }
       res.setHeader('Accept-Ranges', 'bytes');
       if (obj.headers['content-range']) res.setHeader('Content-Range', obj.headers['content-range']);
       if (obj.headers['etag']) res.setHeader('ETag', obj.headers['etag']);
@@ -338,5 +364,5 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     } catch (err) {
       res.status(502).json({ ok: false, error: `读取 S3 存储失败：${(err as Error).message}` });
     }
-  });
+  }));
 }

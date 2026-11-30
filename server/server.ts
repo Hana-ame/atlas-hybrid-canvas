@@ -297,7 +297,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, X-Proxy-Token, X-Proxy-Access-Key, X-Agent-Api-Key, X-Blueprint-Save-Key, X-Room-Path'
+        'Content-Type, X-Proxy-Token, X-Proxy-Access-Key, X-Agent-Api-Key, X-Blueprint-Save-Key, X-Room-Path, X-Storage-Admin-Key, X-Storage-Fetch-Key, X-Pdf-Filename, X-File-Name'
       );
       res.setHeader('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
@@ -743,11 +743,7 @@ async function startServer() {
     },
   });
 
-  app.use('/api/proxy', (req, res, next) => {
-    if (req.path === '/status') {
-      next();
-      return;
-    }
+  const requireProxyAdminAuth: express.RequestHandler = (req, res, next) => {
     const providedAccessKey = String(
       req.header('x-proxy-access-key') || req.header('x-blueprint-save-key') || ''
     ).trim();
@@ -789,6 +785,14 @@ async function startServer() {
       return;
     }
     next();
+  };
+
+  app.use('/api/proxy', (req, res, next) => {
+    if (req.path === '/status') {
+      next();
+      return;
+    }
+    requireProxyAdminAuth(req, res, next);
   });
 
   /**
@@ -1194,10 +1198,35 @@ async function startServer() {
   }
 
   // 2.5) 二进制 PDF 代理转发与上传托管（复用同套 SSRF、限流与可选令牌鉴权）
-  const uploadedPdfStore = new Map<string, { filename: string; buf: Buffer; createdAt: number }>();
+  type UploadedPdfEntry = { filename: string; buf: Buffer; createdAt: number };
+  const uploadedPdfStore = new Map<string, UploadedPdfEntry>();
   const MAX_UPLOADED_PDFS = 20;
+  const MAX_UPLOADED_PDF_TOTAL_BYTES = 256 * 1024 * 1024;
+  let uploadedPdfTotalBytes = 0;
 
-  app.get('/api/proxy/binary', async (req, res) => {
+  const putUploadedPdf = (id: string, item: UploadedPdfEntry): void => {
+    const existing = uploadedPdfStore.get(id);
+    if (existing) {
+      uploadedPdfTotalBytes -= existing.buf.byteLength;
+      uploadedPdfStore.delete(id);
+    }
+    const itemBytes = item.buf.byteLength;
+    while (
+      uploadedPdfStore.size > 0 &&
+      (uploadedPdfStore.size >= MAX_UPLOADED_PDFS ||
+        uploadedPdfTotalBytes + itemBytes > MAX_UPLOADED_PDF_TOTAL_BYTES)
+    ) {
+      const oldestKey = uploadedPdfStore.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = uploadedPdfStore.get(oldestKey);
+      uploadedPdfStore.delete(oldestKey);
+      if (oldest) uploadedPdfTotalBytes -= oldest.buf.byteLength;
+    }
+    uploadedPdfStore.set(id, item);
+    uploadedPdfTotalBytes = Math.max(0, uploadedPdfTotalBytes + itemBytes);
+  };
+
+  app.get('/api/proxy/binary', asyncHandler(async (req, res) => {
     const clientIp = getRealClientIp(req);
     const rl = checkProxyRateLimit(clientIp);
     if (!rl.ok) {
@@ -1241,9 +1270,9 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Disposition', 'inline');
     res.status(out.status).send(out.buffer);
-  });
+  }));
 
-  app.post('/api/pdf/upload', async (req, res) => {
+  app.post('/api/pdf/upload', asyncHandler(async (req, res) => {
     const clientIp = getRealClientIp(req);
     const rl = checkProxyRateLimit(clientIp);
     if (!rl.ok) {
@@ -1280,10 +1309,6 @@ async function startServer() {
       // 未编码的原始头值，保持原样
     }
     const filename = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'document.pdf';
-    if (uploadedPdfStore.size >= MAX_UPLOADED_PDFS) {
-      const oldestKey = uploadedPdfStore.keys().next().value;
-      if (oldestKey) uploadedPdfStore.delete(oldestKey);
-    }
     if (s3Client) {
       try {
         await s3Client.putObject(`pdf/${id}.pdf`, buf, 'application/pdf');
@@ -1291,22 +1316,24 @@ async function startServer() {
         console.warn('[atlas] S3 PDF persist failed, falling back to memory LRU:', (err as Error).message);
       }
     }
-    uploadedPdfStore.set(id, { filename, buf, createdAt: Date.now() });
+    putUploadedPdf(id, { filename, buf, createdAt: Date.now() });
     res.json({ ok: true, id, url: `/api/pdf/${id}` });
-  });
+  }));
 
-  // 解包远程 PDF URL 为逐页 PNG 图片（严格复用 SSRF/3xx/50MB 流式上限校验，且不与超时 controller 共用）
-  app.post('/api/pdf/unpack', async (req, res) => {
+  // 解包远程 PDF URL 为逐页 PNG 图片（受 ENABLE_THIRD_PARTY_PROXY 与 requireProxyAdminAuth 双重管控，复用 SSRF/3xx/50MB 流式上限校验）
+  app.post('/api/pdf/unpack', requireProxyAdminAuth, asyncHandler(async (req, res) => {
+    if (!enableThirdPartyProxy) {
+      res.status(403).json({
+        ok: false,
+        error: '第三方出站代理接口默认已关闭（如需启用请设置 ENABLE_THIRD_PARTY_PROXY=true）',
+      });
+      return;
+    }
     const clientIp = getRealClientIp(req);
     const rl = checkProxyRateLimit(clientIp);
     if (!rl.ok) {
       res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
       res.status(429).json({ ok: false, error: `请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
-      return;
-    }
-    const providedProxyToken = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(providedProxyToken)) {
-      res.status(401).json({ ok: false, error: '未授权解包请求' });
       return;
     }
     const rawUrl = String((req.body as { url?: unknown } | undefined)?.url || '').trim();
@@ -1356,10 +1383,10 @@ async function startServer() {
       console.error('[Atlas] PDF unpack error:', err);
       res.status(502).json({ ok: false, error: 'PDF 渲染或解包失败' });
     }
-  });
+  }));
 
   // 解包上传的本地 PDF 二进制为逐页 PNG 图片
-  app.post('/api/pdf/unpack-upload', async (req, res) => {
+  app.post('/api/pdf/unpack-upload', asyncHandler(async (req, res) => {
     const clientIp = getRealClientIp(req);
     const rl = checkProxyRateLimit(clientIp);
     if (!rl.ok) {
@@ -1393,7 +1420,7 @@ async function startServer() {
       console.error('[Atlas] PDF upload unpack error:', err);
       res.status(400).json({ ok: false, error: 'PDF 渲染或解包失败' });
     }
-  });
+  }));
 
   app.get('/api/pdf/:id/meta', (req, res) => {
     const providedProxyToken = extractRequestProxyToken(req);
@@ -1409,7 +1436,7 @@ async function startServer() {
     res.json({ ok: true, ...meta });
   });
 
-  app.get('/api/pdf/:id/page/:page', async (req, res) => {
+  app.get('/api/pdf/:id/page/:page', asyncHandler(async (req, res) => {
     const providedProxyToken = extractRequestProxyToken(req);
     if (!verifyProxyClientToken(providedProxyToken)) {
       res.status(401).json({ ok: false, error: '未授权访问 PDF 页面' });
@@ -1431,9 +1458,9 @@ async function startServer() {
       console.error('[Atlas] PDF page render error:', err);
       res.status(502).json({ ok: false, error: 'PDF 页面渲染失败' });
     }
-  });
+  }));
 
-  app.get('/api/pdf/:id', async (req, res) => {
+  app.get('/api/pdf/:id', asyncHandler(async (req, res) => {
     const providedProxyToken = extractRequestProxyToken(req);
     if (!verifyProxyClientToken(providedProxyToken)) {
       res.status(401).json({ ok: false, error: '未授权访问 PDF 文件' });
@@ -1446,7 +1473,7 @@ async function startServer() {
         const s3Obj = await s3Client.getObject(`pdf/${id}.pdf`);
         if (s3Obj.status === 200) {
           item = { filename: `${id}.pdf`, buf: s3Obj.body, createdAt: Date.now() };
-          uploadedPdfStore.set(id, item);
+          putUploadedPdf(id, item);
         }
       } catch {
         // ignore and return 404 below
@@ -1456,14 +1483,12 @@ async function startServer() {
       res.status(404).json({ ok: false, error: 'PDF 不存在或已过期' });
       return;
     }
-    // Map 按插入顺序迭代，只 delete+set 才能把命中项移到队尾，实现真正的 LRU；
-    // 否则淘汰的永远是「最早上传」而不是「最久未访问」的那份。
-    uploadedPdfStore.delete(id);
-    uploadedPdfStore.set(id, item);
+    // Map 按插入顺序迭代，通过 putUploadedPdf 移到队尾并维护数量与字节上限 LRU
+    putUploadedPdf(id, item);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${item.filename}"`);
     res.send(item.buf);
-  });
+  }));
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -1503,7 +1528,12 @@ async function startServer() {
         return;
       }
       const status = typeof err.status === 'number' ? err.status : 500;
-      res.status(status).json({ ok: false, error: err.message || '服务端处理失败' });
+      if (status >= 500) {
+        console.error('[Atlas] unhandled server error:', err);
+        res.status(status).json({ ok: false, error: '服务端内部错误，请稍后重试' });
+        return;
+      }
+      res.status(status).json({ ok: false, error: err.message || '请求处理失败' });
     }
   );
 

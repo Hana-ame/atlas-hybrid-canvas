@@ -9,6 +9,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, KeyRound, Loader2, Play, RefreshCw, Terminal } from 'lucide-react';
+import { isSafeRelativePath } from '../core/urlSafety';
 
 export interface ElyfnCatalogItem {
   folder: string;
@@ -275,7 +276,8 @@ function ElyfnRunnerBlockInner({
       // 后台异步挂起 + GET /jobs/:id 轮询闭环
       if (res.status === 202 && parsedJson?.async && typeof parsedJson.jobId === 'string') {
         const jobId = parsedJson.jobId;
-        const jobUrl = `${prefix}${typeof parsedJson.statusUrl === 'string' && parsedJson.statusUrl.startsWith('/') ? parsedJson.statusUrl : `/jobs/${jobId}`}`;
+        const safeStatusPath = isSafeRelativePath(parsedJson.statusUrl) ? parsedJson.statusUrl : `/jobs/${encodeURIComponent(jobId)}`;
+        const jobUrl = `${prefix}${safeStatusPath}`;
         const pollHeaders: Record<string, string> = { Accept: 'application/json' };
         if (execKey.trim()) pollHeaders.Authorization = `Bearer ${execKey.trim()}`;
 

@@ -70,6 +70,7 @@ export interface RoomHistoryEntry extends RoomHistoryMeta {
 }
 
 export interface RoomBlueprintStore extends BlueprintStore {
+  hasInFlightWrites?: () => boolean;
   recordHistory: (
     action: RoomHistoryAction,
     opts?: { actor?: string; summary?: string; blueprint?: unknown }
@@ -136,6 +137,7 @@ function createSingleFileBlueprintStore(filePath: string, roomPath: string): Roo
   let historyEntries: RoomHistoryEntry[] = [];
   let lastBlueprintJson = '';
   let writeChain: Promise<void> = Promise.resolve();
+  let inFlightWrites = 0;
 
   const ensureLoaded = async (): Promise<void> => {
     if (loaded) return;
@@ -190,25 +192,36 @@ function createSingleFileBlueprintStore(filePath: string, roomPath: string): Roo
       blueprint,
       updatedAt: Date.now(),
     };
+    inFlightWrites += 1;
     writeChain = writeChain
       .then(() => atomicWriteJson(filePath, snap))
       .catch((err) => {
         console.error('[Atlas] persist blueprint failed:', filePath, err);
+      })
+      .finally(() => {
+        inFlightWrites = Math.max(0, inFlightWrites - 1);
       });
     return writeChain;
   };
 
   const enqueuePersistHistory = (): Promise<void> => {
     const snap = historyEntries.slice(-MAX_HISTORY_ENTRIES);
+    inFlightWrites += 1;
     writeChain = writeChain
       .then(() => atomicWriteJson(historyPath, snap))
       .catch((err) => {
         console.error('[Atlas] persist history failed:', historyPath, err);
+      })
+      .finally(() => {
+        inFlightWrites = Math.max(0, inFlightWrites - 1);
       });
     return writeChain;
   };
 
   return {
+    hasInFlightWrites() {
+      return inFlightWrites > 0;
+    },
     async readRevision() {
       await ensureLoaded();
       return revision;
@@ -390,10 +403,13 @@ export function createRoomBlueprintStoreRegistry(
       const targetFile = path.join(dataDir, 'rooms', `${roomPathToFileKey(cacheKey)}.json`);
       const created = createSingleFileBlueprintStore(targetFile, normalized);
       stores.set(cacheKey, created);
-      while (stores.size > cap) {
-        const oldest = stores.keys().next().value;
-        if (oldest === undefined) break;
-        stores.delete(oldest);
+      if (stores.size > cap) {
+        for (const [candidateKey, candidateStore] of stores.entries()) {
+          if (stores.size <= cap) break;
+          if (candidateKey === cacheKey) continue;
+          if (candidateStore.hasInFlightWrites?.()) continue;
+          stores.delete(candidateKey);
+        }
       }
       return created;
     },

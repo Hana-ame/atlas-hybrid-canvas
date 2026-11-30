@@ -55,11 +55,11 @@ type WireMessage =
   | { t: 'hello'; room: string; cid: string }
   | { t: 'state'; blueprint: Record<string, unknown> }
   | { t: 'upsert_node'; node: VersionedRecord }
-  | { t: 'delete_node'; id: string }
+  | { t: 'delete_node'; id: string; rev?: number; cid?: string }
   | { t: 'upsert_ann'; annotation: VersionedRecord }
-  | { t: 'delete_ann'; id: string }
+  | { t: 'delete_ann'; id: string; rev?: number; cid?: string }
   | { t: 'upsert_edge'; edge: VersionedRecord }
-  | { t: 'delete_edge'; id: string }
+  | { t: 'delete_edge'; id: string; rev?: number; cid?: string }
   | { t: 'rtc_offer'; from?: string; to: string; sdp: unknown }
   | { t: 'rtc_answer'; from?: string; to: string; sdp: unknown }
   | { t: 'rtc_ice'; from?: string; to: string; candidate: unknown }
@@ -97,6 +97,15 @@ const MAX_STRING_FIELD = 512 * 1024; // 单字段（正文/脚本）上限
 const HEARTBEAT_MS = 30_000;
 /** 空房间保留时长：最后一人离开后 30 分钟无人回来才回收，避免"人都走了数据就没了"。 */
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
+/** 删除墓碑保留时长与每集合上限，防止离线旧快照复活已删节点。 */
+const TOMBSTONE_TTL_MS = 10 * 60_000;
+const MAX_TOMBSTONES_PER_COLLECTION = 5000;
+
+interface TombstoneEntry {
+  rev: number;
+  cid: string;
+  deletedAt: number;
+}
 
 /**
  * LWW 裁决，与 crdt.ts 的 beats() 逐行等价：
@@ -130,10 +139,21 @@ class RoomState {
     annotations: new Map(),
     edges: new Map(),
   };
+  private readonly tombstones: Record<Collection, Map<string, TombstoneEntry>> = {
+    nodes: new Map(),
+    annotations: new Map(),
+    edges: new Map(),
+  };
 
   upsert(kind: Collection, rec: VersionedRecord): boolean {
     const bucket = this.data[kind];
+    const tombs = this.tombstones[kind];
     const id = rec.id as string;
+    const tomb = tombs.get(id);
+    if (tomb) {
+      if (!beats(rec, tomb)) return false;
+      tombs.delete(id);
+    }
     const existing = bucket.get(id);
     if (!existing) {
       if (bucket.size >= MAX_RECORDS_PER_COLLECTION) return false;
@@ -147,16 +167,49 @@ class RoomState {
     return true;
   }
 
-  remove(kind: Collection, id: string): boolean {
-    // delete 消息不带 rev/cid，无法与写入做同一套裁决。这里直接删：
-    // 删一个已被更高 rev 覆盖的记录，语义上是"用户仍然想删它"，删掉比留着更符合意图，
-    // 且后续 upsert 会用更高 rev 把它重新加回来，不会误伤正常编辑。
-    return this.data[kind].delete(id);
+  remove(kind: Collection, id: string, meta?: { rev?: number; cid?: string }): boolean {
+    const bucket = this.data[kind];
+    const tombs = this.tombstones[kind];
+    const existing = bucket.get(id);
+    const prevTomb = tombs.get(id);
+    const baseRev = Math.max(Number(existing?.rev) || 0, prevTomb?.rev ?? 0);
+    const nextTomb: TombstoneEntry =
+      typeof meta?.rev === 'number' && Number.isFinite(meta.rev)
+        ? {
+            rev: Math.max(meta.rev, baseRev),
+            cid: typeof meta.cid === 'string' && meta.cid ? meta.cid : '￿',
+            deletedAt: Date.now(),
+          }
+        : {
+            rev: baseRev,
+            cid: '￿',
+            deletedAt: Date.now(),
+          };
+    tombs.delete(id);
+    tombs.set(id, nextTomb);
+    while (tombs.size > MAX_TOMBSTONES_PER_COLLECTION) {
+      const oldestId = tombs.keys().next().value;
+      if (oldestId === undefined) break;
+      tombs.delete(oldestId);
+    }
+    return bucket.delete(id);
+  }
+
+  pruneTombstones(now = Date.now(), ttlMs = TOMBSTONE_TTL_MS): void {
+    for (const kind of COLLECTIONS) {
+      const tombs = this.tombstones[kind];
+      for (const [id, entry] of tombs.entries()) {
+        if (now - entry.deletedAt > ttlMs) {
+          tombs.delete(id);
+        }
+      }
+    }
   }
 
   replaceSnapshot(bp: Record<string, unknown>): void {
     for (const kind of COLLECTIONS) {
       this.data[kind].clear();
+      this.tombstones[kind].clear();
       const col = bp[kind];
       if (!col || typeof col !== 'object') continue;
       for (const rec of Object.values(col as Record<string, unknown>)) {
@@ -253,6 +306,21 @@ export function attachRoomServer(
   const hydratedRooms = new Set<string>();
   const hydrationPromises = new Map<string, Promise<void>>();
   const persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const persistLocks = new Map<string, Promise<void>>();
+
+  const runRoomPersistSerialized = (roomName: string, task: () => Promise<void>): Promise<void> => {
+    const prev = persistLocks.get(roomName) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(task)
+      .finally(() => {
+        if (persistLocks.get(roomName) === next) {
+          persistLocks.delete(roomName);
+        }
+      });
+    persistLocks.set(roomName, next);
+    return next;
+  };
 
   const schedulePersistRoom = (roomName: string) => {
     if (!getRoomStore || roomName === '__rpc__') return;
@@ -260,15 +328,14 @@ export function attachRoomServer(
     if (prev) clearTimeout(prev);
     const timer = setTimeout(() => {
       persistTimers.delete(roomName);
-      const st = states.get(roomName);
-      if (st) {
+      void runRoomPersistSerialized(roomName, async () => {
+        const st = states.get(roomName);
+        if (!st) return;
         const snap = st.snapshot();
         const store = getRoomStore(roomName);
-        void store
-          .writeBlueprint(snap)
-          .then(() => store.recordHistory('collab', { summary: '协同增量自动保存', blueprint: snap }))
-          .catch(() => {});
-      }
+        await store.writeBlueprint(snap);
+        await store.recordHistory('collab', { summary: '协同增量自动保存', blueprint: snap });
+      }).catch(() => {});
     }, 600);
     timer.unref?.();
     persistTimers.set(roomName, timer);
@@ -383,8 +450,10 @@ export function attachRoomServer(
           send(socket, { t: 'error', error: 'delete 缺少 id' });
           return;
         }
-        // delete 帧不带 rev/cid，直接删除（见 RoomState.remove 的说明）。
-        state.remove(kind, id);
+        // 记录带 (rev, cid) 的墓碑，防止离线旧快照复活已删记录。
+        const delRev = typeof msg.rev === 'number' && Number.isFinite(msg.rev) ? msg.rev : undefined;
+        const delCid = typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : room.members.get(socket)?.cid;
+        state.remove(kind, id, { rev: delRev, cid: delCid });
         schedulePersistRoom(room.name);
         broadcast(room, msg, socket);
         return;
@@ -485,6 +554,26 @@ export function attachRoomServer(
       return;
     }
 
+    // P1-1: 浏览器 WebSocket 握手必须校验 Origin（与 Host 同源或命中 CORS_ALLOWED_ORIGINS 白名单）
+    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
+    const origin = String(rawOrigin || '').trim();
+    if (origin) {
+      const host = String(req.headers.host || '').trim();
+      const allowedOrigins = new Set(
+        String(process.env.CORS_ALLOWED_ORIGINS || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      const isSameOrigin = Boolean(host && (origin === `http://${host}` || origin === `https://${host}`));
+      const isAllowedCors = allowedOrigins.has(origin);
+      if (!isSameOrigin && !isAllowedCors) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
     if (verifyToken) {
       const headerToken = Array.isArray(req.headers['x-proxy-token'])
         ? req.headers['x-proxy-token'][0]
@@ -515,9 +604,14 @@ export function attachRoomServer(
     const trustProxy =
       String(process.env.TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
       process.env.TRUST_PROXY === '1';
-    const fwd = trustProxy
-      ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-      : '';
+    const rawXff = Array.isArray(req.headers['x-forwarded-for'])
+      ? req.headers['x-forwarded-for'].join(',')
+      : String(req.headers['x-forwarded-for'] || '');
+    const xffParts = rawXff
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const fwd = trustProxy && xffParts.length > 0 ? xffParts[xffParts.length - 1] : '';
     const clientIp = fwd || req.socket.remoteAddress || 'unknown';
     wss.handleUpgrade(req, socket, head, (ws) => {
       const room = join(roomName, ws, cid);
@@ -679,7 +773,11 @@ export function attachRoomServer(
         hydratedRooms.delete(room.name);
         hydrationPromises.delete(room.name);
         idleSince.delete(room.name);
+        persistLocks.delete(room.name);
       }
+    }
+    for (const st of states.values()) {
+      st.pruneTombstones(now);
     }
   }, HEARTBEAT_MS);
   heartbeat.unref?.();
@@ -707,7 +805,9 @@ export function attachRoomServer(
       const snap = st.snapshot();
       if (getRoomStore && timer) {
         try {
-          await getRoomStore(roomName).writeBlueprint(snap);
+          await runRoomPersistSerialized(roomName, async () => {
+            await getRoomStore(roomName).writeBlueprint(snap);
+          });
         } catch {
           // 落盘失败时仍返回内存最新快照，确保调用方不读到旧盘数据
         }
@@ -741,7 +841,11 @@ export function attachRoomServer(
           clearTimeout(t);
           const st = states.get(rName);
           if (getRoomStore && st) {
-            flushTasks.push(getRoomStore(rName).writeBlueprint(st.snapshot()).then(() => {}).catch(() => {}));
+            flushTasks.push(
+              runRoomPersistSerialized(rName, async () => {
+                await getRoomStore(rName).writeBlueprint(st.snapshot());
+              }).catch(() => {})
+            );
           }
         }
         persistTimers.clear();

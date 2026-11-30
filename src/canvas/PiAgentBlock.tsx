@@ -25,11 +25,13 @@ import {
 } from 'lucide-react';
 import { extractRoomPathFromBrowserLocation } from '../core/roomPath';
 import { subscribePiMux } from '../core/piMuxStream';
+import { isSafeHttpUrl, isSafeRelativePath } from '../core/urlSafety';
 
 const SESSION_ADMIN_KEY_STORAGE = 'atlas-pi-admin-key';
 const SESSION_LLM_KEY_STORAGE = 'atlas-pi-llm-key';
 const SESSION_LLM_ENV_STORAGE = 'atlas-pi-llm-env';
 const KEY_SYNC_EVENT = 'atlas-pi-key-sync';
+const MAX_OUTPUT_CHARS = 64 * 1024;
 
 export interface PiAgentBlockProps {
   nodeId: string;
@@ -61,6 +63,25 @@ interface PiHealthInfo {
 
 function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
+}
+
+function resolveNormalizedOrigin(rawBaseUrl: string): string {
+  if (typeof window === 'undefined' || !window.location?.origin) return '';
+  const trimmed = rawBaseUrl.trim();
+  if (!trimmed) return window.location.origin;
+  try {
+    return new URL(trimmed, window.location.origin).origin;
+  } catch {
+    return '';
+  }
+}
+
+function scopedSessionKey(baseKey: string, origin: string): string {
+  return `${baseKey}::${origin}`;
+}
+
+function truncateTailOutput(text: string, maxChars = MAX_OUTPUT_CHARS): string {
+  return text.length > maxChars ? text.slice(-maxChars) : text;
 }
 
 function encodeRoomForUrl(room: string): string {
@@ -138,11 +159,21 @@ function PiAgentBlockInner({
 
   const [mode, setMode] = useState<'public' | 'admin'>(publicEnabled ? 'public' : 'admin');
   const [baseDraft, setBaseDraft] = useState(baseUrl);
-  const [adminKey, setAdminKey] = useState(() => readSessionValue(SESSION_ADMIN_KEY_STORAGE, ''));
-  const [llmApiKey, setLlmApiKey] = useState(() => readSessionValue(SESSION_LLM_KEY_STORAGE, ''));
-  const [llmApiKeyEnv, setLlmApiKeyEnv] = useState(() =>
-    readSessionValue(SESSION_LLM_ENV_STORAGE, 'DEEPSEEK_API_KEY')
-  );
+  const normalizedOrigin = useMemo(() => resolveNormalizedOrigin(normalizeBaseUrl(baseDraft)), [baseDraft]);
+  const [adminKey, setAdminKey] = useState(() => {
+    const origin = resolveNormalizedOrigin(normalizeBaseUrl(baseUrl));
+    return origin ? readSessionValue(scopedSessionKey(SESSION_ADMIN_KEY_STORAGE, origin), '') : '';
+  });
+  const [llmApiKey, setLlmApiKey] = useState(() => {
+    const origin = resolveNormalizedOrigin(normalizeBaseUrl(baseUrl));
+    return origin ? readSessionValue(scopedSessionKey(SESSION_LLM_KEY_STORAGE, origin), '') : '';
+  });
+  const [llmApiKeyEnv, setLlmApiKeyEnv] = useState(() => {
+    const origin = resolveNormalizedOrigin(normalizeBaseUrl(baseUrl));
+    return origin
+      ? readSessionValue(scopedSessionKey(SESSION_LLM_ENV_STORAGE, origin), 'DEEPSEEK_API_KEY')
+      : 'DEEPSEEK_API_KEY';
+  });
   const [showConfig, setShowConfig] = useState(false);
 
   // Stop conditions (canvas sets graph + stop conditions; full session lives in /pi/ui/...)
@@ -161,7 +192,7 @@ function PiAgentBlockInner({
 
   const [running, setRunning] = useState(false);
   const [statusText, setStatusText] = useState(lastStatus || 'idle');
-  const [fullOutput, setFullOutput] = useState(lastOutput || '');
+  const [fullOutput, setFullOutput] = useState(() => truncateTailOutput(lastOutput || ''));
   const [toolCount, setToolCount] = useState(0);
   const [modifiedFiles, setModifiedFiles] = useState<string[]>([]);
   const [stopNotice, setStopNotice] = useState('');
@@ -181,15 +212,25 @@ function PiAgentBlockInner({
     setBaseDraft(baseUrl);
   }, [baseUrl]);
 
+  // 按 normalized origin 隔离读取密钥：切换 baseUrl origin 时立即重载对应域密钥，绝不跨不同 baseUrl 自动复发
   useEffect(() => {
-    const onSync = () => {
-      setAdminKey(readSessionValue(SESSION_ADMIN_KEY_STORAGE, ''));
-      setLlmApiKey(readSessionValue(SESSION_LLM_KEY_STORAGE, ''));
-      setLlmApiKeyEnv(readSessionValue(SESSION_LLM_ENV_STORAGE, 'DEEPSEEK_API_KEY'));
+    const syncForOrigin = () => {
+      if (!normalizedOrigin) {
+        setAdminKey('');
+        setLlmApiKey('');
+        setLlmApiKeyEnv('DEEPSEEK_API_KEY');
+        return;
+      }
+      setAdminKey(readSessionValue(scopedSessionKey(SESSION_ADMIN_KEY_STORAGE, normalizedOrigin), ''));
+      setLlmApiKey(readSessionValue(scopedSessionKey(SESSION_LLM_KEY_STORAGE, normalizedOrigin), ''));
+      setLlmApiKeyEnv(
+        readSessionValue(scopedSessionKey(SESSION_LLM_ENV_STORAGE, normalizedOrigin), 'DEEPSEEK_API_KEY')
+      );
     };
-    window.addEventListener(KEY_SYNC_EVENT, onSync);
-    return () => window.removeEventListener(KEY_SYNC_EVENT, onSync);
-  }, []);
+    syncForOrigin();
+    window.addEventListener(KEY_SYNC_EVENT, syncForOrigin);
+    return () => window.removeEventListener(KEY_SYNC_EVENT, syncForOrigin);
+  }, [normalizedOrigin]);
 
   useEffect(() => {
     return () => {
@@ -204,8 +245,10 @@ function PiAgentBlockInner({
   const roomPath = getCurrentRoomPath();
   const encodedRoom = encodeRoomForUrl(roomPath);
   const encodedNode = encodeURIComponent(nodeId);
-  const sessionTicketUrl = `${prefix}/pi/ui/${encodedRoom}/${encodedNode}`;
-  const editorBaseUrl = `${prefix}/pi/editor/${encodedRoom}/${encodedNode}`;
+  const rawSessionTicketUrl = `${prefix}/pi/ui/${encodedRoom}/${encodedNode}`;
+  const rawEditorBaseUrl = `${prefix}/pi/editor/${encodedRoom}/${encodedNode}`;
+  const sessionTicketUrl = isSafeHttpUrl(rawSessionTicketUrl) ? rawSessionTicketUrl : '';
+  const editorBaseUrl = isSafeHttpUrl(rawEditorBaseUrl) ? rawEditorBaseUrl : '';
 
   const probeHealth = useCallback(async () => {
     try {
@@ -234,9 +277,10 @@ function PiAgentBlockInner({
   const commitResult = useCallback(
     (status: string, output: string, error = '') => {
       const updatedAt = new Date().toTimeString().slice(0, 8);
+      const safeOutput = truncateTailOutput(output);
       setStatusText(status);
       setErrorText(error);
-      onRunResult({ status, output, updatedAt, error });
+      onRunResult({ status, output: safeOutput, updatedAt, error });
     },
     [onRunResult]
   );
@@ -247,7 +291,8 @@ function PiAgentBlockInner({
     setErrorText('');
     setStopNotice('正在调用 elyfn 安装宿主机 Pi Agent…');
     try {
-      const targetPath = health?.elyfnInstallPath || '/setup/install-pi?async=1';
+      const rawInstallPath = health?.elyfnInstallPath;
+      const targetPath = isSafeRelativePath(rawInstallPath) ? rawInstallPath : '/setup/install-pi?async=1';
       const resp = await fetch(`${prefix}${targetPath}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -273,7 +318,7 @@ function PiAgentBlockInner({
       const delta = extractTextDelta(parsed);
       if (delta) {
         setFullOutput((prev) => {
-          const next = prev + delta;
+          const next = truncateTailOutput(prev + delta);
           outputRef.current = next;
           return next;
         });
@@ -293,33 +338,40 @@ function PiAgentBlockInner({
   );
 
   const ensureAdminStream = useCallback(
-    (key: string) => {
+    (key: string, allowCrossOrigin = false) => {
       if (muxUnsubRef.current) return;
-      muxUnsubRef.current = subscribePiMux(prefix, key, roomPath, nodeId, (env) => {
-        if (env.eventName === 'pi_event') {
-          applyPiEvent(env.payload);
-        } else if (env.eventName === 'session_exit') {
-          setRunning(false);
-          setStatusText('exited');
-        }
-      });
+      muxUnsubRef.current = subscribePiMux(
+        prefix,
+        key,
+        roomPath,
+        nodeId,
+        (env) => {
+          if (env.eventName === 'pi_event') {
+            applyPiEvent(env.payload);
+          } else if (env.eventName === 'session_exit') {
+            setRunning(false);
+            setStatusText('exited');
+          }
+        },
+        { allowCrossOrigin }
+      );
     },
     [applyPiEvent, nodeId, prefix, roomPath]
   );
 
-  // Auto-subscribe to shared multiplexed SSE stream whenever adminKey is present
+  // 默认仅对同源（prefix === ''）自动订阅复用 SSE，避免跨 origin 自动外发密钥
   useEffect(() => {
-    if (mode !== 'admin' || !adminKey.trim()) {
+    if (mode !== 'admin' || !adminKey.trim() || prefix !== '') {
       muxUnsubRef.current?.();
       muxUnsubRef.current = null;
       return;
     }
-    ensureAdminStream(adminKey.trim());
+    ensureAdminStream(adminKey.trim(), false);
     return () => {
       muxUnsubRef.current?.();
       muxUnsubRef.current = null;
     };
-  }, [adminKey, ensureAdminStream, mode]);
+  }, [adminKey, ensureAdminStream, mode, prefix]);
 
   const handlePublicRun = useCallback(
     async (overrideInputs?: Record<string, string>) => {
@@ -351,7 +403,10 @@ function PiAgentBlockInner({
           commitResult('failed', '', String(data.error || `HTTP ${resp.status}`));
           return;
         }
-        const es = new EventSource(`${prefix}${data.streamUrl || `/pi/runs/${data.runId}/stream`}`);
+        const safeStreamPath = isSafeRelativePath(data.streamUrl)
+          ? data.streamUrl
+          : `/pi/runs/${encodeURIComponent(String(data.runId || ''))}/stream`;
+        const es = new EventSource(`${prefix}${safeStreamPath}`);
         esRef.current = es;
         es.addEventListener('pi_event', (ev) => {
           try {
@@ -366,7 +421,7 @@ function PiAgentBlockInner({
           setRunning(false);
           try {
             const parsed = JSON.parse((ev as MessageEvent).data) as Record<string, unknown>;
-            const finalOut = String(parsed.outputText ?? outputRef.current ?? '');
+            const finalOut = truncateTailOutput(String(parsed.outputText ?? outputRef.current ?? ''));
             setFullOutput(finalOut);
             commitResult(String(parsed.status ?? 'completed'), finalOut, String(parsed.error ?? ''));
           } catch {
@@ -404,7 +459,7 @@ function PiAgentBlockInner({
       setToolCount(0);
       setStatusText('running');
 
-      ensureAdminStream(key);
+      ensureAdminStream(key, true);
 
       const stopCondition: Record<string, unknown> = { autoApproveUi };
       if (Number(maxTurns) > 0) stopCondition.maxTurns = Number(maxTurns);
@@ -494,7 +549,7 @@ function PiAgentBlockInner({
         setAtlasMcpInjected(Boolean(data.atlasMcpInjected));
         muxUnsubRef.current?.();
         muxUnsubRef.current = null;
-        ensureAdminStream(key);
+        ensureAdminStream(key, true);
       } else {
         setErrorText(String(data.error || `HTTP ${resp.status}`));
       }
@@ -578,26 +633,48 @@ function PiAgentBlockInner({
               {atlasMcpInjected ? 'MCP' : '+MCP'}
             </button>
           )}
-          <a
-            href={sessionTicketUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="打开 pi-runner 独立单会话 Harness 页面（查看全部对话并享有完整控制）"
-            className="inline-flex items-center gap-0.5 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
-          >
-            会话页
-            <ExternalLink className="h-2.5 w-2.5" />
-          </a>
-          <a
-            href={`${editorBaseUrl}?tab=diff`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="新标签打开独立文件编辑器与 Git Diff 站点"
-            className="inline-flex items-center gap-0.5 rounded border border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60"
-          >
-            <FileCode2 className="h-2.5 w-2.5" />
-            Diff
-          </a>
+          {sessionTicketUrl ? (
+            <a
+              href={sessionTicketUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="打开 pi-runner 独立单会话 Harness 页面（查看全部对话并享有完整控制）"
+              className="inline-flex items-center gap-0.5 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
+            >
+              会话页
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          ) : (
+            <span
+              aria-disabled="true"
+              title="无效或不安全的 pi-runner 地址，已禁用链接"
+              className="inline-flex cursor-not-allowed items-center gap-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400"
+            >
+              会话页
+              <ExternalLink className="h-2.5 w-2.5" />
+            </span>
+          )}
+          {editorBaseUrl ? (
+            <a
+              href={`${editorBaseUrl}?tab=diff`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="新标签打开独立文件编辑器与 Git Diff 站点"
+              className="inline-flex items-center gap-0.5 rounded border border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60"
+            >
+              <FileCode2 className="h-2.5 w-2.5" />
+              Diff
+            </a>
+          ) : (
+            <span
+              aria-disabled="true"
+              title="无效或不安全的编辑器地址，已禁用链接"
+              className="inline-flex cursor-not-allowed items-center gap-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400"
+            >
+              <FileCode2 className="h-2.5 w-2.5" />
+              Diff
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setShowConfig((v) => !v)}
@@ -673,7 +750,9 @@ function PiAgentBlockInner({
                 value={adminKey}
                 onChange={(e) => {
                   setAdminKey(e.target.value);
-                  writeSessionValue(SESSION_ADMIN_KEY_STORAGE, e.target.value);
+                  if (normalizedOrigin) {
+                    writeSessionValue(scopedSessionKey(SESSION_ADMIN_KEY_STORAGE, normalizedOrigin), e.target.value);
+                  }
                 }}
                 placeholder="PI_ADMIN_KEY（仅存 sessionStorage，与会话页共享）"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono outline-none"
@@ -683,7 +762,9 @@ function PiAgentBlockInner({
                   value={llmApiKeyEnv}
                   onChange={(e) => {
                     setLlmApiKeyEnv(e.target.value);
-                    writeSessionValue(SESSION_LLM_ENV_STORAGE, e.target.value);
+                    if (normalizedOrigin) {
+                      writeSessionValue(scopedSessionKey(SESSION_LLM_ENV_STORAGE, normalizedOrigin), e.target.value);
+                    }
                   }}
                   className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1 py-1 font-mono outline-none"
                 >
@@ -698,7 +779,9 @@ function PiAgentBlockInner({
                   value={llmApiKey}
                   onChange={(e) => {
                     setLlmApiKey(e.target.value);
-                    writeSessionValue(SESSION_LLM_KEY_STORAGE, e.target.value);
+                    if (normalizedOrigin) {
+                      writeSessionValue(scopedSessionKey(SESSION_LLM_KEY_STORAGE, normalizedOrigin), e.target.value);
+                    }
                   }}
                   placeholder="可选 LLM Key"
                   className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 font-mono outline-none"
@@ -835,25 +918,33 @@ function PiAgentBlockInner({
         <div className="flex flex-wrap items-center gap-1 rounded border border-violet-200 dark:border-violet-800 bg-violet-50/80 dark:bg-violet-950/40 px-2 py-1 text-[10px] text-violet-800 dark:text-violet-200">
           <FileCode2 className="h-3 w-3 shrink-0" />
           <span>已改 {modifiedFiles.length} 文件:</span>
-          {modifiedFiles.slice(-3).map((f) => (
+          {modifiedFiles.slice(-3).map((f) =>
+            editorBaseUrl ? (
+              <a
+                key={f}
+                href={`${editorBaseUrl}?file=${encodeURIComponent(f)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-violet-600 dark:hover:text-violet-100 font-mono"
+              >
+                {f.split('/').pop()}
+              </a>
+            ) : (
+              <span key={f} className="font-mono text-slate-400">
+                {f.split('/').pop()}
+              </span>
+            )
+          )}
+          {editorBaseUrl && (
             <a
-              key={f}
-              href={`${editorBaseUrl}?file=${encodeURIComponent(f)}`}
+              href={`${editorBaseUrl}?tab=diff`}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline hover:text-violet-600 dark:hover:text-violet-100 font-mono"
+              className="ml-auto font-semibold underline"
             >
-              {f.split('/').pop()}
+              查看 Diff ↗
             </a>
-          ))}
-          <a
-            href={`${editorBaseUrl}?tab=diff`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ml-auto font-semibold underline"
-          >
-            查看 Diff ↗
-          </a>
+          )}
         </div>
       )}
 

@@ -102,10 +102,11 @@ export interface CspOptions {
 
 /**
  * Sources that are always permitted for outbound requests.
- * `'self'` covers the canvas API + `/ws`. `ws:`/`wss:` schemes are needed
- * because the room connection may be addressed by scheme rather than origin.
+ * `'self'` covers the same-origin canvas API and `/ws` room WebSocket (per CSP Level 3).
+ * Wildcard `ws:`/`wss:` are intentionally excluded to prevent exfiltration to arbitrary WebSocket hosts;
+ * cross-origin HTTP/WebSocket endpoints can be explicitly added via `CSP_CONNECT_SRC`.
  */
-const BASE_CONNECT_SRC = ["'self'", 'ws:', 'wss:'];
+const BASE_CONNECT_SRC = ["'self'"];
 
 /**
  * Filter and normalize operator-provided connect sources.

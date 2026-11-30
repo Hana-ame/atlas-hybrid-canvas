@@ -9,6 +9,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, ExternalLink, FileText, GitPullRequest, Loader2, RefreshCw } from 'lucide-react';
+import { isSafeHttpUrl } from '../core/urlSafety';
 
 export interface GitGatewayRepoItem {
   id: string;
@@ -95,8 +96,12 @@ function GitGatewayBlockInner({
   const [errorMsg, setErrorMsg] = useState('');
 
   const mountedRef = useRef(true);
+  const reposAbortRef = useRef<AbortController | null>(null);
+  const reposSeqRef = useRef(0);
   const detailAbortRef = useRef<AbortController | null>(null);
   const detailSeqRef = useRef(0);
+  const ciAbortRef = useRef<AbortController | null>(null);
+  const ciSeqRef = useRef(0);
   const repoDraftRef = useRef(repoDraft);
   repoDraftRef.current = repoDraft;
   const onChangeSelectedRepoRef = useRef(onChangeSelectedRepo);
@@ -107,7 +112,9 @@ function GitGatewayBlockInner({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      reposAbortRef.current?.abort();
       detailAbortRef.current?.abort();
+      ciAbortRef.current?.abort();
     };
   }, []);
 
@@ -194,13 +201,20 @@ function GitGatewayBlockInner({
   );
 
   const fetchRepos = useCallback(async () => {
+    reposAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    reposAbortRef.current = ctrl;
+    const seq = ++reposSeqRef.current;
     setLoadingRepos(true);
     setErrorMsg('');
     try {
       const prefix = normalizeBaseUrl(baseDraft);
-      const res = await fetch(`${prefix}/repos`, { headers: { Accept: 'application/json' } });
+      const res = await fetch(`${prefix}/repos`, {
+        headers: { Accept: 'application/json' },
+        signal: ctrl.signal,
+      });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== reposSeqRef.current) return;
       if (!res.ok) {
         setErrorMsg(`拉取仓库目录失败：HTTP ${res.status}`);
         return;
@@ -217,10 +231,11 @@ function GitGatewayBlockInner({
         void fetchRepoDetail(current);
       }
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== reposSeqRef.current) return;
+      if (err instanceof Error && err.name === 'AbortError') return;
       setErrorMsg(`目录拉取异常：${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      if (mountedRef.current) setLoadingRepos(false);
+      if (mountedRef.current && seq === reposSeqRef.current) setLoadingRepos(false);
     }
   }, [baseDraft, fetchRepoDetail]);
 
@@ -242,23 +257,31 @@ function GitGatewayBlockInner({
     async (prNumber: number) => {
       const cleaned = repoDraft.trim().replace(/^\/+|\/+$/g, '');
       if (!cleaned) return;
+      ciAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      ciAbortRef.current = ctrl;
+      const seq = ++ciSeqRef.current;
       const prefix = normalizeBaseUrl(baseDraft);
       setCiSummary((prev) => ({ ...prev, [prNumber]: '查询中…' }));
       try {
         const res = await fetch(`${prefix}/${cleaned}/prs/${prNumber}/ci`, {
           headers: { Accept: 'application/json' },
+          signal: ctrl.signal,
         });
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== ciSeqRef.current) return;
         const status = String(data.status ?? (res.ok ? 'unknown' : `HTTP ${res.status}`));
         setCiSummary((prev) => ({ ...prev, [prNumber]: status }));
         if (status === 'failed') {
-          const logRes = await fetch(`${prefix}/${cleaned}/prs/${prNumber}/logs?tail=60`);
+          const logRes = await fetch(`${prefix}/${cleaned}/prs/${prNumber}/logs?tail=60`, {
+            signal: ctrl.signal,
+          });
           const text = await logRes.text();
-          if (mountedRef.current) setCiLogs(text.slice(0, 3000));
+          if (mountedRef.current && seq === ciSeqRef.current) setCiLogs(text.slice(0, 3000));
         }
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || seq !== ciSeqRef.current) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
         setCiSummary((prev) => ({
           ...prev,
           [prNumber]: err instanceof Error ? err.message : 'err',
@@ -423,11 +446,11 @@ function GitGatewayBlockInner({
                   <span className="truncate font-medium text-slate-800">
                     #{pr.number} {pr.title}
                   </span>
-                  {pr.html_url && (
+                  {pr.html_url && isSafeHttpUrl(pr.html_url) && (
                     <a
                       href={pr.html_url}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="shrink-0 text-emerald-700 hover:underline"
                     >
                       <ExternalLink className="h-3 w-3" />
