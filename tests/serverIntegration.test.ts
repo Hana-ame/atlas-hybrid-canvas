@@ -56,10 +56,7 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
 
   // 2) Unauthenticated request to room blueprint must be 401
   const unauthRes = await fetch(`${baseUrl}/api/rooms/team/e2e/blueprint`);
-  assert.ok(
-    unauthRes.status === 200 || unauthRes.status === 401,
-    `unauth blueprint must be 200 (public) or 401 (private), got ${unauthRes.status}`
-  );
+  assert.equal(unauthRes.status, 401);
 
   // 3) Disallowed Origin on /api/auth/session must be 403
   const badOriginRes = await fetch(`${baseUrl}/api/auth/session`, {
@@ -350,7 +347,7 @@ test('E2E Agent Ops: GET /api/agent/schema, authenticated POST /api/rooms/*/ops,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ops: [{ op: 'create_widget', title: 'No Auth' }] }),
   });
-  assert.ok(unauthOps.status === 401 || unauthOps.status === 403, `unauthOps must be 401/403, got ${unauthOps.status}`);
+  assert.equal(unauthOps.status, 401);
 
   const sessRes = await fetch(`${baseUrl}/api/auth/session`, {
     method: 'POST',
