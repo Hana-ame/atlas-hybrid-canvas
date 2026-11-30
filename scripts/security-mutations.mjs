@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CSP_FILE = path.join(ROOT, 'server/contentSecurityPolicy.ts');
+const SERVER_FILE = path.join(ROOT, 'server/server.ts');
 const TEST_CMD = 'npx tsx --test tests/contentSecurityPolicy.test.ts';
 const SNAPSHOTS = new Map();
 
@@ -49,6 +50,21 @@ process.on('SIGINT', () => { restoreAll(); process.exit(130); });
 process.on('SIGTERM', () => { restoreAll(); process.exit(143); });
 
 const MUTANTS = [
+  {
+    id: 'agent-auth-bp-key-fallback',
+    security: "agent 写接口回退接受 BP key（画布保存密钥泄露即 agent 写入）",
+    // 守护测试在 serverIntegration.test.ts，不在 CSP 测试文件里。
+    // 不覆盖这条命令的话，变异体会跑错测试文件 → 误报 SURVIVED。
+    // serverIntegration 测试 spawn 的是 dist-server/server.mjs（编译产物），
+    // 变异只改 server/server.ts 源码不会生效 —— 必须先 build:server。
+    testCmd: 'npm run build:server --silent && npx tsx --test tests/serverIntegration.test.ts',
+    description:
+      '把 agent 鉴权的 expectedKey 改回 agentApiKey || blueprintSaveKey（修复前的回退行为）',
+    file: 'server/server.ts',
+    find: "    if (!agentApiKey) {",
+    replace: "    if (!agentApiKey && !blueprintSaveKey) {",
+    guard: null,
+  },
   {
     id: 'csp-script-unsafe-inline',
     security: "script-src 被加入 'unsafe-inline'",
@@ -112,8 +128,8 @@ const filter = args.find((a) => !a.startsWith('-'));
 const selected = filter ? MUTANTS.filter((m) => m.id.includes(filter)) : MUTANTS;
 if (selected.length === 0) { console.error('没有匹配的变异体'); process.exit(1); }
 
-function runTests() {
-  return spawnSync(TEST_CMD, { cwd: ROOT, shell: true, encoding: 'utf-8', timeout: 600_000 });
+function runTests(cmd) {
+  return spawnSync(cmd || TEST_CMD, { cwd: ROOT, shell: true, encoding: 'utf-8', timeout: 600_000 });
 }
 
 console.log('=== 安全变异校验（atlas-hybrid-canvas · CSP）===\n');
@@ -131,20 +147,22 @@ for (let i = 0; i < selected.length; i += 1) {
   const m = selected[i];
   console.log(`[${i + 1}/${selected.length}] ${m.id} — ${m.security}`);
 
-  if (!SNAPSHOTS.has(CSP_FILE)) SNAPSHOTS.set(CSP_FILE, readFileSync(CSP_FILE, 'utf-8'));
-  const original = SNAPSHOTS.get(CSP_FILE);
+  // 变异体可以指定目标文件（CSP 与 server.ts 是两个不同的安全边界）
+  const target = m.file ? path.join(ROOT, m.file) : CSP_FILE;
+  if (!SNAPSHOTS.has(target)) SNAPSHOTS.set(target, readFileSync(target, 'utf-8'));
+  const original = SNAPSHOTS.get(target);
 
   if (!original.includes(m.find)) {
     console.log('  ⚠️  跳过：find 未命中（代码已变，需重新校准）');
     continue;
   }
-  writeFileSync(CSP_FILE, original.replace(m.find, m.replace), 'utf-8');
+  writeFileSync(target, original.replace(m.find, m.replace), 'utf-8');
 
   let res;
   try {
-    res = runTests();
+    res = runTests(m.testCmd);
   } finally {
-    writeFileSync(CSP_FILE, original, 'utf-8');
+    writeFileSync(target, original, 'utf-8');
   }
 
   if (res.status !== 0) {
@@ -158,7 +176,7 @@ for (let i = 0; i < selected.length; i += 1) {
     }
   } else {
     survivors += 1;
-    console.log(`  ❌ SURVIVED — CSP 被改弱但测试仍全绿！`);
+    console.log(`  ❌ SURVIVED — 「${m.security}」被破坏但测试仍全绿！`);
   }
   console.log('');
 }

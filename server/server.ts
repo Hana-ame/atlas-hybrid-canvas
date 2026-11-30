@@ -881,15 +881,21 @@ async function startServer() {
       res.status(429).json({ ok: false, error: `Agent 请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
       return false;
     }
-    const expectedKey = agentApiKey || blueprintSaveKey;
-    if (!expectedKey) {
-      res.status(403).json({ ok: false, error: '服务端未配置 AGENT_API_KEY 或 BLUEPRINT_SAVE_KEY，禁止 Agent 访问' });
+    // Agent 接口只认 AGENT_API_KEY。不得回退到 BLUEPRINT_SAVE_KEY：
+    // 回退会让 BP key（画布保存密钥）同时成为 agent 写入口令 —— 单点泄露，
+    // 泄露一个等于泄露两个。BP key 只应通过 x-blueprint-save-key 头用于
+    // 保存/回档接口；本函数（agent 写接口）只认 AGENT_API_KEY。
+    //
+    // 实测缺陷：只配 BLUEPRINT_SAVE_KEY 时，agentApiKey 为空 → expectedKey
+    // 退化为 BP key → 用 BP key 当 x-agent-api-key 头即可通过本鉴权
+    // （业务层报 409 版本冲突而非 401 鉴权拒绝），等于把画布保存密钥当
+    // agent 写入口令使用。
+    if (!agentApiKey) {
+      res.status(403).json({ ok: false, error: '服务端未配置 AGENT_API_KEY，禁止 Agent 访问（BLUEPRINT_SAVE_KEY 不作为 Agent 密钥）' });
       return false;
     }
-    const provided = String(
-      req.header('x-agent-api-key') || req.header('x-blueprint-save-key') || ''
-    ).trim();
-    if (!verifyTimingSafeKey(expectedKey, provided)) {
+    const provided = String(req.header('x-agent-api-key') || '').trim();
+    if (!verifyTimingSafeKey(agentApiKey, provided)) {
       res.status(401).json({ ok: false, error: 'Agent 鉴权失败：缺少或错误的 X-Agent-Api-Key' });
       return false;
     }
@@ -1041,7 +1047,8 @@ async function startServer() {
       return;
     }
     const okSave = Boolean(blueprintSaveKey && verifySaveKey(saveKey));
-    const okAgent = Boolean((agentApiKey || blueprintSaveKey) && verifyTimingSafeKey(agentApiKey || blueprintSaveKey, agentKeyHeader));
+    // okAgent 只认 AGENT_API_KEY，不回退到 BP key（同上 agent 写接口的理由）
+    const okAgent = Boolean(agentApiKey && verifyTimingSafeKey(agentApiKey, agentKeyHeader));
     if (!okSave && !okAgent) {
       res.status(401).json({ ok: false, error: '管理员或 Agent 密钥错误，拒绝回档' });
       return;

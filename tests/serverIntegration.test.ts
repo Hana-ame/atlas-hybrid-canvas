@@ -20,6 +20,88 @@ async function waitForHealth(baseUrl: string, timeoutMs = 8000): Promise<void> {
   throw new Error('server failed to boot within timeout');
 }
 
+
+test('SECURITY: agent write endpoints must NOT accept BLUEPRINT_SAVE_KEY as the agent key', async (t) => {
+  const tmpDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-agent-auth-'));
+  const port = 18800 + Math.floor(Math.random() * 1000);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const serverEntry = path.resolve('dist-server/server.mjs');
+
+  // 只配置 BLUEPRINT_SAVE_KEY（不配 AGENT_API_KEY）—— 模拟旧部署形态。
+  // 修复前：agentApiKey 为空 → expectedKey 退化为 BP key → 用 BP key 当
+  // x-agent-api-key 头即可通过 agent 写接口鉴权（业务层报 409 而非 401），
+  // 等于把画布保存密钥当 agent 写入口令使用，泄露一个等于泄露两个。
+  const child = spawn(process.execPath, [serverEntry], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port),
+      ATLAS_DATA_DIR: tmpDataDir,
+      AUTH_SESSION_SECRET: 'e2e-session-secret-02',
+      BLUEPRINT_SAVE_KEY: 'e2e-bp-key-only',
+      AGENT_API_KEY: '',
+      CORS_ALLOWED_ORIGINS: 'https://allowed.example.com',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  t.after(async () => {
+    child.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 150));
+    await fs.rm(tmpDataDir, { recursive: true, force: true });
+  });
+
+  await waitForHealth(baseUrl);
+
+  // 1. 无鉴权 → 必须被拒绝（401 或 403 都算）。
+  //    两种模式都能出现：tsx --test（源码）与 dist-server（编译产物）在
+  //    AGENT_API_KEY 未配置时分别走 401「鉴权失败」与 403「服务端未配置」分支。
+  //    关键不变量是「必须被拒」，而不是具体的拒绝码。
+  const anon = await fetch(`${baseUrl}/api/rooms/team/e2e/agent/ops`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedRevision: 0, ops: [] }),
+  });
+  assert.ok(
+    anon.status === 401 || anon.status === 403,
+    `unauthenticated agent ops must be rejected (401/403), got ${anon.status}`
+  );
+
+  // 2. 关键：用 BP key 冒充 agent key 必须被拒（不是 409 业务错误）
+  const bpAsAgent = await fetch(`${baseUrl}/api/rooms/team/e2e/agent/ops`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-agent-api-key': 'e2e-bp-key-only',
+    },
+    body: JSON.stringify({ expectedRevision: 0, ops: [] }),
+  });
+  assert.notEqual(
+    bpAsAgent.status,
+    409,
+    'BP key must not pass agent auth (a 409 revision-conflict would mean it was accepted)'
+  );
+  assert.ok(
+    bpAsAgent.status === 401 || bpAsAgent.status === 403,
+    `BP key used as x-agent-api-key must be 401/403 (auth rejection), got ${bpAsAgent.status}`
+  );
+
+  // 3. 用 BP key 通过 x-blueprint-save-key 头访问 agent 写接口也必须被拒
+  const bpAsSave = await fetch(`${baseUrl}/api/rooms/team/e2e/agent/ops`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-blueprint-save-key': 'e2e-bp-key-only',
+    },
+    body: JSON.stringify({ expectedRevision: 0, ops: [] }),
+  });
+  assert.notEqual(bpAsSave.status, 409);
+  assert.ok(
+    bpAsSave.status === 401 || bpAsSave.status === 403,
+    `BP key via x-blueprint-save-key must be 401/403, got ${bpAsSave.status}`
+  );
+});
+
 test('E2E live server (dist-server/server.mjs): auth session, Origin check, room publish, history, rollback & WS replace sync', async (t) => {
   const tmpDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-e2e-'));
   const port = 18700 + Math.floor(Math.random() * 1000);
