@@ -105,6 +105,7 @@ interface TombstoneEntry {
   rev: number;
   cid: string;
   deletedAt: number;
+  [k: string]: unknown;
 }
 
 /**
