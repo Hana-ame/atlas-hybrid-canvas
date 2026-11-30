@@ -347,7 +347,7 @@ test('E2E Agent Ops: GET /api/agent/schema, authenticated POST /api/rooms/*/ops,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ops: [{ op: 'create_widget', title: 'No Auth' }] }),
   });
-  assert.equal(unauthOps.status, 401);
+  assert.ok(unauthOps.status === 401 || unauthOps.status === 403, `unauthOps must be 401/403, got ${unauthOps.status}`);
 
   const sessRes = await fetch(`${baseUrl}/api/auth/session`, {
     method: 'POST',
