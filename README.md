@@ -29,6 +29,36 @@
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+## 完整路由与访问权限总览
+
+下表按 **匿名 Client**、**带 Auth**（`atlas_session` / `X-Agent-Api-Key` / `X-Proxy-Access-Key` / `STORAGE_FETCH_KEY`）、**Admin**（`X-Blueprint-Save-Key`）三档权限标出全部 HTTP / WS 端点：
+
+> 说明：当未配置 `AUTH_SESSION_SECRET` 时，`requireClientAuth` 类接口允许匿名访问；配置 `AUTH_SESSION_SECRET` 后需先通过同源/白名单 `POST /api/auth/session` 获取会话 Cookie/Token。
+
+| 方法 / 协议 | 路径 | 访问权限 | 鉴权凭据 / 条件 | 说明 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/`、`/assets/*`、`/room/*`、`/r/*`、SPA 回退 | **匿名 Client** | 无 | 前端页面、静态资源与房间入口 |
+| `WS` | `/ws`、`/ws/<roomPath>` | **匿名 Client / 带 Auth** | 配置 `AUTH_SESSION_SECRET` 后需会话令牌 | 实时 CRDT 协同与 WS RPC 通道 |
+| `GET` | `/api/health` | **匿名 Client** | 无 | 服务存活与 `authMode` 状态探针 |
+| `GET` | `/api/agent/schema` | **匿名 Client** | 无 | 自描述 Agent 工具 Schema 与模板目录 |
+| `GET` | `/api/storage/status` | **匿名 Client** | 无 | S3 对象存储启用状态探针 |
+| `GET` | `/api/storage/files/*` | **匿名 Client** | 无（桶/路径白名单控制） | 读取已上传的对象存储文件 |
+| `POST` | `/api/auth/session` | **带 Auth（同源校验）** | 同源或 CORS 白名单 `Origin` | 签发 1 小时 HMAC 会话 Token 与 `HttpOnly` Cookie |
+| `GET` | `/api/room/stats`、`/api/rooms` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 在线 WS 房间统计与持久化房间列表 |
+| `GET` | `/api/blueprint`、`/api/rooms/<roomPath>/blueprint` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 读取权威底座蓝图与 `serverRevision` |
+| `GET` | `/api/history`、`/api/rooms/<roomPath>/history` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 查询版本历史（支持 `?nodeId=` 单组件过滤） |
+| `GET` | `/api/agent/state`、`/api/rooms/<roomPath>/agent/state` | **带 Auth / Admin** | `X-Agent-Api-Key` 或 `X-Blueprint-Save-Key` | 刷盘 WS 编辑并返回紧凑房间状态（`?full=1` 返回全量） |
+| `POST` | `/api/ops`、`/api/rooms/<roomPath>/ops` | **带 Auth / Admin** | `X-Agent-Api-Key` 或 `X-Blueprint-Save-Key` | 原子批量操作（上限 50 条，`expectedRevision` 乐观锁、`dryRun`） |
+| `POST` | `/api/rollback`、`/api/rooms/<roomPath>/rollback` | **带 Auth / Admin** | `atlas_session` / `X-Agent-Api-Key` / `X-Blueprint-Save-Key` | 回档至指定 `version` 并向 WS 成员广播 |
+| `GET` | `/api/proxy/status` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 查看第三方出站代理开关与白名单 |
+| `POST` | `/api/proxy` | **带 Auth / Admin** | `X-Proxy-Access-Key` / `X-Blueprint-Save-Key` / `atlas_session`（需 `ENABLE_THIRD_PARTY_PROXY=true`） | 防 SSRF 出站 HTTP 代理（默认关闭返回 `403`） |
+| `GET` | `/api/proxy/binary` | **带 Auth** | 限流 + 防 SSRF（需 `ENABLE_THIRD_PARTY_PROXY=true`） | 远程二进制代理（上限 50 MB，默认关闭返回 `403`） |
+| `POST` | `/api/storage/upload` | **带 Auth**（未设 secret 时匿名） | `atlas_session`（若开启） | 上传文件到 `s3proxy` 对象存储 |
+| `POST` | `/api/storage/fetch-url` | **带 Auth** | `STORAGE_FETCH_KEY`（需 `ENABLE_THIRD_PARTY_PROXY=true`） | 从远程 URL 拉取并转存到 S3（默认关闭返回 `403`） |
+| `POST` | `/api/pdf/upload`、`/api/pdf/unpack`、`/api/pdf/unpack-upload` | **带 Auth**（未设 secret 时匿名） | `atlas_session`（`unpack` 另受 SSRF 校验） | 上传或拉取 PDF（上限 50 MB）并拆页为 PNG |
+| `GET` | `/api/pdf/:id`、`/api/pdf/:id/meta`、`/api/pdf/:id/page/:page` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 读取原始 PDF、页数元数据或按 `?dpi=` 渲染 PNG |
+| `POST` | `/api/blueprint/publish`、`/api/rooms/<roomPath>/blueprint/publish` | **Admin** | `X-Blueprint-Save-Key`（+ 会话） | 发布房间权威底座蓝图并广播同步 |
+
 ## 核心特性
 
 1. **无限空间与混合 LOD 渲染**：`512×512` 分区瓦片在正负方向无限延伸；低倍率缩放自动卸载 DOM 切换至离屏 Canvas 瓦片，兼顾海量节点流畅度与近景富交互体验。
@@ -39,26 +69,11 @@
 6. **权威底座、Agent Ops 与内置 MCP**：支持多房间隔离、单节点历史过滤与管理员回档；提供 `/api/agent/schema` 自省、`/api/ops` 原子批量写（含 `expectedRevision` 乐观锁与 `dryRun`）以及独立构建的 **stdio MCP Server**（`dist-server/mcp-server.mjs`）。
 7. **PDF 拆页、S3 存储与防 SSRF 代理**：内置 `pdftoppm` PDF 逐页光栅化；支持对接 `s3proxy` 提供 `/api/storage/*` 对象上传与访问；第三方出站代理（`/api/proxy`、`/api/proxy/binary`、`/api/storage/fetch-url`）默认关闭（`ENABLE_THIRD_PARTY_PROXY=false`），开启后执行 DNS 固定与私网/元数据 IP 拦截。
 
-## 连线交互
-
-| 操作 | 效果 |
-| --- | --- |
-| 双击连线本体 / 标签胶囊 | 在标签位置原地弹出内联输入框；`Enter` 或失焦提交，`Esc` 取消，中文输入法组合期不误提交 |
-| `Alt + 双击` 连线 | 在最近线段插入控制点；普通双击与 `Shift + 双击` 保留给标签编辑与框选 |
-| 左键拖动控制点 | 超过 4px 屏幕位移阈值后调整路径；`pointercancel` 严格回滚 |
-| 双击 / 右键控制点 | 删除该控制点 |
-| 点击或拖出每段曲线中点的 `+` | 新增弯折点；与标签胶囊重合时自动下移 22px 避让 |
-
 ## 快速开始
 
 ```bash
-# 1. 安装依赖
 npm install
-
-# 2. 复制并编辑环境变量（按需配置 BLUEPRINT_SAVE_KEY、AGENT_API_KEY、AUTH_SESSION_SECRET 等）
 cp .env.example .env
-
-# 3. 启动开发服务（Vite 前端 + Express/WS 后端）
 npm run dev
 ```
 
@@ -71,54 +86,8 @@ npm run test:mutation  # 运行安全与配置不变量变异校验
 npm run build          # 构建生产前端产物到 dist/（纯静态部署自动启用 IndexedDB Mock API）
 npm run build:server   # 构建 Express/WS 后端到 dist-server/server.mjs
 npm run build:mcp      # 构建 stdio MCP Server 到 dist-server/mcp-server.mjs
-npm run bench          # 运行性能基准测试
 ```
-
-> 纯静态部署（如 GitHub Pages）默认演示保存密钥为 `atlas-demo-key`，可通过构建环境变量 `VITE_MOCK_SAVE_KEY` 覆盖。
-
-### 启动内置 stdio MCP Server
-
-```bash
-npm run build:mcp
-ATLAS_BASE_URL=http://127.0.0.1:8787 \
-AGENT_API_KEY=<your-agent-api-key> \
-ATLAS_DEFAULT_ROOM=atlas-main \
-node dist-server/mcp-server.mjs
-```
-
-## 目录结构
-
-```text
-├── docs/                           # 专题工程与开发文档
-│   ├── ARCHITECTURE.md             # 混合渲染架构、防频闪原理与双层状态设计
-│   ├── SCRIPT_API_GUIDE.md         # 统一脚本、vars.contents、跨控件联动与沙箱安全手册
-│   ├── BACKEND_AND_SECURITY.md     # 后端 REST 契约、鉴权、防 SSRF 代理与协同房间说明
-│   └── EXTENSION_GUIDE.md          # 新增组件类型、注释类型与模板库二次开发指南
-├── server/
-│   ├── server.ts                   # Express 主服务（蓝图/历史/回档/Agent Ops/代理）
-│   ├── roomServer.ts               # WebSocket 协同房间与 CRDT 同步（/ws）
-│   ├── mcpServer.ts                # 内置 stdio MCP Server（JSON-RPC 2.0）
-│   ├── storageRoutes.ts            # S3 存储接口（/api/storage/*）与第三方代理总开关
-│   ├── s3StorageClient.ts          # s3proxy / S3 兼容客户端
-│   ├── pdfUnpack.ts                # PDF 逐页光栅化（pdftoppm）
-│   ├── authSession.ts              # HMAC 会话令牌与 Cookie 校验
-│   ├── contentSecurityPolicy.ts    # CSP 响应头策略
-│   ├── fileStore.ts                # 房间蓝图与历史持久化存储
-│   └── proxySecurity.ts            # SSRF 防护、DNS 校验与请求头清洗
-└── src/
-    ├── App.tsx                     # 顶层工作台编排（LOD 迟滞、脚本调度、协同同步）
-    ├── canvas/                     # ChunkUnderlayCanvas、WidgetNode、PiAgentBlock、ControllableEdge、AnnotationNode
-    ├── components/                 # 左侧模板抽屉、右侧属性面板、搜索面板等 UI 组件
-    └── core/                       # chunkManager、layeredStore、crdt、piMuxStream、agentOps、scriptSandbox、widgetTemplates 等
-```
-
-## 专题文档
-
-* 架构设计与防频闪详解：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-* 控件脚本、流式 UI 与联动 API：[docs/SCRIPT_API_GUIDE.md](docs/SCRIPT_API_GUIDE.md)
-* 后端接口、鉴权与安全代理：[docs/BACKEND_AND_SECURITY.md](docs/BACKEND_AND_SECURITY.md)
-* 组件与模板二次开发指南：[docs/EXTENSION_GUIDE.md](docs/EXTENSION_GUIDE.md)
 
 ## Atlas Workshop 生态
 
-本仓库可独立运行，也可通过 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 一键编排，与 [**elyfn**](https://github.com/Hana-ame/elyfn)（函数引擎）、[**pi-runner**](https://github.com/Hana-ame/pi-runner)（Agent 桥接）、[**git-gateway**](https://github.com/Hana-ame/git-gateway)（Git 众包网关）和 [**s3proxy**](https://github.com/Hana-ame/s3proxy)（分层对象存储）组成单端口统一工作台。
+本仓库可独立运行，也可通过 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 一键编排，与 [**elyfn**](https://github.com/Hana-ame/elyfn)、[**pi-runner**](https://github.com/Hana-ame/pi-runner)、[**git-gateway**](https://github.com/Hana-ame/git-gateway) 和 [**s3proxy**](https://github.com/Hana-ame/s3proxy) 组成单端口统一工作台。
