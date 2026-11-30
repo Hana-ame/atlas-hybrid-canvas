@@ -1,58 +1,53 @@
-# Atlas Hybrid Canvas — 混合无限画布蓝图框架（v102）
+# Atlas Hybrid Canvas — 混合无限画布蓝图与 Agent 工作台（v113）
 
-**Atlas Hybrid Canvas** 是一套面向**大空间蓝图、策划大地图、知识地图与可编程工作台**的混合渲染无限画布项目。它结合了三套架构的各自长板：
+**Atlas Hybrid Canvas** 是一套面向**大空间蓝图、策划大地图、知识地图与可编程 AI Agent 工作台**的混合渲染无限画布框架，也是 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 套件的前端与协作核心。它融合了三层能力：
 
-- **上层近景交互（`@xyflow/react`）**：原生 React DOM 控件、多入/出箭头端口、边框自由缩放（`NodeResizer`）、中文输入法原生支持、所见即所得左侧拖放模板库。
-- **底层无限空间调度（源自 AtlasCanvas）**：`512×512` 正负无限坐标空间哈希分区（`ChunkManager`）、LRU 离屏瓦片缓存（`ChunkTileCache`）、迟滞 LOD 切换（`< 32%` 清空 DOM 切纯瓦片 + 全景大字截断）、Web Worker 安全脚本沙箱与防 SSRF 服务端密钥代理。
-- **协同资产（源自 realtime-whiteboard）**：内建 Node WebSocket 房间服务（`server/roomServer.ts`，与 Express 共用同一端口）与确定性 `(rev, cid)` CRDT 模块（`src/core/crdt.ts`），`npm run dev` 即可开启多人实时同步。
+* **近景交互（`@xyflow/react`）**：原生 React DOM 控件、多入/出端口、边框自由缩放（`NodeResizer`）、中文输入法原生支持、左侧拖放模板库与 `Ctrl+K` 快捷搜索。
+* **无限空间与混合 LOD 调度**：`512×512` 正负无限坐标哈希分区（`ChunkManager`）、LRU 离屏瓦片缓存（`ChunkTileCache`）、三档迟滞 LOD 切换（近景 ≥72% / 中景 32%–72% / 全景 <32% 清空 DOM 切纯瓦片 + 屏幕像素补偿大字标题）。
+* **实时协同、安全执行与 Agent 集成**：内置 Express + WebSocket 房间服务（`server/roomServer.ts`）与确定性 `(rev, cid)` CRDT 模块（`src/core/crdt.ts`）、一次性 Blob Web Worker 脚本沙箱、内置 **stdio MCP Server**、S3 对象存储对接（`s3proxy`）以及与 `pi-runner` / `elyfn` / `git-gateway` 的原生卡片联动。
 
-## 架构分层一览
+## 架构分层
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ 上层 React Flow DOM 交互层（zoom > 38% 仅挂载当前可见 Chunk 活跃节点）     │
-│  · WidgetNode（默认整卡可拖、双击编辑标题/正文、多入/出端口、vars.contents）│
-│  · ControllableEdge（控制点样条避让、标签画布内联编辑、4px 阈值拖拽状态机） │
-│  · AnnotationNode（编辑态解锁的文本框与等比插图，关闭后自动回归底层瓦片）   │
+│  · WidgetNode（整卡拖动、双击编辑、多端口、流式 vars.contents、多媒体控件）│
+│  · PiAgentBlock / ElyfnRunner / GitGatewayBoard / PdfReader / ApiPoller  │
+│  · ControllableEdge（控制点样条避让、画布内联标签编辑、4px 拖拽阈值）      │
+│  · AnnotationNode（编辑态文本框与等比插图，关闭后自动烘焙回底层瓦片）      │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ 底层同步 Canvas 2D 瓦片层（ChunkUnderlayCanvas，Zustand 零重渲染同步）    │
-│  · 512×512 无限网格与坐标水印                                            │
-│  · 不可交互背景文本框（多行换行 + 色块）与等比插图（contain 不拉伸）       │
-│  · 全景视图（zoom < 32%）：0 DOM 挂载，色块走瓦片 + 屏幕像素补偿大字标题   │
+│  · 512×512 无限网格、背景文本框/插图、全景视图（zoom < 32%，0 DOM 挂载）  │
 ├─────────────────────────────────────────────────────────────────────────┤
-│ 双层状态与异步持久化层（src/core/layeredStore.ts + idbStorage.ts）        │
-│  · BaseBlueprint（后端权威底座，保存需校验 X-Blueprint-Save-Key）         │
-│  · LocalOverlay（个人运行态 vars、本地补丁、背景覆盖，全量存 IndexedDB）   │
+│ 双层状态与持久化层（src/core/layeredStore.ts + idbStorage.ts）            │
+│  · BaseBlueprint（后端权威底座，发布需校验 X-Blueprint-Save-Key）          │
+│  · LocalOverlay（个人运行态 vars、本地补丁，全量存浏览器 IndexedDB）       │
 ├─────────────────────────────────────────────────────────────────────────┤
-│ 隔离执行与安全代理层（src/core/scriptSandbox.ts + server/server.ts）      │
-│  · 一次性 Blob Web Worker（5s 强杀 + 危险全局拦截）                       │
-│  · Express /api/proxy（DNS 校验 + 内网/元数据 IP 拦截 + 白名单密钥注入）   │
+│ 后端服务与安全边界（server/server.ts + roomServer.ts + mcpServer.ts）     │
+│  · 多房间 WS CRDT、Agent Ops 批量原子写、版本历史与回档、stdio MCP        │
+│  · HMAC 会话鉴权、CSP、防 SSRF 代理（默认关闭）、PDF 拆页、S3 对象存储     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## 核心特性
 
-1. **无限空间与混合 LOD 调度**：`512×512` 是分区瓦片单元尺寸，画布正负方向无限延伸；支持近景精编（≥72%）、中景浏览（32%–72%）与全景瓦片（<32%，0 DOM 挂载）三档迟滞切换。
-2. **完整控件编辑与所见即所得拖放模板库**：
-   - 内置 15+ 精选模板（含 **elyfn 函数调用卡** 与 **git-gateway 仓库看板**，支持自动拉取 `/catalog` / `/repos` 目录与定时刷新，以及知识概念卡、里程碑、对比决策卡、世界观区域、剧情关卡、角色档案、API 服务、监控指标、路由网关、跨控件联动控制台、空白控件、色块文本框、透明大标题、等比背景插图），左侧直接拖到画布任意位置创建；
-   - 支持将任意改好的控件一键**「存为模板」**（持久化到 IndexedDB「我的模板」）；
-   - 默认**整卡按住可拖动**，**双击**标题或正文进入编辑，点右上角 `⚙` 打开右侧属性/端口/按钮/脚本编辑器，支持🔒锁定防误拖。
-3. **两类背景注释层（文本框 + 等比插图）**：平时完全点击穿透且烘焙进离屏瓦片；开启「注释层：可拖动编辑」后可调字号、字色、色块底色（含透明）、上传本地插图与等比缩放，且支持被控件脚本动态改变背景（`canvas.setAnnotationBg` 等）。
-4. **声明式流式 UI 与跨控件联动脚本**：支持在隔离 Web Worker 中通过 `vars.contents` 渲染文本、按钮、原生 `<input>`/`<textarea>` 和水平行排布 `[...]`，支持 `on`、`onSubmit`、`widgets.create/connect/remove/get/vars`、`emit`、`broadcast`；内置开箱可玩的「示例：一键创建并联动控件」。
-5. **权威底座 + 个人本地叠加层 + 保存鉴权**：所有运行时 `vars` 和个人修改默认只存当前浏览器 IndexedDB（零 `localStorage`），支持单节点或全局一键还原；点顶栏「保存（需 Key）」需校验 `X-Blueprint-Save-Key`，无密钥访客仅可通过控件内预设 API 访问后端。
-6. **可控连线与画布内联标签编辑**：连线可插入最多 12 个控制点，采用 Centripetal Catmull-Rom（α = 0.5）转三次贝塞尔样条，平滑穿过全部控制点且疏密不均时不会过冲出包围盒；近景 SVG 与全景 `macro` Canvas 共用同一套几何，缩放后走线完全一致。标签在曲线弧长中点**原地**变为输入框，不弹任何原生对话框。
+1. **无限空间与混合 LOD 渲染**：`512×512` 分区瓦片在正负方向无限延伸；低倍率缩放自动卸载 DOM 切换至离屏 Canvas 瓦片，兼顾海量节点流畅度与近景富交互体验。
+2. **25+ 内置拖放模板与自定义模板库**：覆盖 **Pi Agent 会话卡**、**elyfn 函数调用卡**、**git-gateway 仓库看板**、**API 轮询卡**、**PDF 拆页阅读器**、图片/视频/滑块/2D 平面/图片按钮控件、知识概念卡、里程碑、对比决策卡、策划与运维卡片以及背景文本框/大标题/等比插图；任意控件支持一键「存为模板」保存到本地 IndexedDB。
+3. **多卡片共享单条多路复用 SSE（`PiAgentBlock` + `piMuxStream`）**：画布上同时挂载多个活跃 Pi Agent 卡片时，按 `(baseUrl, adminKey)` 共享唯一一条 `GET /pi/admin/events/stream` 长连接，突破浏览器 HTTP/1.1 并发限制；卡片顶栏直达独立会话页与代码编辑器/Diff（`/pi/editor/:room/:nodeId`），并实时提示文件修改。
+4. **声明式流式 UI 与隔离脚本沙箱**：在一次性 Blob Web Worker（5 秒强杀 + 危险全局拦截）中通过 `vars.contents` 渲染文本、按钮、输入框与水平布局，支持 `widgets.create/connect/remove/get/vars`、`emit`、`broadcast` 与背景注释动态修改。
+5. **可控连线与画布内联标签编辑**：支持最多 12 个控制点（Centripetal Catmull-Rom，α = 0.5），近景 SVG 与全景 Canvas 共用同一几何实现；双击连线或标签原地编辑，兼容中文输入法。
+6. **权威底座、Agent Ops 与内置 MCP**：支持多房间隔离、单节点历史过滤与管理员回档；提供 `/api/agent/schema` 自省、`/api/ops` 原子批量写（含 `expectedRevision` 乐观锁与 `dryRun`）以及独立构建的 **stdio MCP Server**（`dist-server/mcp-server.mjs`）。
+7. **PDF 拆页、S3 存储与防 SSRF 代理**：内置 `pdftoppm` PDF 逐页光栅化；支持对接 `s3proxy` 提供 `/api/storage/*` 对象上传与访问；第三方出站代理（`/api/proxy`、`/api/proxy/binary`、`/api/storage/fetch-url`）默认关闭（`ENABLE_THIRD_PARTY_PROXY=false`），开启后执行 DNS 固定与私网/元数据 IP 拦截。
 
-## 连线交互（控制点与标签）
+## 连线交互
 
 | 操作 | 效果 |
 | --- | --- |
-| 双击连线本体 / 双击标签胶囊 | 在标签位置原地弹出内联输入框；`Enter` 或失焦提交，`Esc` 取消，中文输入法组合期不会误提交 |
-| `Alt + 双击` 连线 | 在最近线段插入控制点；普通双击与 `Shift + 双击` 一律放行给标签编辑 / 框选 |
-| 左键拖动控制点 | 4px 屏幕位移阈值后开始调整弯曲路径；`pointercancel` 严格回滚 |
-| 双击 / 右键控制点 | 删除该控制点，右键不会因后续 `pointerup` 被复活 |
-| 点击或拖出每段曲线中点的「+」 | 新增弯折点；与标签胶囊重合时手柄自动下移 22px 避让 |
-
-控制手柄带 `nodrag nopan` 与显式 `pointer-events: all`，不会触发画布平移；外发光与「+」内十字均为 `pointer-events: none`，只由外层命中圆承担拖拽。只读模式（无保存权限）仅展示控制点，不提供拖拽与插入入口。
+| 双击连线本体 / 标签胶囊 | 在标签位置原地弹出内联输入框；`Enter` 或失焦提交，`Esc` 取消，中文输入法组合期不误提交 |
+| `Alt + 双击` 连线 | 在最近线段插入控制点；普通双击与 `Shift + 双击` 保留给标签编辑与框选 |
+| 左键拖动控制点 | 超过 4px 屏幕位移阈值后调整路径；`pointercancel` 严格回滚 |
+| 双击 / 右键控制点 | 删除该控制点 |
+| 点击或拖出每段曲线中点的 `+` | 新增弯折点；与标签胶囊重合时自动下移 22px 避让 |
 
 ## 快速开始
 
@@ -60,22 +55,36 @@
 # 1. 安装依赖
 npm install
 
-# 2. 复制环境变量配置（可按需修改 BLUEPRINT_SAVE_KEY 与代理白名单）
+# 2. 复制并编辑环境变量（按需配置 BLUEPRINT_SAVE_KEY、AGENT_API_KEY、AUTH_SESSION_SECRET 等）
 cp .env.example .env
 
-# 3. 启动开发服务（同时拉起 Vite 前端与 Express 真后端）
+# 3. 启动开发服务（Vite 前端 + Express/WS 后端）
 npm run dev
 ```
 
-访问 `http://localhost:3000` 即可体验。常用命令：
+常用命令：
 
 ```bash
-npm run typecheck   # TypeScript 严格类型检查 (tsc --noEmit)
-npm test            # node:test 单元测试（几何、agentOps、UI 组件，含独立回归用例）
-npm run build       # 构建生产静态产物到 dist/（静态部署自动启用 IndexedDB Mock API）
+npm run typecheck      # TypeScript 严格类型检查（tsc --noEmit）
+npm test               # 运行 node:test 单元测试与服务端集成测试
+npm run test:mutation  # 运行安全与配置不变量变异校验
+npm run build          # 构建生产前端产物到 dist/（纯静态部署自动启用 IndexedDB Mock API）
+npm run build:server   # 构建 Express/WS 后端到 dist-server/server.mjs
+npm run build:mcp      # 构建 stdio MCP Server 到 dist-server/mcp-server.mjs
+npm run bench          # 运行性能基准测试
 ```
 
-> 静态部署（GitHub Pages / 纯静态预览）默认演示保存密钥为 `atlas-demo-key`（可通过构建环境变量 `VITE_MOCK_SAVE_KEY` 覆盖）。
+> 纯静态部署（如 GitHub Pages）默认演示保存密钥为 `atlas-demo-key`，可通过构建环境变量 `VITE_MOCK_SAVE_KEY` 覆盖。
+
+### 启动内置 stdio MCP Server
+
+```bash
+npm run build:mcp
+ATLAS_BASE_URL=http://127.0.0.1:8787 \
+AGENT_API_KEY=<your-agent-api-key> \
+ATLAS_DEFAULT_ROOM=atlas-main \
+node dist-server/mcp-server.mjs
+```
 
 ## 目录结构
 
@@ -83,42 +92,33 @@ npm run build       # 构建生产静态产物到 dist/（静态部署自动启�
 ├── docs/                           # 专题工程与开发文档
 │   ├── ARCHITECTURE.md             # 混合渲染架构、防频闪原理与双层状态设计
 │   ├── SCRIPT_API_GUIDE.md         # 统一脚本、vars.contents、跨控件联动与沙箱安全手册
-│   ├── BACKEND_AND_SECURITY.md     # 后端 REST 契约、Save Key 鉴权、防 SSRF 代理与协同房间说明
+│   ├── BACKEND_AND_SECURITY.md     # 后端 REST 契约、鉴权、防 SSRF 代理与协同房间说明
 │   └── EXTENSION_GUIDE.md          # 新增组件类型、注释类型与模板库二次开发指南
 ├── server/
-│   ├── server.ts                   # Express 后端（权威底座读写 + Save Key 鉴权 + /api/proxy）
-│   ├── roomServer.ts               # WebSocket 协同房间服务（/ws，与 Express 共用端口）
-│   ├── pdfUnpack.ts                # PDF 逐页光栅化（pdftoppm / mutool）
-│   └── proxySecurity.ts            # SSRF 防护、私有 IP/DNS 校验与请求头清洗
+│   ├── server.ts                   # Express 主服务（蓝图/历史/回档/Agent Ops/代理）
+│   ├── roomServer.ts               # WebSocket 协同房间与 CRDT 同步（/ws）
+│   ├── mcpServer.ts                # 内置 stdio MCP Server（JSON-RPC 2.0）
+│   ├── storageRoutes.ts            # S3 存储接口（/api/storage/*）与第三方代理总开关
+│   ├── s3StorageClient.ts          # s3proxy / S3 兼容客户端
+│   ├── pdfUnpack.ts                # PDF 逐页光栅化（pdftoppm）
+│   ├── authSession.ts              # HMAC 会话令牌与 Cookie 校验
+│   ├── contentSecurityPolicy.ts    # CSP 响应头策略
+│   ├── fileStore.ts                # 房间蓝图与历史持久化存储
+│   └── proxySecurity.ts            # SSRF 防护、DNS 校验与请求头清洗
 └── src/
-    ├── App.tsx                     # 顶层工作台编排（受控 rfNodes、LOD 迟滞、脚本调度、保存弹窗）
-    ├── main.tsx                    # 入口文件（生产静态模式自动挂载 mockApi）
-    ├── canvas/
-│   ├── ChunkUnderlayCanvas.tsx # 零重渲染底层 Canvas 2D 瓦片、背景文本框/插图与全景大字层
-│   ├── ControllableEdge.tsx    # 可拖拽控制点连线与标签画布内联编辑（4px 阈值拖拽状态机）
-│   ├── WidgetNode.tsx          # React Flow 控件节点（整卡拖动、双击编辑、多端口、流式 UI）
-│   └── AnnotationNode.tsx      # 注释编辑态组件（文本框与等比插图、色板/底色/换图工具栏）
-    ├── components/
-    │   ├── TemplateDrawer.tsx      # 左侧所见即所得拖放模板库抽屉
-    │   └── NodeInspectorPanel.tsx  # 右侧控件属性、端口、统一脚本、按钮与变量编辑器
-    └── core/
-        ├── types.ts                # 全局核心 TypeScript 类型定义
-        ├── chunkManager.ts         # 512×512 无限坐标空间哈希分区索引
-        ├── chunkTileCache.ts       # LRU 离屏 Canvas 瓦片缓存
-        ├── layeredStore.ts         # 权威底座 + 个人本地叠加层合并与发布逻辑
-        ├── idbStorage.ts           # 零依赖异步 IndexedDB 键值封装
-        ├── scriptSandbox.ts        # 静态安全扫描 + 一次性 Blob Web Worker 隔离执行引擎
-        ├── edgePath.ts             # 控制点样条几何、弧长中点、端口定位与拖拽状态机（SVG/Canvas 共用）
-        ├── agentOps.ts             # Agent 工具 schema、蓝图摘要与批量操作归一化
-        ├── widgetTemplates.ts      # 13+ 内置模板与 IndexedDB 自定义模板存取
-        ├── seedBlueprint.ts        # 默认种子蓝图（含 example-spawner 联动示例与压测生成器）
-        ├── mockApi.ts              # 静态站浏览器内 Mock 后端（契约与真后端完全一致）
-        └── crdt.ts                 # 确定性 (rev, cid) LWW 冲突裁决与增量 Diff
+    ├── App.tsx                     # 顶层工作台编排（LOD 迟滞、脚本调度、协同同步）
+    ├── canvas/                     # ChunkUnderlayCanvas、WidgetNode、PiAgentBlock、ControllableEdge、AnnotationNode
+    ├── components/                 # 左侧模板抽屉、右侧属性面板、搜索面板等 UI 组件
+    └── core/                       # chunkManager、layeredStore、crdt、piMuxStream、agentOps、scriptSandbox、widgetTemplates 等
 ```
 
-## 专题文档导航
+## 专题文档
 
-- 架构设计与防频闪工程详解：[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
-- 控件脚本、流式 UI 与跨控件联动 API：[docs/SCRIPT_API_GUIDE.md](./docs/SCRIPT_API_GUIDE.md)
-- 后端接口、保存密钥鉴权与安全代理：[docs/BACKEND_AND_SECURITY.md](./docs/BACKEND_AND_SECURITY.md)
-- 二次开发与组件/模板扩展指南：[docs/EXTENSION_GUIDE.md](./docs/EXTENSION_GUIDE.md)
+* 架构设计与防频闪详解：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+* 控件脚本、流式 UI 与联动 API：[docs/SCRIPT_API_GUIDE.md](docs/SCRIPT_API_GUIDE.md)
+* 后端接口、鉴权与安全代理：[docs/BACKEND_AND_SECURITY.md](docs/BACKEND_AND_SECURITY.md)
+* 组件与模板二次开发指南：[docs/EXTENSION_GUIDE.md](docs/EXTENSION_GUIDE.md)
+
+## Atlas Workshop 生态
+
+本仓库可独立运行，也可通过 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 一键编排，与 [**elyfn**](https://github.com/Hana-ame/elyfn)（函数引擎）、[**pi-runner**](https://github.com/Hana-ame/pi-runner)（Agent 桥接）、[**git-gateway**](https://github.com/Hana-ame/git-gateway)（Git 众包网关）和 [**s3proxy**](https://github.com/Hana-ame/s3proxy)（分层对象存储）组成单端口统一工作台。
