@@ -534,7 +534,7 @@ export const CONTENT_BLOCK_REGISTRY: {
     const curBase =
       entity.effectiveVars?.[baseKey] !== undefined
         ? String(entity.effectiveVars[baseKey])
-        : String(block.baseUrl ?? '');
+        : String(block.baseUrl ?? '/fn');
     const curFn =
       entity.effectiveVars?.[fnKey] !== undefined
         ? String(entity.effectiveVars[fnKey])

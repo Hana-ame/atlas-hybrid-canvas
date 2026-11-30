@@ -12,6 +12,20 @@ let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let inflightRefresh: Promise<string> | null = null;
 let initialAuthPromise: Promise<string> | null = null;
 
+const ACCESS_PASSWORD_STORAGE_KEY = 'atlas_access_password';
+
+/** 读取用户当前会话输入的访问口令（仅存 sessionStorage，避免硬编码静态密钥）。 */
+export function getStoredAccessPassword(): string {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      return String(sessionStorage.getItem(ACCESS_PASSWORD_STORAGE_KEY) || '').trim();
+    }
+  } catch {
+    // 某些沙箱/隐私环境禁止访问 sessionStorage，静默降级
+  }
+  return '';
+}
+
 /** 注入运行时从 /api/auth/session 获取的短时效防自动化会话令牌。 */
 export function setRuntimeProxyToken(token: string, expiresInSec?: number): void {
   runtimeSessionToken = String(token || '').trim();
@@ -49,6 +63,7 @@ export function getAuthSessionState(): { hasRuntimeToken: boolean; expiresAt: nu
 export async function refreshAuthSession(options?: {
   fetchImpl?: typeof fetch;
   cid?: string;
+  password?: string;
   scheduleNext?: boolean;
 }): Promise<string> {
   if (inflightRefresh) return inflightRefresh;
@@ -59,11 +74,19 @@ export async function refreshAuthSession(options?: {
 
   inflightRefresh = (async () => {
     try {
+      const accessPassword = String(options?.password ?? getStoredAccessPassword()).trim();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (accessPassword) {
+        headers['X-Atlas-Access-Password'] = accessPassword;
+      }
       const resp = await fetchFn('/api/auth/session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         credentials: 'same-origin',
-        body: JSON.stringify({ cid: options?.cid || 'atlas-web' }),
+        body: JSON.stringify({
+          ...(accessPassword ? { password: accessPassword } : {}),
+          cid: options?.cid || 'atlas-web',
+        }),
       });
       if (!resp.ok) return getActiveProxyToken();
       const data = (await resp.json().catch(() => null)) as {
@@ -79,7 +102,11 @@ export async function refreshAuthSession(options?: {
           stopAuthSessionRefresh();
           const delayMs = Math.max(30_000, Math.round(ttl * 0.8 * 1000));
           refreshTimer = setTimeout(() => {
-            void refreshAuthSession({ cid: options?.cid, scheduleNext: true });
+            void refreshAuthSession({
+              cid: options?.cid,
+              password: options?.password,
+              scheduleNext: true,
+            });
           }, delayMs);
         }
         return runtimeSessionToken;

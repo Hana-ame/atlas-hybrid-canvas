@@ -58,6 +58,34 @@ function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
+export function buildRepoUrl(prefix: string, repoFullName: string, suffix: string): string {
+  const normPrefix = normalizeBaseUrl(prefix);
+  const cleanedRepo = repoFullName.trim().replace(/^\/+|\/+$/g, '');
+  const cleanedSuffix = suffix.trim().replace(/^\/+/, '');
+
+  let repoPart = cleanedRepo;
+  const slashIdx = cleanedRepo.indexOf('/');
+  if (normPrefix && slashIdx > 0) {
+    const owner = cleanedRepo.slice(0, slashIdx);
+    const rest = cleanedRepo.slice(slashIdx + 1);
+    let prefixPath = normPrefix;
+    if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(normPrefix)) {
+      try {
+        prefixPath = new URL(normPrefix).pathname.replace(/\/+$/, '');
+      } catch {
+        prefixPath = '';
+      }
+    }
+    const lastSegment = prefixPath.split('/').filter(Boolean).pop() ?? '';
+    if (lastSegment && lastSegment.toLowerCase() === owner.toLowerCase()) {
+      repoPart = rest;
+    }
+  }
+
+  const baseWithRepo = repoPart ? `${normPrefix}/${repoPart}` : normPrefix;
+  return cleanedSuffix ? `${baseWithRepo}/${cleanedSuffix}` : baseWithRepo;
+}
+
 function normalizeRefreshSec(raw: unknown): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -155,11 +183,11 @@ function GitGatewayBlockInner({
       const prefix = normalizeBaseUrl(baseDraft);
       try {
         const [prsRes, todoRes] = await Promise.all([
-          fetch(`${prefix}/${cleaned}/prs?state=open&limit=20`, {
+          fetch(buildRepoUrl(prefix, cleaned, 'prs?state=open&limit=20'), {
             headers: { Accept: 'application/json' },
             signal: ctrl.signal,
           }),
-          fetch(`${prefix}/${cleaned}/todo?format=json`, {
+          fetch(buildRepoUrl(prefix, cleaned, 'todo?format=json'), {
             headers: { Accept: 'application/json' },
             signal: ctrl.signal,
           }),
@@ -264,7 +292,7 @@ function GitGatewayBlockInner({
       const prefix = normalizeBaseUrl(baseDraft);
       setCiSummary((prev) => ({ ...prev, [prNumber]: '查询中…' }));
       try {
-        const res = await fetch(`${prefix}/${cleaned}/prs/${prNumber}/ci`, {
+        const res = await fetch(buildRepoUrl(prefix, cleaned, `prs/${prNumber}/ci`), {
           headers: { Accept: 'application/json' },
           signal: ctrl.signal,
         });
@@ -273,7 +301,7 @@ function GitGatewayBlockInner({
         const status = String(data.status ?? (res.ok ? 'unknown' : `HTTP ${res.status}`));
         setCiSummary((prev) => ({ ...prev, [prNumber]: status }));
         if (status === 'failed') {
-          const logRes = await fetch(`${prefix}/${cleaned}/prs/${prNumber}/logs?tail=60`, {
+          const logRes = await fetch(buildRepoUrl(prefix, cleaned, `prs/${prNumber}/logs?tail=60`), {
             signal: ctrl.signal,
           });
           const text = await logRes.text();
@@ -371,7 +399,7 @@ function GitGatewayBlockInner({
           <input
             type="text"
             value={baseDraft}
-            placeholder="留空走当前同源，或填 https://git.example.com"
+            placeholder="留空走当前同源，或填 /<owner> 或 https://git.example.com"
             onChange={(e) => setBaseDraft(e.target.value)}
             onBlur={() => onChangeBaseUrl(baseDraft.trim())}
             className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-emerald-500"

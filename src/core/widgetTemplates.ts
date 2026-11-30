@@ -304,7 +304,7 @@ export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
   {
     id: 'tpl-elyfn-runner',
     name: 'elyfn 函数调用卡',
-    description: '自动拉取 /catalog 只读函数目录、选择函数、传 JSON 入参一键执行并将结果输出给下游节点',
+    description: '自动拉取 /fn/catalog 只读函数目录、选择函数、传 JSON 入参一键执行并将结果输出给下游节点',
     group: '工程与运维',
     kind: 'node',
     color: '#7C3AED',
@@ -318,7 +318,7 @@ export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
       inputPorts: [{ id: 'in-1', label: '触发 / 入参' }],
       outputPorts: [{ id: 'out-1', label: '返回结果输出' }],
       defaultVars: {
-        fnBaseUrl: '',
+        fnBaseUrl: '/fn',
         fnSelected: '',
         fnPayload: '{"x": 5}',
         fnAutoRefreshSec: 0,

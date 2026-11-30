@@ -32,6 +32,96 @@ export function validateScriptSafety(code: string): { ok: boolean; reason?: stri
   return { ok: true };
 }
 
+function generateSandboxNonce(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  throw new Error('密码学安全随机数生成器不可用，拒绝创建沙箱 Nonce');
+}
+
+/**
+ * 独立辅助工具：在零源（null-origin）`<iframe sandbox="allow-scripts">`（不含 `allow-same-origin`）
+ * 中执行不受信任的控件脚本，并附带严格断网 CSP（`default-src 'none'`）。
+ *
+ * 注意：当前主执行链路仍为 Web Worker 沙箱（因此上方 `validateScriptSafety()` 的 `BLOCKED_TOKENS`
+ * 静态校验必须完整保留）。若未来将主执行链路切换或启用本函数，需同步确认父文档 CSP
+ * （如 `frame-src` / `child-src` 与内联脚本策略）与 `iframe.srcdoc` 兼容。
+ */
+export function runInSandboxedIframe(
+  code: string,
+  payload: Record<string, unknown>,
+  timeoutMs = MAX_COMPUTE_MS
+): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return Promise.resolve({ ok: false, error: 'DOM unavailable for sandboxed iframe execution' });
+  }
+  // 在注册事件监听与定时器之前完成序列化与 Nonce 生成，避免抛错导致监听器或定时器泄漏
+  let serializedPayload: string;
+  let serializedCode: string;
+  let nonce: string;
+  try {
+    serializedPayload = JSON.stringify(payload ?? {}).replace(/</g, '\\u003c');
+    serializedCode = JSON.stringify(code).replace(/</g, '\\u003c');
+    nonce = generateSandboxNonce();
+  } catch (err) {
+    return Promise.resolve({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  return new Promise((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.style.display = 'none';
+    let settled = false;
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      clearTimeout(timer);
+      iframe.remove();
+    };
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.origin !== 'null') return;
+      if (ev.source !== iframe.contentWindow) return;
+      const data = ev.data;
+      if (!data || data.__atlasNonce !== nonce) return;
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(
+        data.ok
+          ? { ok: true, result: data.result }
+          : { ok: false, error: String(data.error || 'Script error') }
+      );
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ ok: false, error: `沙箱执行超时 (${timeoutMs}ms)` });
+    }, timeoutMs);
+    window.addEventListener('message', onMsg);
+    iframe.srcdoc = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"></head><body><script>
+      (async () => {
+        try {
+          const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+          const fn = new AsyncFunction('payload', ${serializedCode});
+          const result = await fn(${serializedPayload});
+          parent.postMessage({ __atlasNonce: ${JSON.stringify(nonce)}, ok: true, result }, '*');
+        } catch (err) {
+          parent.postMessage({ __atlasNonce: ${JSON.stringify(nonce)}, ok: false, error: err && err.message ? err.message : String(err) }, '*');
+        }
+      })();
+    <\/script></body></html>`;
+    document.body.appendChild(iframe);
+  });
+}
+
 /**
  * 即时编译预检（不执行脚本），供属性检查器实时提示语法错误。
  */

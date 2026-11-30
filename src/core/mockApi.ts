@@ -5,12 +5,12 @@
  * 这里**不含任何业务逻辑**。业务逻辑全在 `src/core/apiCore.ts`，服务端与浏览器
  * 跑的是同一份。本文件只做三件事，都是浏览器特有的：
  *
- *   1. 装上 fetch 拦截器，把 /api/* 请求导向 apiCore（或转发给服务端）
+ *   1. 装上 fetch 拦截器，把 /api/* 请求导向后端 HTTP Origin（或本地 apiCore）
  *   2. 提供 IndexedDB 版 BlueprintStore（服务端用的是内存版）
  *   3. 提供基于浏览器 fetch 的 HttpFetcher（服务端那版额外带 SSRF 防护）
  *
  * 两种模式：
- *   - 配置了 VITE_BACKEND_WS_URL：请求经 WebSocket 送到服务端，由服务端跑 apiCore。
+ *   - 配置了 VITE_BACKEND_WS_URL：直接向后端对应的 HTTP Origin 发起原生 HTTP 请求（WS 仅用于实时 CRDT 协同）。
  *     此时安全边界（白名单、限流、SSRF 防护、鉴权）生效。
  *   - 没配置：在浏览器里直接跑 apiCore，数据存 IndexedDB。
  *     能离线演示，但没有可信边界——CORS 之外的一切限制都只是"提示"，用户改前端就能绕。
@@ -19,7 +19,6 @@
  */
 
 import { idbGet, idbSet } from './idbStorage';
-import { RpcClient, frameToResponse } from './rpcClient';
 import { normalizeWsUrl } from './runtimeConfig';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from './roomPath';
 import {
@@ -145,46 +144,18 @@ const browserDeps: ApiDeps = {
   mode: 'browser',
 };
 
-// ─────────────────────────── 服务端转发 ───────────────────────────
+// ─────────────────────────── 后端 HTTP Origin 解析 ───────────────────────────
 
 const RPC_WS_URL = normalizeWsUrl(String((import.meta.env ?? {} as Record<string, string | undefined>).VITE_BACKEND_WS_URL ?? ''));
-let rpcClient: RpcClient | null = null;
 
-function getRpcClient(): RpcClient | null {
-  if (!RPC_WS_URL) return null;
-  if (!rpcClient) rpcClient = new RpcClient(RPC_WS_URL);
-  return rpcClient;
-}
-
-/**
- * 把一个已经构造好的 Request 整包转发到服务端。
- *
- * 请求体按原始字节读出（不做 utf8 二次编码），响应体按原始字节还原成 Response，
- * 这样 PDF 这类二进制上传/下载经 WS 往返后仍然字节级一致。
- */
-async function forwardViaRpc(req: Request, url: URL): Promise<Response> {
-  const client = getRpcClient();
-  if (!client) throw new Error('未配置 VITE_BACKEND_WS_URL');
-
-  const headers: Record<string, string> = {};
-  req.headers.forEach((v, k) => {
-    // Host / Content-Length 由服务端自己决定，转发过去反而可能冲突。
-    if (k === 'host' || k === 'content-length') return;
-    headers[k] = v;
-  });
-
-  let raw: Uint8Array | undefined;
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    raw = new Uint8Array(await req.clone().arrayBuffer());
+function resolveRemoteHttpOrigin(wsUrl: string, baseHref: string): string | null {
+  try {
+    const wsU = new URL(wsUrl, baseHref);
+    const protocol = wsU.protocol === 'wss:' || wsU.protocol === 'https:' ? 'https:' : 'http:';
+    return `${protocol}//${wsU.host}`;
+  } catch {
+    return null;
   }
-
-  const frame = await client.request({
-    method: req.method,
-    path: url.pathname + url.search,
-    headers,
-    body: raw && raw.length > 0 ? raw : undefined,
-  });
-  return frameToResponse(frame);
 }
 
 // ─────────────────────────── 拦截器 ───────────────────────────
@@ -220,9 +191,9 @@ async function toApiRequest(req: Request, url: URL): Promise<ApiRequest> {
 /**
  * 装上拦截器：只接管 /api/ 前缀，其余请求原样放行。
  *
- * 有配置后端时先经 WS 转发；转发失败（服务端没起、断网、握手超时）就退回到本地
- * 跑 apiCore，并在控制台留一条警告。这样"服务端挂了页面还能用"，但数据只落在
- * 本机，绝不会出现"看着在协同、其实各存各的"这种静默错配。
+ * 有配置后端时直接向后端 HTTP Origin 发起原生 HTTP 请求（不再走已退役的 WS 自回环 RPC）；
+ * 请求失败（服务端没起、断网）时退回到本地跑 apiCore，并在控制台留一条警告。
+ * 这样"服务端挂了页面还能用"，但数据只落在本机，绝不会出现"看着在协同、其实各存各的"这种静默错配。
  */
 export function installMockApi(): void {
   const originalFetch = window.fetch.bind(window);
@@ -264,33 +235,28 @@ export function installMockApi(): void {
     };
     const syntheticReq = new Request(url.toString(), merged);
 
-    // 0) /api/auth/session 在连后端模式下直接走 HTTP（不经 WS RPC，避免 WS 握手等 Cookie 的死锁）
-    if (hasRemote && url.pathname === '/api/auth/session' && RPC_WS_URL) {
-      try {
-        const wsU = new URL(RPC_WS_URL);
-        const httpOrigin = `${wsU.protocol === 'wss:' ? 'https:' : 'http:'}//${wsU.host}`;
-        return await originalFetch(`${httpOrigin}/api/auth/session`, {
-          method,
-          headers: merged.headers,
-          body: reqBody,
-          credentials: 'include',
-        });
-      } catch {
-        // 回退到本地 apiCore open 模式
-      }
-    }
-
-    // 1) 有后端就先交给它：那边有完整的安全边界。
-    if (hasRemote) {
-      try {
-        return await forwardViaRpc(syntheticReq, url);
-      } catch (err) {
-        // eslint-disable-next-line no-console
-        console.warn(
-          `%c[Atlas] 服务端转发失败，已退回本地处理：${method} ${url.pathname}`,
-          'color:#b45309;font-weight:bold',
-          err
-        );
+    // 1) 有后端时直接向后端 HTTP Origin 发起原生 HTTP 请求（WS-to-HTTP 自回环 RPC 已退役）。
+    if (hasRemote && RPC_WS_URL) {
+      const httpOrigin = resolveRemoteHttpOrigin(RPC_WS_URL, baseHref);
+      if (httpOrigin) {
+        try {
+          const isSameOrigin = httpOrigin === baseOrigin;
+          return await originalFetch(`${httpOrigin}${url.pathname}${url.search}`, {
+            method,
+            headers: merged.headers,
+            ...(reqBody !== undefined ? { body: reqBody } : {}),
+            credentials: isSameOrigin ? 'same-origin' : 'include',
+          });
+        } catch (err) {
+          if (url.pathname !== '/api/auth/session') {
+            // eslint-disable-next-line no-console
+            console.warn(
+              `%c[Atlas] 后端 HTTP 请求失败，已退回本地处理：${method} ${url.pathname}`,
+              'color:#b45309;font-weight:bold',
+              err
+            );
+          }
+        }
       }
     }
 
@@ -301,9 +267,13 @@ export function installMockApi(): void {
   };
 
   // eslint-disable-next-line no-console
-  if (hasRemote) {
+  if (hasRemote && RPC_WS_URL) {
+    const baseHref = /^https?:\/\//i.test(window.location.href)
+      ? window.location.href
+      : 'http://atlas.local/';
+    const httpOrigin = resolveRemoteHttpOrigin(RPC_WS_URL, baseHref) ?? RPC_WS_URL;
     console.info(
-      `%c[Atlas] 已连接后端：/api/* 经 WebSocket 转发到 ${RPC_WS_URL}`,
+      `%c[Atlas] 已连接后端：/api/* 直接走 HTTP 请求到 ${httpOrigin}`,
       'color:#0f766e;font-weight:bold'
     );
   } else {

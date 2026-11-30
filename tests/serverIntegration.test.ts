@@ -33,6 +33,7 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
       PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
       AUTH_SESSION_SECRET: 'e2e-session-secret-01',
+      ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
       BLUEPRINT_SAVE_KEY: 'e2e-admin-key-01',
       CORS_ALLOWED_ORIGINS: 'https://allowed.example.com',
     },
@@ -214,6 +215,7 @@ test('E2E security regressions (P0-1 empty Origin, P1-1 XFF rate-limit spoofing,
       PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
       AUTH_SESSION_SECRET: 'e2e-sec-session-secret',
+      ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
       BLUEPRINT_SAVE_KEY: 'e2e-sec-admin-key',
       PROXY_API_KEY: 'upstream-secret-never-for-anon',
       PROXY_ACCESS_KEY: 'e2e-proxy-access-key',
@@ -328,6 +330,7 @@ test('E2E Agent Ops: GET /api/agent/schema, authenticated POST /api/rooms/*/ops,
       PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
       AUTH_SESSION_SECRET: 'e2e-agent-session-secret',
+      ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
       BLUEPRINT_SAVE_KEY: 'e2e-agent-admin-key',
       AGENT_API_KEY: 'e2e-dedicated-agent-key',
     },
@@ -432,6 +435,7 @@ test('E2E Agent v88: preserves unflushed human WS edit, supports agent/state, dr
       PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
       AUTH_SESSION_SECRET: 'e2e-v88-session-secret',
+      ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
       BLUEPRINT_SAVE_KEY: 'e2e-v88-admin-key',
       AGENT_API_KEY: 'e2e-v88-agent-key',
     },
@@ -654,4 +658,155 @@ test('E2E v89 adversarial: malformed room percent-encoding returns 400 cleanly +
   const inspectResp = await waitForId(3);
   const inspectPayload = JSON.parse(inspectResp.result.content[0].text);
   assert.ok(inspectPayload.summary.nodes.some((n: any) => n.id === 'stdio-w1'));
+});
+
+test('E2E auth hardening: ATLAS_ACCESS_PASSWORD verification & retired WS loopback RPC returns 426', async (t) => {
+  const tmpDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-e2e-auth-pwd-'));
+  const port = 23700 + Math.floor(Math.random() * 1000);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const serverEntry = path.resolve('dist-server/server.mjs');
+
+  const child = spawn(process.execPath, [serverEntry], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port),
+      ATLAS_DATA_DIR: tmpDataDir,
+      AUTH_SESSION_SECRET: 'e2e-pwd-session-secret',
+      ATLAS_ACCESS_PASSWORD: 'correct-horse-battery-staple',
+      BLUEPRINT_SAVE_KEY: 'e2e-pwd-admin-key',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  t.after(async () => {
+    child.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 150));
+    await fs.rm(tmpDataDir, { recursive: true, force: true });
+  });
+
+  await waitForHealth(baseUrl);
+
+  // 1) Missing password MUST be rejected with 401
+  const missingPwd = await fetch(`${baseUrl}/api/auth/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ cid: 'pwd-test' }),
+  });
+  assert.equal(missingPwd.status, 401);
+
+  // 2) Wrong password (different length) MUST be rejected with 401
+  const wrongPwd = await fetch(`${baseUrl}/api/auth/session`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: baseUrl,
+      'X-Atlas-Access-Password': 'short',
+    },
+    body: JSON.stringify({ cid: 'pwd-test' }),
+  });
+  assert.equal(wrongPwd.status, 401);
+
+  // 3) Valid password via X-Atlas-Access-Password header MUST succeed (200)
+  const headerOk = await fetch(`${baseUrl}/api/auth/session`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: baseUrl,
+      'X-Atlas-Access-Password': 'correct-horse-battery-staple',
+    },
+    body: JSON.stringify({ cid: 'pwd-header' }),
+  });
+  assert.equal(headerOk.status, 200);
+  const headerJson = (await headerOk.json()) as { ok: boolean; token: string; mode: string };
+  assert.equal(headerJson.ok, true);
+  assert.equal(headerJson.mode, 'signed');
+  assert.ok(headerJson.token.length > 0);
+
+  // 4) Valid password via JSON body MUST also succeed (200)
+  const bodyOk = await fetch(`${baseUrl}/api/auth/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ cid: 'pwd-body', password: 'correct-horse-battery-staple' }),
+  });
+  assert.equal(bodyOk.status, 200);
+
+  // 5) WS-to-127.0.0.1 loopback RPC is retired and MUST return 426
+  const b64url = Buffer.from(headerJson.token, 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/__rpc__?cid=rpc-retired-check`, [
+    'atlas-v1',
+    `atlas-auth.${b64url}`,
+  ]);
+  const frames: any[] = [];
+  ws.on('message', (d) => {
+    try { frames.push(JSON.parse(String(d))); } catch { /* ignore */ }
+  });
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => resolve());
+    ws.once('error', reject);
+  });
+  t.after(() => ws.close());
+
+  ws.send(JSON.stringify({ t: 'rpc_req', id: 'retired-1', method: 'GET', path: '/api/health' }));
+  await new Promise((r) => setTimeout(r, 150));
+  const rpcRes = frames.find((f) => f.t === 'rpc_res' && f.id === 'retired-1');
+  assert.ok(rpcRes, 'should receive rpc_res frame');
+  assert.equal(rpcRes.status, 426, 'retired WS loopback RPC must return 426');
+});
+
+test('E2E auth hardening: spoofed Remote-User / X-Forwarded-User headers are rejected unless TRUST_PROXY=true AND TRUST_REMOTE_USER_HEADER=true', async (t) => {
+  const tmpDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-e2e-remote-user-'));
+  const port = 24700 + Math.floor(Math.random() * 1000);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const serverEntry = path.resolve('dist-server/server.mjs');
+
+  const child = spawn(process.execPath, [serverEntry], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port),
+      ATLAS_DATA_DIR: tmpDataDir,
+      AUTH_SESSION_SECRET: 'e2e-remote-user-secret',
+      TRUST_PROXY: 'true',
+      TRUST_REMOTE_USER_HEADER: 'false',
+      ATLAS_ALLOW_ANONYMOUS_SESSION: 'false',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  t.after(async () => {
+    child.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 150));
+    await fs.rm(tmpDataDir, { recursive: true, force: true });
+  });
+
+  await waitForHealth(baseUrl);
+
+  // Spoofed Remote-User MUST be ignored -> 403 because no password and anonymous session disabled
+  const spoofRemoteUser = await fetch(`${baseUrl}/api/auth/session`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: baseUrl,
+      'Remote-User': 'spoofed-admin',
+    },
+    body: JSON.stringify({ cid: 'spoof-1' }),
+  });
+  assert.equal(spoofRemoteUser.status, 403, 'spoofed Remote-User must be rejected when TRUST_REMOTE_USER_HEADER is not true');
+
+  // Spoofed X-Forwarded-User MUST also be ignored -> 403
+  const spoofForwardedUser = await fetch(`${baseUrl}/api/auth/session`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: baseUrl,
+      'X-Forwarded-User': 'spoofed-admin',
+    },
+    body: JSON.stringify({ cid: 'spoof-2' }),
+  });
+  assert.equal(spoofForwardedUser.status, 403, 'spoofed X-Forwarded-User must be rejected when TRUST_REMOTE_USER_HEADER is not true');
 });

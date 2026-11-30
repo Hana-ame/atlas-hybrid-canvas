@@ -76,182 +76,22 @@ const sharedStore = roomBlueprintRegistry.getStore();
 // SPA fallback 之前，所以用模块级变量在注册时先捕获引用、attach 后再赋值。
 let roomServer: RoomServerHandle | null = null;
 
-/** 这些响应头没必要回传给浏览器，传了反而可能干扰。 */
-const INTERNAL_RPC_SECRET = crypto.randomBytes(24).toString('hex');
-
-const RPC_DROP_RES_HEADERS = new Set([
-  'connection',
-  'keep-alive',
-  'transfer-encoding',
-  'content-encoding',
-  'content-length',
-  'date',
-  'etag',
-]);
-
 /**
- * 构造 RPC 处理器：把 WS 上的 rpc_req 变成一次对**本机自己**的真实 HTTP 调用。
- *
- * 为什么走自回环而不是构造合成 req/res 对象：
- * Express 的一整条中间件链（json/raw parser、限流、鉴权、SSRF 防护、静态资源、
- * req.ip 解析）都依赖真实的 IncomingMessage/ServerResponse。伪造对象要么漏掉某层
- * 防护、要么在某些中间件里炸掉。回环一次虽然多一跳本机 TCP，但拿到的是**和浏览器
- * 直连完全一致**的行为——这正是"复用组件"要的效果：不重写任何业务逻辑。
+ * WS-to-127.0.0.1 TCP 自回环 RPC 已退役：
+ * WebSocket 仅保留用于实时 CRDT 协同，浏览器与外部调用方应直接请求 HTTP /api/*。
  */
-function makeRpcHandler(port: number): RpcHandler {
-  return (frame) =>
-    new Promise((resolve) => {
-      const rawPath = String(frame.path || '/');
-      let normalizedPath = '/';
-      try {
-        const parsed = new URL(rawPath, 'http://127.0.0.1');
-        normalizedPath = `${parsed.pathname}${parsed.search}`;
-      } catch {
-        normalizedPath = '/';
-      }
-      // 规范化 .. 段后再校验 /api/ 前缀，防止路径遍历绕过
-      if (!normalizedPath.startsWith('/api/')) {
-        resolve({
-          t: 'rpc_res',
-          id: frame.id,
-          status: 403,
-          headers: { 'content-type': 'application/json; charset=utf-8' },
-          body: JSON.stringify({ ok: false, error: 'RPC 只允许访问 /api/* 路径' }),
-          bodyEncoding: 'text',
-        });
-        return;
-      }
-
-      const isBase64 = frame.bodyEncoding === 'base64';
-      const bodyBuf = frame.rawBody
-        ? Buffer.from(frame.rawBody)
-        : frame.body
-          ? Buffer.from(frame.body, isBase64 ? 'base64' : 'utf8')
-          : Buffer.alloc(0);
-
-      const headers: Record<string, string | number> = {};
-      for (const [k, v] of Object.entries(frame.headers || {})) {
-        const lk = k.toLowerCase();
-        if (lk === 'host' || lk === 'content-length' || lk === 'transfer-encoding') continue;
-        if (typeof v === 'string') headers[lk] = v;
-      }
-      // 标记来源，方便服务端日志区分"浏览器直连"与"经 WS 转发"。
-      headers['x-atlas-rpc'] = '1';
-      headers['x-atlas-rpc-secret'] = INTERNAL_RPC_SECRET;
-      if (frame.clientIp) headers['x-atlas-rpc-ip'] = frame.clientIp;
-      if (bodyBuf.length > 0) headers['content-length'] = bodyBuf.length;
-
-      let settled = false;
-      const done = (r: Awaited<ReturnType<RpcHandler>>) => {
-        if (settled) return;
-        settled = true;
-        resolve(r);
-      };
-      const MAX_RPC_RES_BYTES = 64 * 1024 * 1024;
-
-      const req = http.request(
-        {
-          host: '127.0.0.1',
-          port,
-          method: String(frame.method || 'GET').toUpperCase(),
-          path: normalizedPath,
-          headers,
-          timeout: 60_000,
-        },
-        (res) => {
-          const chunks: Buffer[] = [];
-          let totalBytes = 0;
-          res.on('data', (c: Buffer) => {
-            totalBytes += c.byteLength;
-            if (totalBytes > MAX_RPC_RES_BYTES) {
-              req.destroy(new Error('RPC 响应体超过上限'));
-              return;
-            }
-            chunks.push(c);
-          });
-          res.on('error', (err) => {
-            done({
-              t: 'rpc_res',
-              id: frame.id,
-              status: 502,
-              headers: { 'content-type': 'application/json; charset=utf-8' },
-              body: JSON.stringify({ ok: false, error: `RPC 响应流异常：${err.message}` }),
-              bodyEncoding: 'text',
-            });
-          });
-          res.on('aborted', () => {
-            done({
-              t: 'rpc_res',
-              id: frame.id,
-              status: 502,
-              headers: { 'content-type': 'application/json; charset=utf-8' },
-              body: JSON.stringify({ ok: false, error: 'RPC 响应流异常中断' }),
-              bodyEncoding: 'text',
-            });
-          });
-          res.on('end', () => {
-            const buf = Buffer.concat(chunks, totalBytes);
-            const resHeaders: Record<string, string> = {};
-            for (const [k, v] of Object.entries(res.headers)) {
-              if (RPC_DROP_RES_HEADERS.has(k.toLowerCase())) continue;
-              if (typeof v === 'string') resHeaders[k] = v;
-              else if (Array.isArray(v)) resHeaders[k] = v.join(', ');
-            }
-            recordRpcStatus(res.statusCode ?? 0);
-            const ct = String(resHeaders['content-type'] || '').toLowerCase();
-            const isText =
-              ct.includes('json') ||
-              ct.startsWith('text/') ||
-              ct.includes('javascript') ||
-              ct.includes('xml') ||
-              buf.length === 0;
-            if (isText) {
-              done({
-                t: 'rpc_res',
-                id: frame.id,
-                status: res.statusCode ?? 502,
-                headers: resHeaders,
-                body: buf.toString('utf8'),
-                bodyEncoding: 'text',
-              });
-            } else {
-              done({
-                t: 'rpc_res',
-                id: frame.id,
-                status: res.statusCode ?? 502,
-                headers: resHeaders,
-                body: '',
-                rawBody: new Uint8Array(buf),
-                bodyEncoding: 'binary',
-              });
-            }
-          });
-        }
-      );
-
-      req.on('timeout', () => {
-        req.destroy(new Error('上游处理超时'));
-      });
-      req.on('error', (err) => {
-        done({
-          t: 'rpc_res',
-          id: frame.id,
-          status: 502,
-          headers: { 'content-type': 'application/json; charset=utf-8' },
-          body: JSON.stringify({ ok: false, error: `RPC 回环失败：${err.message}` }),
-          bodyEncoding: 'text',
-        });
-      });
-
-      if (bodyBuf.length > 0) req.write(bodyBuf);
-      req.end();
-    });
-}
-
-// 转发计数：给 /api/room/stats 用，便于确认"线上确实在走服务端"而不是本地 mock。
-let rpcForwarded = 0;
-function recordRpcStatus(_status: number): void {
-  rpcForwarded += 1;
+function makeRpcHandler(): RpcHandler {
+  return async (frame) => ({
+    t: 'rpc_res',
+    id: frame.id,
+    status: 426,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({
+      ok: false,
+      error: 'WS-to-HTTP self-loopback RPC has been retired; call HTTP /api/* directly.',
+    }),
+    bodyEncoding: 'text',
+  });
 }
 
 async function startServer() {
@@ -297,7 +137,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, X-Proxy-Token, X-Proxy-Access-Key, X-Agent-Api-Key, X-Blueprint-Save-Key, X-Room-Path, X-Storage-Admin-Key, X-Storage-Fetch-Key, X-Pdf-Filename, X-File-Name'
+        'Content-Type, X-Proxy-Token, X-Proxy-Access-Key, X-Agent-Api-Key, X-Blueprint-Save-Key, X-Room-Path, X-Storage-Admin-Key, X-Storage-Fetch-Key, X-Pdf-Filename, X-File-Name, X-Atlas-Access-Password'
       );
       res.setHeader('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
@@ -310,11 +150,6 @@ async function startServer() {
 
   const getRealClientIp = (req: express.Request): string => {
     const remote = req.socket.remoteAddress || '';
-    const isLoopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
-    if (isLoopback && req.header('x-atlas-rpc-secret') === INTERNAL_RPC_SECRET) {
-      const rpcIp = String(req.header('x-atlas-rpc-ip') || '').trim();
-      if (rpcIp) return rpcIp;
-    }
     return req.ip || remote || 'unknown';
   };
   app.disable('x-powered-by');
@@ -354,9 +189,9 @@ async function startServer() {
 
   const verifyTimingSafeKey = (expected: string, provided: string): boolean => {
     if (!expected || !provided) return false;
-    const a = Buffer.from(provided, 'utf8');
-    const b = Buffer.from(expected, 'utf8');
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+    const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
+    const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+    return crypto.timingSafeEqual(a, b);
   };
 
   // 服务健康检查探针（供 Docker/K8s/反向代理做存活与就绪检测）
@@ -398,7 +233,35 @@ async function startServer() {
       res.status(403).json({ ok: false, error: '缺少或非法的 Origin，拒绝签发会话令牌' });
       return;
     }
-    const sub = String((req.body as { cid?: unknown } | undefined)?.cid || getRealClientIp(req) || 'atlas-client');
+    // 认证加固：启用 AUTH_SESSION_SECRET 时绝不仅凭 Origin 签发会话令牌。
+    // 1) 配置了 ATLAS_ACCESS_PASSWORD（兼容 AUTH_ACCESS_PASSWORD）时，必须通过 SHA-256 + timingSafeEqual 口令校验；
+    // 2) 未配置口令时，仅允许在显式开启 ATLAS_ALLOW_ANONYMOUS_SESSION=true 或同时开启
+    //    TRUST_PROXY=true 与 TRUST_REMOTE_USER_HEADER=true 且代理注入了 Remote-User / X-Forwarded-User 时签发。
+    const accessPassword = String(process.env.ATLAS_ACCESS_PASSWORD || process.env.AUTH_ACCESS_PASSWORD || '').trim();
+    const allowAnonSession = parseEnvBool(process.env.ATLAS_ALLOW_ANONYMOUS_SESSION, false);
+    const trustRemoteUserHeader =
+      trustProxy && parseEnvBool(process.env.TRUST_REMOTE_USER_HEADER, false);
+    const providedPassword = String(
+      (req.body as { password?: unknown } | undefined)?.password ||
+      req.header('x-atlas-access-password') ||
+      ''
+    ).trim();
+    const remoteUser = trustRemoteUserHeader
+      ? String(req.header('remote-user') || req.header('x-forwarded-user') || '').trim()
+      : '';
+    if (accessPassword) {
+      if (!providedPassword || !verifyTimingSafeKey(accessPassword, providedPassword)) {
+        res.status(401).json({ ok: false, error: '访问口令错误或缺失，拒绝签发会话令牌' });
+        return;
+      }
+    } else if (!allowAnonSession && !remoteUser) {
+      res.status(403).json({
+        ok: false,
+        error: '已启用 AUTH_SESSION_SECRET 但未配置 ATLAS_ACCESS_PASSWORD；请配置访问口令，或显式设置 ATLAS_ALLOW_ANONYMOUS_SESSION=true',
+      });
+      return;
+    }
+    const sub = String(remoteUser || (req.body as { cid?: unknown } | undefined)?.cid || getRealClientIp(req) || 'atlas-client');
     const ttlSec = 3600;
     const token = issueSignedSessionToken(authSessionSecret, sub, ttlSec);
     const isHttps = req.secure || String(req.header('x-forwarded-proto') || '').toLowerCase() === 'https';
@@ -856,7 +719,7 @@ async function startServer() {
       res.status(503).json({ ok: false, error: '房间服务尚未就绪' });
       return;
     }
-    res.json({ ok: true, ...roomServer.stats(), rpcForwarded });
+    res.json({ ok: true, ...roomServer.stats() });
   });
 
   // 按 path 分房间的蓝图读取与发布接口（启用鉴权时统一受 requireClientAuth 保护）：
@@ -1544,7 +1407,7 @@ async function startServer() {
   });
 
   // 房间服务与 Express 共用同一个 HTTP server 与端口，靠 upgrade 事件按 /ws 分流。
-  roomServer = attachRoomServer(httpServer, '/ws', makeRpcHandler(PORT), DATA_DIR, verifyProxyClientToken, (rp) => roomBlueprintRegistry.getStore(rp));
+  roomServer = attachRoomServer(httpServer, '/ws', makeRpcHandler(), DATA_DIR, verifyProxyClientToken, (rp) => roomBlueprintRegistry.getStore(rp));
 
   const shutdown = () => {
     void roomServer!.close().finally(() => {

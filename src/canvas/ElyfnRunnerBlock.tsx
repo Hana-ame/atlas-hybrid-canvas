@@ -50,8 +50,11 @@ const REFRESH_OPTIONS = [
   { label: '5m', value: 300 },
 ];
 
-function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '');
+const DEFAULT_FN_BASE_URL = '/fn';
+
+export function normalizeBaseUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/\/+$/, '');
+  return cleaned || DEFAULT_FN_BASE_URL;
 }
 
 function normalizeRefreshSec(raw: unknown): number {
@@ -91,7 +94,7 @@ function parseCatalogItems(data: unknown): ElyfnCatalogItem[] {
 }
 
 function ElyfnRunnerBlockInner({
-  baseUrl = '',
+  baseUrl = DEFAULT_FN_BASE_URL,
   selectedFn = '',
   payloadText = '{}',
   autoRefreshSec = 0,
@@ -277,7 +280,7 @@ function ElyfnRunnerBlockInner({
       if (res.status === 202 && parsedJson?.async && typeof parsedJson.jobId === 'string') {
         const jobId = parsedJson.jobId;
         const safeStatusPath = isSafeRelativePath(parsedJson.statusUrl) ? parsedJson.statusUrl : `/jobs/${encodeURIComponent(jobId)}`;
-        const jobUrl = `${prefix}${safeStatusPath}`;
+        const jobUrl = prefix && safeStatusPath.startsWith(`${prefix}/`) ? safeStatusPath : `${prefix}${safeStatusPath}`;
         const pollHeaders: Record<string, string> = { Accept: 'application/json' };
         if (execKey.trim()) pollHeaders.Authorization = `Bearer ${execKey.trim()}`;
 
@@ -474,7 +477,7 @@ function ElyfnRunnerBlockInner({
           <input
             type="text"
             value={baseDraft}
-            placeholder="服务基址（留空走当前同源，如 https://fn.example.com）"
+            placeholder="服务基址（留空默认 /fn，或填 https://fn.example.com）"
             onChange={(e) => setBaseDraft(e.target.value)}
             onBlur={() => onChangeBaseUrl(baseDraft.trim())}
             className="w-full rounded border border-slate-200 px-2 py-1 text-[11px] outline-none focus:border-violet-500"
