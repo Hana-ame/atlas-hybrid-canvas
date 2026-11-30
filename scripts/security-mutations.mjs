@@ -61,8 +61,11 @@ const MUTANTS = [
     description:
       '把 agent 鉴权的 expectedKey 改回 agentApiKey || blueprintSaveKey（修复前的回退行为）',
     file: 'server/server.ts',
+    // 关键：变异点是 expectedKey 的 `|| blueprintSaveKey` 回退，
+    // 而不是 `if (!agentApiKey)` 这行。修复把它去掉了；变异把它加回来
+    // 才是真正还原漏洞。之前变异体改错了行 → 守护测试当然不会失败。
     find: "    if (!agentApiKey) {",
-    replace: "    if (!agentApiKey && !blueprintSaveKey) {",
+    replace: "    if (!agentApiKey) {\n      // MUTANT: 回退到 BP key（还原漏洞）\n      if (!blueprintSaveKey) return false;\n    }",
     guard: null,
   },
   {
