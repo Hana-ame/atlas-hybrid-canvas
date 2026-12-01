@@ -262,7 +262,7 @@ function PiAgentBlockInner({
           piVersion: typeof data.piVersion === 'string' ? data.piVersion : null,
           piInstallHint: typeof data.piInstallHint === 'string' ? data.piInstallHint : '',
           elyfnInstallPath:
-            typeof data.elyfnInstallPath === 'string' ? data.elyfnInstallPath : '/setup/install-pi?async=1',
+            typeof data.elyfnInstallPath === 'string' ? data.elyfnInstallPath : '/fn/setup/install-pi?async=1',
         });
       }
     } catch {
@@ -292,7 +292,7 @@ function PiAgentBlockInner({
     setStopNotice('正在调用 elyfn 安装宿主机 Pi Agent…');
     try {
       const rawInstallPath = health?.elyfnInstallPath;
-      const targetPath = isSafeRelativePath(rawInstallPath) ? rawInstallPath : '/setup/install-pi?async=1';
+      const targetPath = isSafeRelativePath(rawInstallPath) ? rawInstallPath : '/fn/setup/install-pi?async=1';
       const resp = await fetch(`${prefix}${targetPath}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -279,7 +279,7 @@ function ElyfnRunnerBlockInner({
       // 后台异步挂起 + GET /jobs/:id 轮询闭环
       if (res.status === 202 && parsedJson?.async && typeof parsedJson.jobId === 'string') {
         const jobId = parsedJson.jobId;
-        const safeStatusPath = isSafeRelativePath(parsedJson.statusUrl) ? parsedJson.statusUrl : `/jobs/${encodeURIComponent(jobId)}`;
+        const safeStatusPath = isSafeRelativePath(parsedJson.statusUrl) ? parsedJson.statusUrl : `${prefix}/jobs/${encodeURIComponent(jobId)}`;
         const jobUrl = prefix && safeStatusPath.startsWith(`${prefix}/`) ? safeStatusPath : `${prefix}${safeStatusPath}`;
         const pollHeaders: Record<string, string> = { Accept: 'application/json' };
         if (execKey.trim()) pollHeaders.Authorization = `Bearer ${execKey.trim()}`;

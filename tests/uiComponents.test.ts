@@ -677,3 +677,14 @@ test('ElyfnRunnerBlock and GitGatewayBlock render controls and last state cleanl
   );
   assert.ok(textPreHtml.includes('font-mono') && textPreHtml.includes('whitespace-pre'), 'box text block should render monospace preformatted code');
 });
+
+test('P0-3: GitGatewayBlock stays idle when baseUrl is empty and normalizes /<owner> prefix', async () => {
+  const { isGitGatewayConfigured, normalizeBaseUrl, buildRepoUrl } = await import('../src/canvas/GitGatewayBlock.tsx');
+  const { normalizeBaseUrl: normFn } = await import('../src/canvas/ElyfnRunnerBlock.tsx');
+  assert.equal(isGitGatewayConfigured(''), false);
+  assert.equal(isGitGatewayConfigured('   '), false);
+  assert.equal(isGitGatewayConfigured('/Hana-ame'), true);
+  assert.equal(normalizeBaseUrl('/Hana-ame/'), '/Hana-ame');
+  assert.equal(buildRepoUrl('/Hana-ame', 'Hana-ame/atlas-workshop', 'prs'), '/Hana-ame/atlas-workshop/prs');
+  assert.equal(normFn(''), '/fn');
+});

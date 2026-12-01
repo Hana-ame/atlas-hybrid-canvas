@@ -54,8 +54,12 @@ const REFRESH_OPTIONS = [
   { label: '5m', value: 300 },
 ];
 
-function normalizeBaseUrl(raw: string): string {
+export function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
+}
+
+export function isGitGatewayConfigured(raw: string): boolean {
+  return normalizeBaseUrl(raw).length > 0;
 }
 
 export function buildRepoUrl(prefix: string, repoFullName: string, suffix: string): string {
@@ -181,6 +185,10 @@ function GitGatewayBlockInner({
       setErrorMsg('');
       setCiLogs('');
       const prefix = normalizeBaseUrl(baseDraft);
+      if (!prefix) {
+        setLoadingDetail(false);
+        return;
+      }
       try {
         const [prsRes, todoRes] = await Promise.all([
           fetch(buildRepoUrl(prefix, cleaned, 'prs?state=open&limit=20'), {
@@ -229,6 +237,18 @@ function GitGatewayBlockInner({
   );
 
   const fetchRepos = useCallback(async () => {
+    const prefix = normalizeBaseUrl(baseDraft);
+    if (!prefix) {
+      reposAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
+      setLoadingRepos(false);
+      setLoadingDetail(false);
+      setRepos([]);
+      setPrs([]);
+      setTodoText('');
+      setErrorMsg('');
+      return;
+    }
     reposAbortRef.current?.abort();
     const ctrl = new AbortController();
     reposAbortRef.current = ctrl;
@@ -236,7 +256,6 @@ function GitGatewayBlockInner({
     setLoadingRepos(true);
     setErrorMsg('');
     try {
-      const prefix = normalizeBaseUrl(baseDraft);
       const res = await fetch(`${prefix}/repos`, {
         headers: { Accept: 'application/json' },
         signal: ctrl.signal,
@@ -272,9 +291,9 @@ function GitGatewayBlockInner({
     void fetchRepos();
   }, [mediaActive, fetchRepos]);
 
-  // 定时自动刷新仓库目录、PR 与 TODO（离屏或后台页签自动休眠）
+  // 定时自动刷新仓库目录、PR 与 TODO（离屏、后台页签或未配置基址时自动休眠）
   useEffect(() => {
-    if (!mediaActive || !pageVisible || refreshSec <= 0) return;
+    if (!mediaActive || !pageVisible || refreshSec <= 0 || !isGitGatewayConfigured(baseDraft)) return;
     const timer = setInterval(() => {
       void fetchRepos();
     }, refreshSec * 1000);
@@ -290,6 +309,7 @@ function GitGatewayBlockInner({
       ciAbortRef.current = ctrl;
       const seq = ++ciSeqRef.current;
       const prefix = normalizeBaseUrl(baseDraft);
+      if (!prefix) return;
       setCiSummary((prev) => ({ ...prev, [prNumber]: '查询中…' }));
       try {
         const res = await fetch(buildRepoUrl(prefix, cleaned, `prs/${prNumber}/ci`), {

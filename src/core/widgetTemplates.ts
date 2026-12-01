@@ -466,7 +466,7 @@ vars.contents = [
   {
     id: 'tpl-git-gateway',
     name: 'git-gateway 仓库看板',
-    description: '自动拉取 /repos 仓库目录，实时浏览各仓库 Open PR、CI 状态/失败日志与 TODO 列表',
+    description: '配置基址（如 /<owner> 或外部 git-gateway URL）后自动拉取 /<owner>/repos 目录，浏览 Open PR、CI 状态/日志与 TODO；留空时不开启服务',
     group: '工程与运维',
     kind: 'node',
     color: '#059669',
