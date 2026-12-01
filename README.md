@@ -1,4 +1,4 @@
-# Atlas Hybrid Canvas — 混合无限画布蓝图与 Agent 工作台（v113）
+# Atlas Hybrid Canvas — 混合无限画布蓝图与 Agent 工作台（v115）
 
 **Atlas Hybrid Canvas** 是一套面向**大空间蓝图、策划大地图、知识地图与可编程 AI Agent 工作台**的混合渲染无限画布框架，也是 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 套件的前端与协作核心。它融合了三层能力：
 
@@ -42,7 +42,7 @@
 | `GET` | `/api/health` | **匿名 Client** | 无 | 服务存活与 `authMode` 状态探针 |
 | `GET` | `/api/agent/schema` | **匿名 Client** | 无 | 自描述 Agent 工具 Schema 与模板目录 |
 | `GET` | `/api/storage/status` | **匿名 Client** | 无 | S3 对象存储启用状态探针 |
-| `GET` | `/api/storage/files/*` | **匿名 Client** | 无（桶/路径白名单控制） | 读取已上传的对象存储文件 |
+| `GET` | `/api/storage/files/*` | **带 Auth**（未设 secret 时匿名） | `atlas_session` + 路径白名单校验 | 读取已上传的对象存储文件 |
 | `POST` | `/api/auth/session` | **带 Auth（同源校验）** | 同源或 CORS 白名单 `Origin` | 签发 1 小时 HMAC 会话 Token 与 `HttpOnly` Cookie |
 | `GET` | `/api/room/stats`、`/api/rooms` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 在线 WS 房间统计与持久化房间列表 |
 | `GET` | `/api/blueprint`、`/api/rooms/<roomPath>/blueprint` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 读取权威底座蓝图与 `serverRevision` |

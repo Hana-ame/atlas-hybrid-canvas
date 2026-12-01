@@ -21,16 +21,16 @@ ENV NODE_ENV=production
 ENV PORT=8787
 ENV ATLAS_DATA_DIR=/data
 
-RUN apk add --no-cache poppler-utils
+RUN apk add --no-cache poppler-utils \
+    && mkdir -p /app /data \
+    && chown node:node /app /data
 
-COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev
-
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/dist-server ./dist-server
-
-RUN mkdir -p /data && chown -R node:node /app /data
 USER node
+COPY --chown=node:node package.json package-lock.json* ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+
+COPY --from=builder --chown=node:node /app/dist-server ./dist-server
+COPY --from=builder --chown=node:node /app/dist ./dist
 
 EXPOSE 8787
 VOLUME ["/data"]
