@@ -37,6 +37,119 @@ function nodeFromBuiltinTemplate(
 
 export function createSeedBlueprint(): BaseBlueprint {
   const nodes: Record<string, BlueprintNode> = {
+    'sem-source': {
+      id: 'sem-source',
+      x: 80,
+      y: -270,
+      width: 266,
+      height: 176,
+      title: '语义信号源 (出口1)',
+      body: '',
+      category: 'SRC',
+      color: '#10B981',
+      inputPorts: [],
+      outputPorts: [{ id: 'out-1', label: '出口1' }],
+      defaultVars: { '出口1': 1 },
+      script: `
+on('inc', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) + 1); });
+on('dec', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) - 1); });
+const cur = Number(vars['出口1'] ?? 1);
+vars.contents = [
+  { type: 'text', text: 'set 出口1 = ' + cur + ' → edge.name="' + cur + '"', mono: true, box: true },
+  [
+    { type: 'button', id: 'dec', label: '-1', variant: 'secondary' },
+    { type: 'button', id: 'inc', label: '出口1 +1', variant: 'primary' }
+  ]
+];
+`.trim(),
+      rev: 1,
+      cid: 'seed',
+    },
+    'sem-fanout': {
+      id: 'sem-fanout',
+      x: 420,
+      y: -275,
+      width: 268,
+      height: 186,
+      title: '1→N 分发器 (Fan-Out)',
+      body: '',
+      category: '1→N',
+      color: '#0EA5E9',
+      inputPorts: [{ id: 'in-1', label: '入口1' }],
+      outputPorts: [
+        { id: 'out-1', label: '出口1' },
+        { id: 'out-2', label: '出口2' },
+        { id: 'out-3', label: '出口3' },
+      ],
+      defaultVars: { '入口1': 1, '出口1': 1, '出口2': 2, '出口3': 10 },
+      script: `
+const raw = vars['入口1'];
+const hasVal = raw !== null && raw !== undefined && raw !== '';
+const num = Number(raw);
+const isNum = hasVal && Number.isFinite(num);
+const o1 = hasVal ? raw : null;
+const o2 = isNum ? num * 2 : o1;
+const o3 = isNum ? num * 10 : o1;
+vars['出口1'] = (o1);
+vars['出口2'] = (o2);
+vars['出口3'] = (o3);
+vars.contents = [
+  { type: 'text', text: hasVal ? ('入口1 = ' + raw + '（拖出连线可悬空）') : '入口1 已悬空（不参与计算）', mono: true, box: true },
+  { type: 'text', text: '出1=' + (o1 ?? '—') + ' · 出2(×2)=' + (o2 ?? '—') + ' · 出3(×10)=' + (o3 ?? '—'), fontSize: 11, mono: true }
+];
+`.trim(),
+      rev: 1,
+      cid: 'seed',
+    },
+    'sem-fanin': {
+      id: 'sem-fanin',
+      x: 770,
+      y: -280,
+      width: 294,
+      height: 196,
+      title: 'N→1 汇聚器 (Fan-In)',
+      body: '',
+      category: 'N→1',
+      color: '#8B5CF6',
+      inputPorts: [
+        { id: 'in-1', label: '入口1' },
+        { id: 'in-2', label: '入口2' },
+        { id: 'in-3', label: '入口3' },
+      ],
+      outputPorts: [{ id: 'out-1', label: '汇总' }],
+      defaultVars: { mode: 'sum', '入口1': 1, '入口2': 2, '入口3': 10, '汇总': 13 },
+      script: `
+on('m_sum', () => { vars.mode = ('sum'); });
+on('m_avg', () => { vars.mode = ('avg'); });
+on('m_list', () => { vars.mode = ('list'); });
+const mode = String(vars.mode || 'sum');
+const vals = [];
+for (const key of ['入口1', '入口2', '入口3']) {
+  const arr = vars[key + '__fanin'];
+  if (Array.isArray(arr) && arr.length > 0) {
+    for (const x of arr) if (x !== null && x !== undefined) vals.push(x);
+  } else if (vars[key] !== null && vars[key] !== undefined) {
+    vals.push(vars[key]);
+  }
+}
+const nums = vals.map(Number).filter((n) => Number.isFinite(n));
+let outVal = 0;
+if (mode === 'avg') outVal = nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : 0;
+else if (mode === 'list') outVal = vals.length ? vals.join(',') : '空';
+else outVal = nums.reduce((a, b) => a + b, 0);
+vars['汇总'] = (outVal);
+vars.contents = [
+  { type: 'text', text: '有效 ' + vals.length + ' 路 [' + (vals.join(', ') || '无') + '] → 汇总=' + outVal, mono: true, box: true },
+  [
+    { type: 'button', id: 'm_sum', label: '求和', variant: mode === 'sum' ? 'primary' : 'secondary' },
+    { type: 'button', id: 'm_avg', label: '均值', variant: mode === 'avg' ? 'primary' : 'secondary' },
+    { type: 'button', id: 'm_list', label: '拼接', variant: mode === 'list' ? 'primary' : 'secondary' }
+  ]
+];
+`.trim(),
+      rev: 1,
+      cid: 'seed',
+    },
     'node-world-hub': {
       id: 'node-world-hub',
       x: 80,
@@ -1338,6 +1451,23 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
   };
 
   const annotations: Record<string, CanvasAnnotation> = {
+    'ann-zone-s': {
+      id: 'ann-zone-s',
+      kind: 'text',
+      x: 80,
+      y: -345,
+      width: 980,
+      height: 52,
+      text: 'ZONE S · 语义端口 & edge.name 数据传输 & Fan-Out / Fan-In（点「出口1 +1」看连线传值；直接拖出任意连线插头到空白处悬空）',
+      fontSize: 15,
+      color: '#0F172A',
+      bgColor: '#DCFCE7',
+      bgOpacity: 0.78,
+      weight: 'bold',
+      nonInteractive: true,
+      rev: 1,
+      cid: 'seed',
+    },
     'ann-zone-0': {
       id: 'ann-zone-0',
       kind: 'text',
@@ -1465,6 +1595,50 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
     nodes,
     annotations,
     edges: {
+      'edge-sem-src-fanout': {
+        id: 'edge-sem-src-fanout',
+        source: 'sem-source',
+        target: 'sem-fanout',
+        sourceHandle: 'out-1',
+        targetHandle: 'in-1',
+        name: '1',
+        color: '#10B981',
+        rev: 1,
+        cid: 'seed',
+      },
+      'edge-sem-fo-fi-1': {
+        id: 'edge-sem-fo-fi-1',
+        source: 'sem-fanout',
+        target: 'sem-fanin',
+        sourceHandle: 'out-1',
+        targetHandle: 'in-1',
+        name: '1',
+        color: '#0EA5E9',
+        rev: 1,
+        cid: 'seed',
+      },
+      'edge-sem-fo-fi-2': {
+        id: 'edge-sem-fo-fi-2',
+        source: 'sem-fanout',
+        target: 'sem-fanin',
+        sourceHandle: 'out-2',
+        targetHandle: 'in-2',
+        name: '2',
+        color: '#38BDF8',
+        rev: 1,
+        cid: 'seed',
+      },
+      'edge-sem-fo-fi-3': {
+        id: 'edge-sem-fo-fi-3',
+        source: 'sem-fanout',
+        target: 'sem-fanin',
+        sourceHandle: 'out-3',
+        targetHandle: 'in-3',
+        name: '10',
+        color: '#8B5CF6',
+        rev: 1,
+        cid: 'seed',
+      },
       'edge-hub-lore': {
         id: 'edge-hub-lore',
         source: 'node-world-hub',

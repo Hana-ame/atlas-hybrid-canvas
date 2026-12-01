@@ -4,6 +4,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --atlas-canvas-bg: #f8fafc;
+  --atlas-surface: rgba(255, 255, 255, 0.94);
+  --atlas-surface-elevated: #ffffff;
+  --atlas-border: rgba(15, 23, 42, 0.10);
+  --atlas-edge-sheath: #f8fafc;
   --atlas-edge-dot-stroke: #ffffff;
   --atlas-edge-handle-bg: #ffffff;
   --atlas-edge-label-bg: rgba(255, 255, 255, 0.95);
@@ -15,14 +20,55 @@
 
 html.dark {
   color-scheme: dark;
-  --atlas-edge-dot-stroke: #0f172a;
-  --atlas-edge-handle-bg: #0f172a;
-  --atlas-edge-label-bg: rgba(15, 23, 42, 0.94);
-  --atlas-edge-label-border: #475569;
+  --atlas-canvas-bg: #0b0d13;
+  --atlas-surface: rgba(19, 22, 30, 0.94);
+  --atlas-surface-elevated: #181c26;
+  --atlas-border: rgba(255, 255, 255, 0.08);
+  --atlas-edge-sheath: #0b0d13;
+  --atlas-edge-dot-stroke: #0b0d13;
+  --atlas-edge-handle-bg: #13161e;
+  --atlas-edge-label-bg: rgba(19, 22, 30, 0.94);
+  --atlas-edge-label-border: rgba(148, 163, 184, 0.25);
   --atlas-edge-label-text: #e2e8f0;
-  --atlas-edge-flag-bg: #451a03;
-  --atlas-edge-flag-text: #fef3c7;
+  --atlas-edge-flag-bg: rgba(180, 83, 9, 0.24);
+  --atlas-edge-flag-text: #fde68a;
 }
+
+body {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--atlas-canvas-bg);
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes atlasWireFlow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+.atlas-wire-flowing {
+  stroke-dasharray: 6 6;
+  animation: atlasWireFlow 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-wire-flowing {
+    animation: none;
+  }
+}
+
+/* Studio Dark MiniMap styling */
+.react-flow__minimap {
+  background: var(--atlas-surface) !important;
+  border: 1px solid var(--atlas-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24) !important;
+  overflow: hidden;
+}
+
 
 html, body, #root {
   width: 100%;

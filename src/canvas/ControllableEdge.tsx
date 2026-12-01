@@ -271,14 +271,24 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
         className="react-flow__edge-interaction"
       />
 
-      {/* 选中/悬停时的柔和外发光，方便一眼看出整条连线来路 */}
+      {/* 画布底色外描边护套（FlowDeck 四层连线风格，交叉走线依然清晰可辨） */}
+      <path
+        d={path}
+        fill="none"
+        stroke="var(--atlas-edge-sheath, #0B0D13)"
+        strokeWidth={baseStrokeWidth + 4.5}
+        strokeLinecap="round"
+        pointerEvents="none"
+      />
+
+      {/* 选中/悬停时的柔和外发光 */}
       {isActive && (
         <path
           d={path}
           fill="none"
           stroke={stroke}
           strokeOpacity={0.22}
-          strokeWidth={8}
+          strokeWidth={9}
           strokeLinecap="round"
           pointerEvents="none"
         />
@@ -295,6 +305,20 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
           strokeWidth: isActive ? baseStrokeWidth + 0.8 : baseStrokeWidth,
         }}
       />
+
+      {/* 活跃/未读消息脉冲流光层 */}
+      {(isActive || Boolean(edgeFlag)) && (
+        <path
+          d={path}
+          fill="none"
+          stroke="#ffffff"
+          strokeOpacity={0.75}
+          strokeWidth={1.6}
+          strokeLinecap="round"
+          className="atlas-wire-flowing"
+          pointerEvents="none"
+        />
+      )}
 
       {/* 起点锚点实心圆点：仅在单向连线（无 markerStart 箭头）时绘制，避免与双向起头箭头重叠 */}
       {!markerStart && (

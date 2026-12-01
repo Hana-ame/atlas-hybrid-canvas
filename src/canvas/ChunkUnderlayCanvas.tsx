@@ -421,8 +421,18 @@ function ChunkUnderlayCanvasInner(props: ChunkUnderlayCanvasProps) {
           if (edge.dashed) ctx.setLineDash([8 / zoom, 6 / zoom]);
           ctx.beginPath();
           ctx.moveTo(sx, sy);
-          for (const seg of segs) {
-            ctx.bezierCurveTo(seg.cp1x, seg.cp1y, seg.cp2x, seg.cp2y, seg.x, seg.y);
+          if (edge.pathType === 'straight') {
+            for (const cp of edge.controlPoints || []) ctx.lineTo(cp.x, cp.y);
+            ctx.lineTo(tx2, ty2);
+          } else if (edge.pathType === 'step') {
+            const midX = (sx + tx2) / 2;
+            ctx.lineTo(midX, sy);
+            ctx.lineTo(midX, ty2);
+            ctx.lineTo(tx2, ty2);
+          } else {
+            for (const seg of segs) {
+              ctx.bezierCurveTo(seg.cp1x, seg.cp1y, seg.cp2x, seg.cp2y, seg.x, seg.y);
+            }
           }
           ctx.stroke();
           ctx.setLineDash([]);

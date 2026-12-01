@@ -265,6 +265,131 @@ export const REACTIVE_ONCHANGE_DEFAULT_VARS: Record<string, unknown> = {
 
 export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
   {
+    id: 'tpl-semantic-source',
+    name: '语义出口源卡 (出口1 → edge.name)',
+    description: '设置 出口1 数值时直接通过 edge.name 传输给下游 入口1，适合测试语义端口与插拔悬空',
+    group: '工程与运维',
+    kind: 'node',
+    color: '#10B981',
+    nodePreset: {
+      width: 264,
+      height: 176,
+      title: '语义信号源',
+      body: '',
+      category: 'SRC',
+      color: '#10B981',
+      inputPorts: [],
+      outputPorts: [{ id: 'out-1', label: '出口1' }],
+      defaultVars: { '出口1': 1 },
+      script: `
+const v = Number(vars['出口1'] ?? 1);
+on('inc', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) + 1); });
+on('dec', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) - 1); });
+on('reset', () => { vars['出口1'] = (1); });
+const cur = Number(vars['出口1'] ?? v);
+vars.contents = [
+  { type: 'text', text: 'set 出口1 = ' + cur + '  →  edge.name = "' + cur + '"', mono: true, box: true },
+  [
+    { type: 'button', id: 'dec', label: '-1', variant: 'secondary' },
+    { type: 'button', id: 'inc', label: '出口1 +1', variant: 'primary' },
+    { type: 'button', id: 'reset', label: '重置', variant: 'secondary' }
+  ]
+];
+`.trim(),
+    },
+  },
+  {
+    id: 'tpl-fan-out',
+    name: '1 → N 分发卡 (Fan-Out)',
+    description: '将单个语义入口值同步分发到 出口1 / 出口2 / 出口3，并各自写入对应 edge.name',
+    group: '工程与运维',
+    kind: 'node',
+    color: '#0EA5E9',
+    nodePreset: {
+      width: 266,
+      height: 184,
+      title: '1→N 分发器 (Fan-Out)',
+      body: '',
+      category: '1→N',
+      color: '#0EA5E9',
+      inputPorts: [{ id: 'in-1', label: '入口1' }],
+      outputPorts: [
+        { id: 'out-1', label: '出口1' },
+        { id: 'out-2', label: '出口2' },
+        { id: 'out-3', label: '出口3' },
+      ],
+      defaultVars: { '入口1': null, '出口1': null, '出口2': null, '出口3': null, gain2: 2 },
+      script: `
+const raw = vars['入口1'];
+const hasVal = raw !== null && raw !== undefined && raw !== '';
+const num = Number(raw);
+const isNum = hasVal && Number.isFinite(num);
+const o1 = hasVal ? raw : null;
+const o2 = isNum ? num * 2 : o1;
+const o3 = isNum ? num * 10 : o1;
+vars['出口1'] = (o1);
+vars['出口2'] = (o2);
+vars['出口3'] = (o3);
+vars.contents = [
+  { type: 'text', text: hasVal ? ('入口1 = ' + raw) : '等待上游插入（悬空不计算）', mono: true, box: true },
+  { type: 'text', text: '出口1=' + (o1 ?? '—') + ' · 出口2(×2)=' + (o2 ?? '—') + ' · 出口3(×10)=' + (o3 ?? '—'), fontSize: 11, mono: true }
+];
+`.trim(),
+    },
+  },
+  {
+    id: 'tpl-fan-in',
+    name: 'N → 1 汇聚卡 (Fan-In)',
+    description: '汇聚 入口1 / 入口2 / 入口3（含单口多线 Fan-In），自动忽略悬空边，支持求和/均值/列表',
+    group: '工程与运维',
+    kind: 'node',
+    color: '#8B5CF6',
+    nodePreset: {
+      width: 288,
+      height: 196,
+      title: 'N→1 汇聚器 (Fan-In)',
+      body: '',
+      category: 'N→1',
+      color: '#8B5CF6',
+      inputPorts: [
+        { id: 'in-1', label: '入口1' },
+        { id: 'in-2', label: '入口2' },
+        { id: 'in-3', label: '入口3' },
+      ],
+      outputPorts: [{ id: 'out-1', label: '汇总' }],
+      defaultVars: { mode: 'sum', '汇总': 0 },
+      script: `
+on('m_sum', () => { vars.mode = ('sum'); });
+on('m_avg', () => { vars.mode = ('avg'); });
+on('m_list', () => { vars.mode = ('list'); });
+const mode = String(vars.mode || 'sum');
+const vals = [];
+for (const key of ['入口1', '入口2', '入口3']) {
+  const arr = vars[key + '__fanin'];
+  if (Array.isArray(arr) && arr.length > 0) {
+    for (const x of arr) if (x !== null && x !== undefined) vals.push(x);
+  } else if (vars[key] !== null && vars[key] !== undefined) {
+    vals.push(vars[key]);
+  }
+}
+const nums = vals.map(Number).filter((n) => Number.isFinite(n));
+let outVal = 0;
+if (mode === 'avg') outVal = nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : 0;
+else if (mode === 'list') outVal = vals.length ? vals.join(',') : '空';
+else outVal = nums.reduce((a, b) => a + b, 0);
+vars['汇总'] = (outVal);
+vars.contents = [
+  { type: 'text', text: '有效接入 ' + vals.length + ' 路 [' + (vals.join(', ') || '无') + '] → 汇总 = ' + outVal, mono: true, box: true },
+  [
+    { type: 'button', id: 'm_sum', label: '求和', variant: mode === 'sum' ? 'primary' : 'secondary' },
+    { type: 'button', id: 'm_avg', label: '均值', variant: mode === 'avg' ? 'primary' : 'secondary' },
+    { type: 'button', id: 'm_list', label: '拼接', variant: mode === 'list' ? 'primary' : 'secondary' }
+  ]
+];
+`.trim(),
+    },
+  },
+  {
     id: 'tpl-pi-agent',
     name: 'Pi Agent 运行卡',
     description: '连接 pi-runner 桥接服务，支持公开受限输入口模式与管理员完全权限（多轮/插话/中断/审批）模式',

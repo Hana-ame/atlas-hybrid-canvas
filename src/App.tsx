@@ -23,8 +23,8 @@ import {
 } from 'react';
 import {
   ReactFlow,
+  MiniMap,
   ReactFlowProvider,
-  Controls,
   MarkerType,
   applyNodeChanges,
   useReactFlow,
@@ -56,11 +56,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { AnnotationNode, type AnnotationNodeData } from './canvas/AnnotationNode';
+import { DanglingPlugNode, type DanglingPlugNodeData } from './canvas/DanglingPlugNode';
+import { computeSemanticPropagation, recomputeTargetSemanticInputs } from './core/semanticFlow';
 import { ControllableEdge } from './canvas/ControllableEdge';
 import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from './core/edgePath';
 import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
-import type { ScriptConsoleEntry } from './components/NodeInspectorPanel';
+import { NodeInspectorPanel, type ScriptConsoleEntry } from './components/NodeInspectorPanel';
+import { EdgeInspectorPanel } from './components/EdgeInspectorPanel';
 import type { RoomHistoryEntryItem } from './components/VersionHistoryDrawer';
 import { auditBlueprintScripts, type ScriptAuditEntry } from './core/scriptAudit';
 import { getReactiveTargetNodeIds } from './core/edgeGraph';
@@ -70,9 +73,7 @@ import { useBlueprintIO } from './hooks/useBlueprintIO';
 import { useTheme } from './hooks/useTheme';
 
 // 弹窗与右侧属性面板按需分包，降低首屏主包体积
-const NodeInspectorPanel = lazy(() =>
-  import('./components/NodeInspectorPanel').then((m) => ({ default: m.NodeInspectorPanel }))
-);
+// NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
 const SearchJumpModal = lazy(() =>
   import('./components/SearchJumpModal').then((m) => ({ default: m.SearchJumpModal }))
 );
@@ -82,11 +83,11 @@ const ScriptTrustModal = lazy(() =>
 const VersionHistoryDrawer = lazy(() =>
   import('./components/VersionHistoryDrawer').then((m) => ({ default: m.VersionHistoryDrawer }))
 );
-const EdgeInspectorPanel = lazy(() =>
-  import('./components/EdgeInspectorPanel').then((m) => ({ default: m.EdgeInspectorPanel }))
-);
+// EdgeInspectorPanel 已改为同步直载
 import type { RoomStatus } from './core/roomClient';
 import { TEMPLATE_DRAG_MIME, TemplateDrawer } from './components/TemplateDrawer';
+import { QuickAddMenu } from './components/QuickAddMenu';
+import { CanvasFloatingToolbar } from './components/CanvasFloatingToolbar';
 import { ChunkManager } from './core/chunkManager';
 import { findNonOverlappingPosition, type RectBox } from './core/placement';
 import { ChunkTileCache } from './core/chunkTileCache';
@@ -138,6 +139,7 @@ import type {
 const nodeTypes = {
   widget: WidgetNode,
   annotation: AnnotationNode,
+  plug: DanglingPlugNode,
 };
 const edgeTypes = {
   controllable: ControllableEdge,
@@ -171,6 +173,11 @@ function ZoomBadge({ lod }: { lod: LODLevel }) {
   );
 }
 
+function ConnectedFloatingToolbar(props: Omit<React.ComponentProps<typeof CanvasFloatingToolbar>, 'zoom'>) {
+  const zoom = useStore((s) => s.transform[2]);
+  return <CanvasFloatingToolbar {...props} zoom={zoom} />;
+}
+
 function HybridCanvasWorkspace() {
   const [base, setBase] = useState<BaseBlueprint>(() => createSeedBlueprint());
   const [overlay, setOverlay] = useState<LocalOverlayState>(() => createEmptyOverlay());
@@ -179,6 +186,10 @@ function HybridCanvasWorkspace() {
 
   const [showChunkGrid, setShowChunkGrid] = useState(true);
   const [annotationEditMode, setAnnotationEditMode] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const textEditHistoryTimerRef = useRef<number | null>(null);
+  const [quickAddPos, setQuickAddPos] = useState<{ screenX: number; screenY: number; worldX: number; worldY: number } | null>(null);
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true));
   const [inspectingNodeId, setInspectingNodeId] = useState<string | null>(null);
   const [inspectingEdgeId, setInspectingEdgeId] = useState<string | null>(null);
@@ -1273,27 +1284,79 @@ function HybridCanvasWorkspace() {
         await Promise.all(emitTasks);
       }
 
-      // 4) 若本次交互通过 edgeOps 写了边寄存器，则不自动触发下游 render（防环路，改为边高亮 + 手动读取）
-      if (trigger.kind !== 'render' && res.edgeOps.length === 0) {
-        const downstreamIds = getReactiveTargetNodeIds(
-          createdEdges,
-          nodeId,
-          notifiedIds
-        ).filter((dstId) => Boolean(effectiveNodesRef.current[dstId]?.script));
-        if (downstreamIds.length > 0) {
-          await Promise.all(
-            downstreamIds.map((dstId) =>
-              executeUnifiedWidgetScript(
-                dstId,
-                { kind: 'render' },
-                undefined,
-                depth + 1,
-                nextPeerOverrides,
-                createdEdges
-              )
-            )
-          );
+      // 3.5) 语义端口数据驱动传播：出口同名变量 -> edge.name -> 下游入口同名变量（支持 Fan-Out / Fan-In 与多跳）
+      const semanticDownstreamIds = new Set<string>();
+      const semProp = computeSemanticPropagation(nodeId, res.updatedVars, effectiveNodesRef.current, createdEdges);
+      const changedEdgeNameIds = Object.keys(semProp.edgeNames).filter(
+        (eid) => createdEdges[eid] && createdEdges[eid].name !== semProp.edgeNames[eid]
+      );
+      const changedTargetVars: Record<string, Record<string, unknown>> = {};
+      for (const [tid, patch] of Object.entries(semProp.targetVarPatches)) {
+        const curVars = overlayRef.current.runtimeVars[tid] ?? effectiveNodesRef.current[tid]?.effectiveVars ?? {};
+        let diff = false;
+        for (const [k, v] of Object.entries(patch)) {
+          if (JSON.stringify(curVars[k]) !== JSON.stringify(v)) {
+            diff = true;
+            break;
+          }
         }
+        if (diff) {
+          changedTargetVars[tid] = { ...curVars, ...patch };
+          semanticDownstreamIds.add(tid);
+        }
+      }
+
+      if (changedEdgeNameIds.length > 0) {
+        for (const eid of changedEdgeNameIds) {
+          createdEdges[eid] = { ...createdEdges[eid], name: semProp.edgeNames[eid] };
+        }
+        edgesRef.current = createdEdges;
+        setBase((prev) => {
+          const nextEdges = { ...prev.edges };
+          let mutated = false;
+          for (const eid of changedEdgeNameIds) {
+            if (nextEdges[eid]) {
+              nextEdges[eid] = { ...nextEdges[eid], name: semProp.edgeNames[eid] };
+              mutated = true;
+            }
+          }
+          return mutated ? { ...prev, edges: nextEdges } : prev;
+        });
+      }
+
+      if (Object.keys(changedTargetVars).length > 0) {
+        setOverlay((prev) => ({
+          ...prev,
+          runtimeVars: {
+            ...prev.runtimeVars,
+            ...changedTargetVars,
+          },
+        }));
+      }
+
+      // 4) 下游联动刷新（含语义端口变更引发的多跳传播，depth < 6 防环路）
+      const reactiveCandidates = new Set<string>(semanticDownstreamIds);
+      if (trigger.kind !== 'render' && res.edgeOps.length === 0) {
+        for (const dstId of getReactiveTargetNodeIds(createdEdges, nodeId, notifiedIds)) {
+          reactiveCandidates.add(dstId);
+        }
+      }
+      const downstreamIds = Array.from(reactiveCandidates).filter(
+        (dstId) => dstId !== nodeId && !notifiedIds.has(dstId) && Boolean(effectiveNodesRef.current[dstId]?.script)
+      );
+      if (downstreamIds.length > 0 && depth < 6) {
+        await Promise.all(
+          downstreamIds.map((dstId) =>
+            executeUnifiedWidgetScript(
+              dstId,
+              { kind: 'render' },
+              changedTargetVars[dstId],
+              depth + 1,
+              nextPeerOverrides,
+              createdEdges
+            )
+          )
+        );
       }
     },
     [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
@@ -1333,31 +1396,124 @@ function HybridCanvasWorkspace() {
     [executeUnifiedWidgetScript]
   );
 
-  const handleScriptInputChange = useCallback((nodeId: string, bindKey: string, value: string) => {
-    setOverlay((prev) => ({
-      ...prev,
-      runtimeVars: {
-        ...prev.runtimeVars,
-        [nodeId]: {
-          ...(prev.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {}),
-          [bindKey]: value,
-        },
-      },
-    }));
-  }, []);
+  const livePropagateTimersRef = useRef<Record<string, number>>({});
 
-  const handleSliderChange = useCallback((nodeId: string, bindKey: string, value: number) => {
-    setOverlay((prev) => ({
-      ...prev,
-      runtimeVars: {
-        ...prev.runtimeVars,
-        [nodeId]: {
-          ...(prev.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {}),
-          [bindKey]: value,
+  const propagateLiveVars = useCallback(
+    (nodeId: string, nextVars: Record<string, unknown>, changedKeys: string[], immediate = false) => {
+      const runNow = () => {
+        const activeEdges = { ...edgesRef.current };
+        const sem = computeSemanticPropagation(nodeId, nextVars, effectiveNodesRef.current, activeEdges);
+        const changedEdgeIds = Object.keys(sem.edgeNames).filter(
+          (eid) => activeEdges[eid] && activeEdges[eid].name !== sem.edgeNames[eid]
+        );
+        if (changedEdgeIds.length > 0) {
+          for (const eid of changedEdgeIds) {
+            activeEdges[eid] = { ...activeEdges[eid], name: sem.edgeNames[eid] };
+          }
+          edgesRef.current = activeEdges;
+          setBase((prev) => {
+            const nextEdges = { ...prev.edges };
+            for (const eid of changedEdgeIds) {
+              if (nextEdges[eid]) nextEdges[eid] = { ...nextEdges[eid], name: sem.edgeNames[eid] };
+            }
+            return { ...prev, edges: nextEdges };
+          });
+        }
+
+        const mergedTargetVars: Record<string, Record<string, unknown>> = {};
+        for (const [tid, patch] of Object.entries(sem.targetVarPatches)) {
+          const cur = overlayRef.current.runtimeVars[tid] ?? effectiveNodesRef.current[tid]?.effectiveVars ?? {};
+          mergedTargetVars[tid] = { ...cur, ...patch };
+        }
+        if (Object.keys(mergedTargetVars).length > 0) {
+          setOverlay((prev) => ({
+            ...prev,
+            runtimeVars: { ...prev.runtimeVars, ...mergedTargetVars },
+          }));
+        }
+
+        const prevEntity = effectiveNodesRef.current[nodeId];
+        if (prevEntity?.script) {
+          void executeUnifiedWidgetScript(
+            nodeId,
+            { kind: 'varsChanged', prevVars: prevEntity.effectiveVars, changedKeys },
+            nextVars,
+            0,
+            undefined,
+            activeEdges
+          );
+        }
+
+        const downstreamIds = new Set<string>([
+          ...Object.keys(mergedTargetVars),
+          ...getReactiveTargetNodeIds(activeEdges, nodeId),
+        ]);
+        for (const dstId of downstreamIds) {
+          if (dstId === nodeId) continue;
+          if (effectiveNodesRef.current[dstId]?.script) {
+            void executeUnifiedWidgetScript(
+              dstId,
+              { kind: 'render' },
+              mergedTargetVars[dstId],
+              1,
+              { [nodeId]: { vars: nextVars } },
+              activeEdges
+            );
+          }
+        }
+      };
+
+      if (immediate) {
+        const existingTimer = livePropagateTimersRef.current[nodeId];
+        if (existingTimer) {
+          window.clearTimeout(existingTimer);
+          delete livePropagateTimersRef.current[nodeId];
+        }
+        runNow();
+        return;
+      }
+
+      if (!livePropagateTimersRef.current[nodeId]) {
+        runNow();
+        livePropagateTimersRef.current[nodeId] = window.setTimeout(() => {
+          delete livePropagateTimersRef.current[nodeId];
+        }, 45);
+      }
+    },
+    [executeUnifiedWidgetScript]
+  );
+
+  const handleScriptInputChange = useCallback(
+    (nodeId: string, bindKey: string, value: string) => {
+      const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
+      const nextVars = { ...prevVars, [bindKey]: value };
+      setOverlay((prev) => ({
+        ...prev,
+        runtimeVars: {
+          ...prev.runtimeVars,
+          [nodeId]: nextVars,
         },
-      },
-    }));
-  }, []);
+      }));
+      propagateLiveVars(nodeId, nextVars, [bindKey], false);
+    },
+    [propagateLiveVars]
+  );
+
+  const handleSliderChange = useCallback(
+    (nodeId: string, bindKey: string, value: number) => {
+      const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
+      const nextVars = { ...prevVars, [bindKey]: value };
+      setOverlay((prev) => ({
+        ...prev,
+        runtimeVars: {
+          ...prev.runtimeVars,
+          [nodeId]: nextVars,
+        },
+      }));
+      propagateLiveVars(nodeId, nextVars, [bindKey], false);
+    },
+    [propagateLiveVars]
+  );
 
   const handleSliderCommit = useCallback(
     (nodeId: string, bindKey: string, value: number) => {
@@ -1375,40 +1531,25 @@ function HybridCanvasWorkspace() {
           },
         },
       }));
-      if (prevEntity?.script) {
-        void executeUnifiedWidgetScript(
-          nodeId,
-          { kind: 'varsChanged', prevVars, changedKeys: [bindKey] },
-          nextVars
-        );
-      }
-      const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
-        Boolean(effectiveNodesRef.current[dstId]?.script)
-      );
-      for (const dstId of downstreamIds) {
-        void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
-          [nodeId]: { vars: nextVars },
-        });
-      }
+      propagateLiveVars(nodeId, nextVars, [bindKey], true);
     },
     [executeUnifiedWidgetScript, pushHistory]
   );
 
   const handlePad2DChange = useCallback(
     (nodeId: string, bindX: string, x: number, bindY: string, y: number) => {
+      const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
+      const nextVars = { ...prevVars, [bindX]: x, [bindY]: y };
       setOverlay((prev) => ({
         ...prev,
         runtimeVars: {
           ...prev.runtimeVars,
-          [nodeId]: {
-            ...(prev.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {}),
-            [bindX]: x,
-            [bindY]: y,
-          },
+          [nodeId]: nextVars,
         },
       }));
+      propagateLiveVars(nodeId, nextVars, [bindX, bindY], false);
     },
-    []
+    [propagateLiveVars]
   );
 
   const handlePad2DCommit = useCallback(
@@ -1576,10 +1717,21 @@ function HybridCanvasWorkspace() {
     setStatusLog('已将该节点重置为后端权威默认值');
   }, [executeUnifiedWidgetScript]);
 
-  const handlePatchNode = useCallback((nodeId: string, patch: Partial<EffectiveBlueprintNode>) => {
+  const handlePatchNode = useCallback((nodeId: string, patch: Partial<EffectiveBlueprintNode>, options?: { debounceHistory?: boolean }) => {
     const cleanPatch = pickLocalNodePatch(patch);
     if (Object.keys(cleanPatch).length === 0) return;
-    pushHistory();
+    if (options?.debounceHistory) {
+      if (textEditHistoryTimerRef.current === null) {
+        pushHistory();
+      } else {
+        window.clearTimeout(textEditHistoryTimerRef.current);
+      }
+      textEditHistoryTimerRef.current = window.setTimeout(() => {
+        textEditHistoryTimerRef.current = null;
+      }, 500);
+    } else {
+      pushHistory();
+    }
     commitInteractiveNodePatches({ [nodeId]: cleanPatch });
     if (
       cleanPatch.x !== undefined ||
@@ -1597,7 +1749,7 @@ function HybridCanvasWorkspace() {
 
   const handleEditTitle = useCallback(
     (nodeId: string, nextTitle: string) => {
-      handlePatchNode(nodeId, { title: nextTitle });
+      handlePatchNode(nodeId, { title: nextTitle }, { debounceHistory: true });
       const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
         Boolean(effectiveNodesRef.current[dstId]?.script)
       );
@@ -1616,7 +1768,7 @@ function HybridCanvasWorkspace() {
 
   const handleEditBody = useCallback(
     (nodeId: string, nextBody: string) => {
-      handlePatchNode(nodeId, { body: nextBody });
+      handlePatchNode(nodeId, { body: nextBody }, { debounceHistory: true });
       const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId);
       for (const dstId of downstreamIds) {
         if (effectiveNodesRef.current[dstId]?.script) {
@@ -1628,6 +1780,35 @@ function HybridCanvasWorkspace() {
     },
     [executeUnifiedWidgetScript, handlePatchNode]
   );
+
+  const handleRemoveDanglingPlug = useCallback((plugId: string, edgeId: string) => {
+    pushHistory();
+    const nextEdges = { ...edgesRef.current };
+    if (edgeId) delete nextEdges[edgeId];
+    for (const [eid, e] of Object.entries(nextEdges)) {
+      if (e.source === plugId || e.target === plugId) delete nextEdges[eid];
+    }
+    edgesRef.current = nextEdges;
+    setBase((prev) => {
+      const nextNodes = { ...prev.nodes };
+      delete nextNodes[plugId];
+      const updatedEdges = { ...prev.edges };
+      if (edgeId) delete updatedEdges[edgeId];
+      for (const [eid, e] of Object.entries(updatedEdges)) {
+        if (e.source === plugId || e.target === plugId) delete updatedEdges[eid];
+      }
+      return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: updatedEdges };
+    });
+    setChunkSyncTick((t) => t + 1);
+    setStatusLog('已移除悬空连线插头');
+  }, [pushHistory]);
+
+  const handleOpenInspector = useCallback((nid: string) => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setTemplateDrawerOpen(false);
+    }
+    setInspectingNodeId(nid);
+  }, []);
 
   const handleResizeNode = useCallback(
     (nodeId: string, width: number, height: number, x?: number, y?: number) => {
@@ -1974,6 +2155,29 @@ function HybridCanvasWorkspace() {
         const entity = effectiveNodes[id];
         if (!entity) continue;
         const existing = prevMap.get(entity.id);
+        if (entity.danglingPlug) {
+          const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(entity.id);
+          const linkedEdge = Object.values(edgesRef.current).find(
+            (e) => e.source === entity.id || e.target === entity.id
+          );
+          next.push({
+            ...(existing ?? {}),
+            id: entity.id,
+            type: 'plug',
+            position: isDragging && existing ? existing.position : { x: entity.x, y: entity.y },
+            width: 32,
+            height: 32,
+            zIndex: 25,
+            data: {
+              plugId: entity.id,
+              edgeId: linkedEdge?.id || '',
+              end: linkedEdge?.danglingEnd || 'target',
+              color: linkedEdge?.color || '#F59E0B',
+              onRemovePlug: handleRemoveDanglingPlug,
+            } satisfies DanglingPlugNodeData,
+          });
+          continue;
+        }
         const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(entity.id);
         next.push({
           ...(existing ?? {}),
@@ -2000,12 +2204,7 @@ function HybridCanvasWorkspace() {
             onEditTitle: handleEditTitle,
             onEditBody: handleEditBody,
             onResizeNode: handleResizeNode,
-            onOpenInspector: (nid: string) => {
-              if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                setTemplateDrawerOpen(false);
-              }
-              setInspectingNodeId(nid);
-            },
+            onOpenInspector: handleOpenInspector,
             onDuplicateNode: handleDuplicateNode,
             onDeleteNode: handleDeleteNode,
             onOpenWidgetHistory: handleOpenWidgetHistory,
@@ -2046,6 +2245,8 @@ function HybridCanvasWorkspace() {
     handleResizeNode,
     handleDuplicateNode,
     handleDeleteNode,
+    handleRemoveDanglingPlug,
+    handleOpenInspector,
     handleOpenWidgetHistory,
     widgetHistoryNodeId,
     widgetHistory,
@@ -2190,14 +2391,14 @@ function HybridCanvasWorkspace() {
     return filterVisibleEdges(base.edges, mountedWidgetIdSet).map((e) => {
       const rt = edgeRuntimeMap[e.id];
       const hasFlag = Boolean(rt?.flag);
-      const effectiveLabel = rt?.tag !== undefined ? (rt.tag || undefined) : e.label;
+      const effectiveLabel = e.dangling ? '悬空' : (rt?.tag !== undefined ? (rt.tag || undefined) : (e.name !== undefined && e.name !== '' ? e.name : e.label));
       const effectiveAnimated =
         e.animated !== undefined
           ? e.animated
           : rt?.dashed !== undefined
             ? Boolean(rt.dashed)
             : (e.strokeStyle !== undefined ? false : Boolean(e.dashed)) || hasFlag;
-      const stroke = (rt?.color && rt.color.trim()) ? rt.color.trim() : (hasFlag ? '#F59E0B' : (e.color || '#64748B'));
+      const stroke = e.dangling ? '#F59E0B' : ((rt?.color && rt.color.trim()) ? rt.color.trim() : (hasFlag ? '#F59E0B' : (e.color || '#64748B')));
       const effectiveWidth =
         typeof rt?.width === 'number'
           ? Math.max(1, Math.min(8, rt.width))
@@ -2206,10 +2407,12 @@ function HybridCanvasWorkspace() {
             : hasFlag
               ? 3.2
               : 2.2;
-      const strokeDasharray = resolveEdgeStrokeDasharray(
-        e.strokeStyle,
-        rt?.dashed !== undefined ? Boolean(rt.dashed) : e.dashed
-      );
+      const strokeDasharray = e.dangling
+        ? '6 4'
+        : resolveEdgeStrokeDasharray(
+            e.strokeStyle,
+            rt?.dashed !== undefined ? Boolean(rt.dashed) : e.dashed
+          );
       return {
         id: e.id,
         type: 'controllable',
@@ -2439,17 +2642,35 @@ function HybridCanvasWorkspace() {
           [id]: nextEdge,
         },
       }));
+      const srcNode = effectiveNodesRef.current[source];
+      let nextTargetVars: Record<string, unknown> | undefined;
+      if (srcNode && !srcNode.danglingPlug) {
+        const srcVars = overlayRef.current.runtimeVars[source] ?? srcNode.effectiveVars ?? {};
+        const sem = computeSemanticPropagation(source, srcVars, effectiveNodesRef.current, nextEdges);
+        if (sem.edgeNames[id] !== undefined) {
+          nextEdge.name = sem.edgeNames[id];
+          nextEdges[id] = nextEdge;
+          setBase((prev) => (prev.edges[id] ? { ...prev, edges: { ...prev.edges, [id]: { ...prev.edges[id], name: sem.edgeNames[id] } } } : prev));
+        }
+        if (sem.targetVarPatches[target]) {
+          const curTVars = overlayRef.current.runtimeVars[target] ?? effectiveNodesRef.current[target]?.effectiveVars ?? {};
+          nextTargetVars = { ...curTVars, ...sem.targetVarPatches[target] };
+          setOverlay((prev) => ({ ...prev, runtimeVars: { ...prev.runtimeVars, [target]: nextTargetVars! } }));
+        }
+      }
       if (effectiveNodesRef.current[target]?.script) {
-        void executeUnifiedWidgetScript(target, { kind: 'render' }, undefined, 1, undefined, nextEdges);
+        void executeUnifiedWidgetScript(target, { kind: 'render' }, nextTargetVars, 1, undefined, nextEdges);
       }
       setStatusLog('已建立节点连线并同步下游数据通路（可拖拽连线端点拔出/改连，或选中按 Delete 删除）');
     })();
   }, [executeUnifiedWidgetScript, pushHistory, validateConnectionByWidgets]);
 
   const edgeReconnectSuccessfulRef = useRef(true);
+  const edgeReconnectHandleTypeRef = useRef<'source' | 'target'>('target');
 
-  const onReconnectStart = useCallback(() => {
+  const onReconnectStart = useCallback((_ev: React.MouseEvent, _edge: Edge, handleType: 'source' | 'target') => {
     edgeReconnectSuccessfulRef.current = false;
+    edgeReconnectHandleTypeRef.current = handleType;
   }, []);
 
   const onReconnect = useCallback((oldEdge: Edge, newConn: Connection) => {
@@ -2463,12 +2684,12 @@ function HybridCanvasWorkspace() {
     const nextSourceHandle = newConn.sourceHandle ?? undefined;
     const nextTargetHandle = newConn.targetHandle ?? undefined;
 
-    // No-op if dropped back onto the exact same ports
     if (
       prevEdge.source === nextSource &&
       prevEdge.target === nextTarget &&
       (prevEdge.sourceHandle ?? undefined) === nextSourceHandle &&
-      (prevEdge.targetHandle ?? undefined) === nextTargetHandle
+      (prevEdge.targetHandle ?? undefined) === nextTargetHandle &&
+      !prevEdge.dangling
     ) {
       return;
     }
@@ -2485,22 +2706,51 @@ function HybridCanvasWorkspace() {
       }
 
       pushHistory();
+      const stalePlugIds: string[] = [];
+      if (effectiveNodesRef.current[prevEdge.source]?.danglingPlug && prevEdge.source !== nextSource) {
+        stalePlugIds.push(prevEdge.source);
+      }
+      if (effectiveNodesRef.current[prevEdge.target]?.danglingPlug && prevEdge.target !== nextTarget) {
+        stalePlugIds.push(prevEdge.target);
+      }
+
+      const stillDangling = Boolean(
+        effectiveNodesRef.current[nextSource]?.danglingPlug || effectiveNodesRef.current[nextTarget]?.danglingPlug
+      );
+
       const updatedEdge: BlueprintEdge = {
         ...prevEdge,
         source: nextSource,
         target: nextTarget,
         sourceHandle: nextSourceHandle,
         targetHandle: nextTargetHandle,
+        dangling: stillDangling ? true : undefined,
+        danglingEnd: stillDangling ? prevEdge.danglingEnd : undefined,
         rev: prevEdge.rev + 1,
         cid: SELF_CID,
       };
-      const nextEdges = { ...edgesRef.current, [oldEdge.id]: updatedEdge };
+      const nextEdges: Record<string, BlueprintEdge> = { ...edgesRef.current, [oldEdge.id]: updatedEdge };
+
+      // 立即执行语义传播：如果插回真实端口，刷新 edge.name 与新旧目标的语义入口变量
+      const srcNode = effectiveNodesRef.current[nextSource];
+      if (!stillDangling && srcNode) {
+        const srcVars = overlayRef.current.runtimeVars[nextSource] ?? srcNode.effectiveVars ?? {};
+        const sem = computeSemanticPropagation(nextSource, srcVars, effectiveNodesRef.current, nextEdges);
+        if (sem.edgeNames[oldEdge.id] !== undefined) {
+          updatedEdge.name = sem.edgeNames[oldEdge.id];
+          nextEdges[oldEdge.id] = updatedEdge;
+        }
+      }
       edgesRef.current = nextEdges;
+
       setBase((prev) => {
         if (!prev.edges[oldEdge.id]) return prev;
+        const nextNodes = { ...prev.nodes };
+        for (const pid of stalePlugIds) delete nextNodes[pid];
         return {
           ...prev,
           version: prev.version + 1,
+          nodes: nextNodes,
           edges: {
             ...prev.edges,
             [oldEdge.id]: updatedEdge,
@@ -2509,45 +2759,114 @@ function HybridCanvasWorkspace() {
       });
 
       const affectedTargets = new Set<string>([prevEdge.target, nextTarget]);
+      const targetPatches: Record<string, Record<string, unknown>> = {};
       for (const tid of affectedTargets) {
-        if (effectiveNodesRef.current[tid]?.script) {
-          void executeUnifiedWidgetScript(tid, { kind: 'render' }, undefined, 1, undefined, nextEdges);
+        const tNode = effectiveNodesRef.current[tid];
+        if (!tNode || tNode.danglingPlug) continue;
+        const semPatch = recomputeTargetSemanticInputs(tid, effectiveNodesRef.current, nextEdges);
+        if (Object.keys(semPatch).length > 0) {
+          const curVars = overlayRef.current.runtimeVars[tid] ?? tNode.effectiveVars ?? {};
+          targetPatches[tid] = { ...curVars, ...semPatch };
         }
       }
-      setStatusLog('已拖拽改连节点连线并刷新下游数据通路');
+      if (Object.keys(targetPatches).length > 0) {
+        setOverlay((prev) => ({ ...prev, runtimeVars: { ...prev.runtimeVars, ...targetPatches } }));
+      }
+      for (const tid of affectedTargets) {
+        if (effectiveNodesRef.current[tid]?.script) {
+          void executeUnifiedWidgetScript(tid, { kind: 'render' }, targetPatches[tid], 1, undefined, nextEdges);
+        }
+      }
+      setChunkSyncTick((t) => t + 1);
+      setStatusLog(stillDangling ? '已移动悬空插头' : '已将插头接入端口并立即同步语义数据流');
     })();
   }, [executeUnifiedWidgetScript, pushHistory, validateConnectionByWidgets]);
 
-  const onReconnectEnd = useCallback((_event: MouseEvent | TouchEvent, edge: Edge) => {
+  const onReconnectEnd = useCallback((event: MouseEvent | TouchEvent, edge: Edge, handleType: 'source' | 'target') => {
     if (!edgeReconnectSuccessfulRef.current) {
       const existing = edgesRef.current[edge.id];
       if (existing) {
-        setSelectedEdgeIds((prev) => {
-          if (!prev.has(edge.id)) return prev;
-          const next = new Set(prev);
-          next.delete(edge.id);
-          return next;
-        });
-        setEditingEdgeLabelId((cur) => (cur === edge.id ? null : cur));
-        setInspectingEdgeId((cur) => (cur === edge.id ? null : cur));
-        pushHistory();
-        const nextEdges = { ...edgesRef.current };
-        delete nextEdges[edge.id];
-        edgesRef.current = nextEdges;
-        setBase((prev) => {
-          if (!prev.edges[edge.id]) return prev;
-          const updated = { ...prev.edges };
-          delete updated[edge.id];
-          return { ...prev, version: prev.version + 1, edges: updated };
-        });
-        if (existing.target && effectiveNodesRef.current[existing.target]?.script) {
-          void executeUnifiedWidgetScript(existing.target, { kind: 'render' }, undefined, 1, undefined, nextEdges);
+        const clientPt =
+          'changedTouches' in event && event.changedTouches.length > 0
+            ? { x: event.changedTouches[0].clientX, y: event.changedTouches[0].clientY }
+            : { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY };
+        const worldPos = rf.screenToFlowPosition(clientPt);
+        const end = handleType || edgeReconnectHandleTypeRef.current || 'target';
+
+        // 如果另一端本来就是悬空插头，两边都悬空则直接清理该边
+        const otherId = end === 'target' ? existing.source : existing.target;
+        if (effectiveNodesRef.current[otherId]?.danglingPlug) {
+          handleRemoveDanglingPlug(otherId, edge.id);
+          edgeReconnectSuccessfulRef.current = true;
+          return;
         }
-        setStatusLog('已拖拽拔出并断开连线，已刷新下游汇总');
+
+        pushHistory();
+        const prevTargetId = existing.target;
+        const currentEndNodeId = end === 'target' ? existing.target : existing.source;
+        const reusePlug = Boolean(effectiveNodesRef.current[currentEndNodeId]?.danglingPlug);
+        const plugId = reusePlug ? currentEndNodeId : `plug-${edge.id}-${end}-${Date.now().toString(36).slice(-4)}`;
+
+        const plugNode: BlueprintNode = {
+          id: plugId,
+          x: Math.round(worldPos.x - 16),
+          y: Math.round(worldPos.y - 16),
+          width: 32,
+          height: 32,
+          title: '悬空插头',
+          body: '',
+          category: 'PLUG',
+          color: existing.color || '#F59E0B',
+          danglingPlug: true,
+          defaultVars: {},
+          inputPorts: [{ id: 'plug-in', label: '插头' }],
+          outputPorts: [{ id: 'plug-out', label: '插头' }],
+          rev: 1,
+          cid: SELF_CID,
+        };
+
+        const updatedEdge: BlueprintEdge = {
+          ...existing,
+          source: end === 'source' ? plugId : existing.source,
+          target: end === 'target' ? plugId : existing.target,
+          sourceHandle: end === 'source' ? 'plug-out' : existing.sourceHandle,
+          targetHandle: end === 'target' ? 'plug-in' : existing.targetHandle,
+          dangling: true,
+          danglingEnd: end,
+          name: undefined,
+          rev: existing.rev + 1,
+          cid: SELF_CID,
+        };
+
+        const nextEdges: Record<string, BlueprintEdge> = { ...edgesRef.current, [edge.id]: updatedEdge };
+        edgesRef.current = nextEdges;
+
+        setBase((prev) => ({
+          ...prev,
+          version: prev.version + 1,
+          nodes: { ...prev.nodes, [plugId]: plugNode },
+          edges: { ...prev.edges, [edge.id]: updatedEdge },
+        }));
+
+        // 悬空边立即退出原目标计算：重算目标的语义入口并触发脚本刷新
+        if (prevTargetId && prevTargetId !== plugId && effectiveNodesRef.current[prevTargetId]) {
+          const semPatch = recomputeTargetSemanticInputs(prevTargetId, effectiveNodesRef.current, nextEdges);
+          const curVars = overlayRef.current.runtimeVars[prevTargetId] ?? effectiveNodesRef.current[prevTargetId]?.effectiveVars ?? {};
+          const mergedVars = { ...curVars, ...semPatch };
+          setOverlay((prev) => ({
+            ...prev,
+            runtimeVars: { ...prev.runtimeVars, [prevTargetId]: mergedVars },
+          }));
+          if (effectiveNodesRef.current[prevTargetId]?.script) {
+            void executeUnifiedWidgetScript(prevTargetId, { kind: 'render' }, mergedVars, 1, undefined, nextEdges);
+          }
+        }
+        setChunkSyncTick((t) => t + 1);
+        setStatusLog('插头已拔出并悬空（不参与计算 · 随时可拖回任意端口重新插入）');
       }
     }
     edgeReconnectSuccessfulRef.current = true;
-  }, [executeUnifiedWidgetScript, pushHistory]);
+  }, [executeUnifiedWidgetScript, handleRemoveDanglingPlug, pushHistory, rf]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {
     const selectChanges = changes.filter(
@@ -2676,8 +2995,8 @@ function HybridCanvasWorkspace() {
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      {/* 顶栏精简控制台 */}
-      <div className="pointer-events-auto absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/92 px-3 py-2 shadow-sm backdrop-blur">
+      {/* 顶栏精简控制台（FlowDeck 三区风格，工程诊断控件收进浮层） */}
+      <div className="pointer-events-auto absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/92 dark:bg-[#13161E]/92 px-3 py-2 shadow-lg backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -2690,8 +3009,8 @@ function HybridCanvasWorkspace() {
                 return next;
               })
             }
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold text-white ${
-              templateDrawerOpen ? 'bg-blue-700 hover:bg-blue-800' : 'bg-slate-900 hover:bg-slate-700'
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-white transition-colors ${
+              templateDrawerOpen ? 'bg-sky-600 hover:bg-sky-700' : 'bg-slate-900 dark:bg-sky-500/20 dark:text-sky-300 dark:border dark:border-sky-500/30 hover:bg-slate-700 dark:hover:bg-sky-500/30'
             }`}
           >
             <LayoutGrid className="h-3.5 w-3.5" />
@@ -2705,38 +3024,13 @@ function HybridCanvasWorkspace() {
                 BUILTIN_TEMPLATES.find((t) => t.id === 'tpl-blank-widget') ?? BUILTIN_TEMPLATES[0]
               )
             }
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]"
           >
             <Plus className="h-3.5 w-3.5" />
-            快速新建控件
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setAnnotationEditMode((v) => {
-                const next = !v;
-                setStatusLog(
-                  next
-                    ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释'
-                    : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片'
-                );
-                return next;
-              });
-            }}
-            className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-              annotationEditMode
-                ? 'border-amber-500 bg-amber-50 text-amber-900'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {annotationEditMode ? '注释层：可拖动编辑' : '注释层：已锁定穿透'}
+            新建控件
           </button>
 
           <ZoomBadge lod={lod} />
-          <span className="font-mono text-[11px] text-slate-500">
-            总节点 {Object.keys(effectiveNodes).length} · DOM {rfNodes.length} · 瓦片 {tileCacheRef.current.size}
-          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -2745,7 +3039,7 @@ function HybridCanvasWorkspace() {
             disabled={!historyMeta.canUndo}
             title="撤销 (Ctrl+Z)"
             onClick={handleUndo}
-            className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-35"
+            className="inline-flex items-center rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230] disabled:opacity-35"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
@@ -2754,9 +3048,19 @@ function HybridCanvasWorkspace() {
             disabled={!historyMeta.canRedo}
             title="重做 (Ctrl+Y)"
             onClick={handleRedo}
-            className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-35"
+            className="inline-flex items-center rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230] disabled:opacity-35"
           >
             <Redo2 className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            title="搜索节点或输入 Chunk 坐标跳转 (Ctrl+K)"
+            onClick={() => setSearchOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] px-2 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]"
+          >
+            <Search className="h-3.5 w-3.5" />
+            定位
           </button>
 
           <button
@@ -2775,44 +3079,110 @@ function HybridCanvasWorkspace() {
                 return next;
               });
             }}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium ${
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium ${
               historyDrawerOpen
-                ? 'border-blue-300 bg-blue-50 text-blue-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-sky-400/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                : 'border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]'
             }`}
           >
             <History className="h-3.5 w-3.5" />
-            版本历史
+            历史
           </button>
 
           <button
             type="button"
-            title="搜索节点或输入 Chunk 坐标跳转 (Ctrl+K)"
-            onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+            title="连接 WebSocket CRDT 多人协同房间"
+            onClick={() => setRoomModalOpen(true)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium ${
+              roomStatus === 'connected'
+                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]'
+            }`}
           >
-            <Search className="h-3.5 w-3.5" />
-            定位
+            <Users className="h-3.5 w-3.5" />
+            {roomStatus === 'connected' ? '已联机' : '协同'}
           </button>
 
           <button
             type="button"
-            title="复制当前分区坐标深链 (#chunk=cx,cy&zoom=z)"
-            onClick={() => void handleCopyChunkLink()}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+            onClick={() => {
+              setSaveKeyError(null);
+              setSaveModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700"
           >
-            <Link2 className="h-3.5 w-3.5" />
-            坐标链
+            <Save className="h-3.5 w-3.5" />
+            保存
           </button>
+        </div>
+      </div>
 
-          <button
-            type="button"
-            title="导出完整蓝图 JSON"
-            onClick={handleExportJSON}
-            className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-          </button>
+      {/* 工程诊断与高级运维浮层（默认折叠，不干扰创作视口） */}
+      {showDiagnostics && (
+        <div className="pointer-events-auto absolute bottom-16 left-1/2 -translate-x-1/2 z-30 w-72 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/95 dark:bg-[#13161E]/95 p-3 shadow-2xl backdrop-blur-md">
+          <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+            <span>工程诊断与工具</span>
+            <span className="font-mono-tabular text-[11px] font-normal text-slate-500 dark:text-slate-400">
+              {Object.keys(effectiveNodes).length} 节点 · {rfNodes.length} DOM · {tileCacheRef.current.size} 瓦片
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowChunkGrid((v) => !v)}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181C26] px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D2230]"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {showChunkGrid ? '隐藏网格' : '显示网格'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyChunkLink()}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181C26] px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D2230]"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              复制坐标链
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJSON}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181C26] px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D2230]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出 JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181C26] px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D2230]"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              导入 JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleSpawnStress}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2 py-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-500/20"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              压测大地图
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                pushHistory();
+                renderedScriptsRef.current.clear();
+                setScriptLogsByNode({});
+                setOverlay(createEmptyOverlay());
+                setChunkSyncTick((t) => t + 1);
+                setStatusLog('已清空所有个人本地叠加层，恢复后端权威默认值');
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181C26] px-2 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D2230]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              重置本地
+            </button>
+          </div>
           <input
             ref={importInputRef}
             type="file"
@@ -2824,108 +3194,37 @@ function HybridCanvasWorkspace() {
             }}
             className="hidden"
           />
-          <button
-            type="button"
-            title="导入外部蓝图 JSON（自动触发脚本安全审计）"
-            onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
-          >
-            <Upload className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            title="连接 WebSocket CRDT 多人协同房间"
-            onClick={() => setRoomModalOpen(true)}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium ${
-              roomStatus === 'connected'
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            {roomStatus === 'connected' ? '已联机' : '协同房间'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowChunkGrid((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
-          >
-            <Layers className="h-3.5 w-3.5" />
-            {showChunkGrid ? '隐藏网格' : '显示网格'}
-          </button>
-
-          <button
-            type="button"
-            title={
-              themePreference === 'system'
-                ? `当前跟随系统（${isDark ? '夜间' : '浅色'}）· 点击手动切换，右键或 Alt+点击恢复跟随系统`
-                : `当前${isDark ? '夜间' : '浅色'}模式 · 点击切换，右键或 Alt+点击恢复跟随系统`
-            }
-            aria-label={isDark ? '切换为浅色模式' : '切换为夜间模式'}
-            onClick={(ev) => {
-              if (ev.altKey) {
-                const next = resetToSystem();
-                setStatusLog(`主题已恢复跟随系统（当前：${next === 'dark' ? '夜间' : '浅色'}）`);
-                return;
-              }
-              const next = toggleTheme();
-              setStatusLog(next === 'dark' ? '已切换为夜间模式' : '已切换为浅色模式');
-            }}
-            onContextMenu={(ev) => {
-              ev.preventDefault();
-              const next = resetToSystem();
-              setStatusLog(`主题已恢复跟随系统（当前：${next === 'dark' ? '夜间' : '浅色'}）`);
-            }}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium ${
-              isDark
-                ? 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {isDark ? '浅色' : '夜间'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSpawnStress}
-            className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100"
-          >
-            <Zap className="h-3.5 w-3.5" />
-            压测大地图
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              pushHistory();
-              renderedScriptsRef.current.clear();
-              setScriptLogsByNode({});
-              setOverlay(createEmptyOverlay());
-              setChunkSyncTick((t) => t + 1);
-              setStatusLog('已清空所有个人本地叠加层，恢复后端权威默认值');
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            重置本地
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSaveKeyError(null);
-              setSaveModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-700"
-          >
-            <Save className="h-3.5 w-3.5" />
-            保存（需 Key）
-          </button>
         </div>
-      </div>
+      )}
+
+      {/* 左下角 FlowDeck 风格浮动胶囊工具栏 */}
+      <ConnectedFloatingToolbar
+        lod={lod}
+        showMinimap={showMinimap}
+        annotationEditMode={annotationEditMode}
+        showDiagnostics={showDiagnostics}
+        isDark={isDark}
+        onZoomIn={() => void rf.zoomIn({ duration: 180 })}
+        onZoomOut={() => void rf.zoomOut({ duration: 180 })}
+        onFitView={() => void rf.fitView({ padding: 0.16, duration: 240 })}
+        onToggleMinimap={() => setShowMinimap((v) => !v)}
+        onToggleAnnotationMode={() => {
+          setAnnotationEditMode((v) => {
+            const next = !v;
+            setStatusLog(
+              next
+                ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释'
+                : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片'
+            );
+            return next;
+          });
+        }}
+        onToggleDiagnostics={() => setShowDiagnostics((v) => !v)}
+        onToggleTheme={() => {
+          const next = toggleTheme();
+          setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
+        }}
+      />
 
       {/* 左侧所见即所得模板库抽屉（直接拖入画布） */}
       <TemplateDrawer
@@ -3049,11 +3348,16 @@ function HybridCanvasWorkspace() {
           setInspectingEdgeId(null);
           setEditingEdgeLabelId(null);
         }}
+        onPaneContextMenu={(ev) => {
+          ev.preventDefault();
+          const pt = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+          setQuickAddPos({ screenX: ev.clientX, screenY: ev.clientY, worldX: pt.x, worldY: pt.y });
+        }}
         selectionKeyCode="Shift"
         multiSelectionKeyCode="Shift"
         minZoom={0.12}
         maxZoom={2.5}
-        defaultViewport={{ x: 360, y: 90, zoom: 0.88 }}
+        defaultViewport={{ x: 330, y: 340, zoom: 0.82 }}
         style={{ background: 'transparent' }}
       >
         <ChunkUnderlayCanvas
@@ -3068,13 +3372,30 @@ function HybridCanvasWorkspace() {
           renderVersion={renderVersion}
           isDark={isDark}
         />
-        <Controls position="bottom-right" showInteractive={false} />
+        {showMinimap && (
+          <MiniMap
+            pannable
+            zoomable
+            nodeColor={(n) => (n.data as { entity?: { color?: string } })?.entity?.color || '#38bdf8'}
+            maskColor={isDark ? 'rgba(11, 13, 19, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
+          />
+        )}
       </ReactFlow>
 
       {/* Ctrl+K 全局搜索与 Chunk 坐标跳转弹窗（按需懒加载分包） */}
       {searchOpen && (
         <Suspense fallback={null}>
-          <SearchJumpModal
+          <QuickAddMenu
+        open={Boolean(quickAddPos)}
+        screenX={quickAddPos?.screenX ?? 120}
+        screenY={quickAddPos?.screenY ?? 120}
+        templates={allTemplates}
+        onSelect={(tpl: BlueprintTemplate) => {
+          handleCreateTemplateCenter(tpl);
+        }}
+        onClose={() => setQuickAddPos(null)}
+      />
+      <SearchJumpModal
             open={searchOpen}
             nodes={effectiveNodes}
             annotations={effectiveAnnotations}

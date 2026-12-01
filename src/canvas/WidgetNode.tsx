@@ -166,14 +166,14 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
   return (
     <div
-      className={`group relative flex h-full w-full flex-col rounded-lg border bg-white/95 shadow-sm transition-shadow hover:shadow-md ${
-        entity.locked ? 'cursor-default ring-1 ring-slate-300' : 'cursor-grab active:cursor-grabbing'
-      } ${selected ? 'ring-2 ring-blue-500/40' : ''}`}
+      className={`group relative flex h-full w-full flex-col rounded-xl border bg-white/95 dark:bg-[#13161E]/95 shadow-sm dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all duration-150 hover:shadow-md ${
+        entity.locked ? 'cursor-default ring-1 ring-slate-300 dark:ring-slate-700' : 'cursor-grab active:cursor-grabbing'
+      } ${selected ? 'ring-2 ring-sky-400/60 dark:border-sky-400/70 shadow-[0_0_24px_rgba(56,189,248,0.18)] z-10' : 'border-slate-200/90 dark:border-white/10'}`}
       style={{
         width: displayWidth,
         height: displayHeight,
-        borderColor: entity.color,
-        borderTopWidth: 4,
+        borderTopColor: entity.color,
+        borderTopWidth: 3,
       }}
     >
       <SmartNodeResizer
@@ -201,29 +201,53 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
         </div>
       )}
 
-      {inputPorts.map((port, idx) => (
-        <Handle
-          key={port.id}
-          id={port.id}
-          type="target"
-          position={Position.Left}
-          title={port.label || port.id}
-          style={{ top: `${((idx + 1) / (inputPorts.length + 1)) * 100}%` }}
-          className="!h-3 !w-3 !border-2 !border-white !bg-slate-600 hover:!bg-blue-600"
-        />
-      ))}
+      {inputPorts.map((port, idx) => {
+        const topPct = `${((idx + 1) / (inputPorts.length + 1)) * 100}%`;
+        return (
+          <div key={port.id} className="pointer-events-none">
+            <Handle
+              id={port.id}
+              type="target"
+              position={Position.Left}
+              title={port.label || port.id}
+              style={{ top: topPct }}
+              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-transform hover:!scale-125 hover:!bg-sky-400"
+            />
+            {port.label && (
+              <span
+                style={{ top: topPct }}
+                className="pointer-events-none absolute left-3 -translate-y-1/2 select-none rounded bg-white/85 dark:bg-[#181C26]/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-300 opacity-0 shadow-xs ring-1 ring-slate-200/80 dark:ring-white/10 transition-opacity group-hover:opacity-100"
+              >
+                {port.label}
+              </span>
+            )}
+          </div>
+        );
+      })}
 
-      {outputPorts.map((port, idx) => (
-        <Handle
-          key={port.id}
-          id={port.id}
-          type="source"
-          position={Position.Right}
-          title={port.label || port.id}
-          style={{ top: `${((idx + 1) / (outputPorts.length + 1)) * 100}%` }}
-          className="!h-3 !w-3 !border-2 !border-white !bg-blue-600 hover:!bg-teal-600"
-        />
-      ))}
+      {outputPorts.map((port, idx) => {
+        const topPct = `${((idx + 1) / (outputPorts.length + 1)) * 100}%`;
+        return (
+          <div key={port.id} className="pointer-events-none">
+            <Handle
+              id={port.id}
+              type="source"
+              position={Position.Right}
+              title={port.label || port.id}
+              style={{ top: topPct }}
+              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-transform hover:!scale-125 hover:!bg-teal-400"
+            />
+            {port.label && (
+              <span
+                style={{ top: topPct }}
+                className="pointer-events-none absolute right-3 -translate-y-1/2 select-none rounded bg-white/85 dark:bg-[#181C26]/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700 dark:text-sky-300 opacity-0 shadow-xs ring-1 ring-sky-200/80 dark:ring-sky-500/25 transition-opacity group-hover:opacity-100"
+              >
+                {port.label}
+              </span>
+            )}
+          </div>
+        );
+      })}
 
       {/* 顶栏：默认整栏可拖动，双击标题进入编辑 */}
       <div className="flex items-center justify-between gap-1.5 border-b border-slate-100 px-2.5 py-2">
@@ -267,7 +291,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
         {/* 平时右上角固定保留 History 与 Lock 两个常驻按钮；z-[25] 高于缩放角点热区(z-20) */}
         <div className="nodrag nopan relative z-[25] flex shrink-0 items-center gap-0.5">
           <div
-            className={`absolute right-12 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 bg-gradient-to-r from-transparent via-white via-20% to-white dark:via-slate-900 dark:to-slate-900 pl-3 pr-0.5 transition-opacity ${
+            className={`absolute right-12 mr-6 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 bg-gradient-to-r from-transparent via-white via-20% to-white dark:via-slate-900 dark:to-slate-900 pl-3 pr-0.5 transition-opacity ${
               selected
                 ? 'pointer-events-auto opacity-100'
                 : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
@@ -287,17 +311,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
                 还原
               </button>
             )}
-            <button
-              type="button"
-              title="编辑属性 / 统一脚本 / 端口 / 按钮"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenInspector(entity.id);
-              }}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-blue-700"
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-            </button>
+
             <button
               type="button"
               title="复制控件"
@@ -325,8 +339,24 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
           <button
             type="button"
+            title="编辑属性 / 统一脚本 / 端口 / 按钮"
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenInspector(entity.id);
+            }}
+            className="rounded p-1 text-slate-500 dark:text-slate-300 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:text-sky-300"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
             aria-pressed={Boolean(widgetHistoryOpen)}
             title="查看控件版本历史"
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onOpenWidgetHistory(entity.id);

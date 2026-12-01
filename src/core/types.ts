@@ -256,6 +256,8 @@ export interface BlueprintNode {
   script?: string;
   /** 锁定后不可拖拽，但内部按钮与输入框仍可正常交互 */
   locked?: boolean;
+  /** 临时悬空连线插头节点标记（不参与业务计算，插回真实端口后自动清理） */
+  danglingPlug?: boolean;
   defaultVars: Record<string, unknown>;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
@@ -299,7 +301,12 @@ export interface BlueprintEdge {
   target: string;
   sourceHandle?: string;
   targetHandle?: string;
+  /** 语义数据驱动短变量传输通道（如上游 set 出口1=1 时自动写入 edge.name="1" 并传给下游 入口1） */
+  name?: string;
   label?: string;
+  /** 悬空标记：拖拽插头拔出到空白处时置 true，悬空边不参与任何下游计算 */
+  dangling?: boolean;
+  danglingEnd?: 'source' | 'target';
   color?: string;
   dashed?: boolean;
   /** 线型：实线 / 虚线 / 点线 */

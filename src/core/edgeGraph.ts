@@ -17,6 +17,7 @@ export function getReactiveTargetNodeIds(
   const seen = new Set<string>();
   const out: string[] = [];
   for (const edge of Object.values(edges)) {
+    if (edge.dangling) continue;
     let targetId: string | null = null;
     if (edge.source === sourceNodeId && edge.target !== sourceNodeId) {
       targetId = edge.target;
