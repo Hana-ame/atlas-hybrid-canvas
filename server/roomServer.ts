@@ -91,7 +91,7 @@ interface Room {
 const MAX_ROOMS = 64;
 const MAX_MEMBERS_PER_ROOM = 32;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024; // 协同房间单帧 4MB，够放下整份 blueprint
-const MAX_RPC_WS_PAYLOAD_BYTES = 72 * 1024 * 1024; // WS RPC 允许承载 50MB PDF base64 编码帧
+const MAX_DELETE_REV_DELTA = 1000; // 限制客户端自报 delete rev 上界，防止极大 rev 墓碑长期压制
 const MAX_RECORDS_PER_COLLECTION = 5000; // 每个集合最多 5000 条，超出拒绝写入
 const MAX_STRING_FIELD = 512 * 1024; // 单字段（正文/脚本）上限
 const HEARTBEAT_MS = 30_000;
@@ -174,10 +174,14 @@ class RoomState {
     const existing = bucket.get(id);
     const prevTomb = tombs.get(id);
     const baseRev = Math.max(Number(existing?.rev) || 0, prevTomb?.rev ?? 0);
+    const clampedRev =
+      typeof meta?.rev === 'number' && Number.isFinite(meta.rev)
+        ? Math.max(baseRev, Math.min(Math.trunc(meta.rev), baseRev + MAX_DELETE_REV_DELTA))
+        : baseRev;
     const nextTomb: TombstoneEntry =
       typeof meta?.rev === 'number' && Number.isFinite(meta.rev)
         ? {
-            rev: Math.max(meta.rev, baseRev),
+            rev: clampedRev,
             cid: typeof meta.cid === 'string' && meta.cid ? meta.cid : '￿',
             deletedAt: Date.now(),
           }
@@ -268,7 +272,7 @@ export function attachRoomServer(
   const states = new Map<string, RoomState>();
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: MAX_RPC_WS_PAYLOAD_BYTES,
+    maxPayload: MAX_FRAME_BYTES,
     handleProtocols: (protocols) => (protocols.has('atlas-v1') ? 'atlas-v1' : false),
   });
 
@@ -555,13 +559,13 @@ export function attachRoomServer(
       return;
     }
 
-    // P1-1: 浏览器 WebSocket 握手必须校验 Origin（与 Host 同源或命中 CORS_ALLOWED_ORIGINS 白名单）
+    // P1-1: 浏览器 WebSocket 握手必须校验 Origin（与 Host 同源或命中 ATLAS_CORS_ALLOWED_ORIGINS 白名单）
     const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
     const origin = String(rawOrigin || '').trim();
     if (origin) {
       const host = String(req.headers.host || '').trim();
       const allowedOrigins = new Set(
-        String(process.env.CORS_ALLOWED_ORIGINS || '')
+        String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
@@ -603,8 +607,8 @@ export function attachRoomServer(
     }
 
     const trustProxy =
-      String(process.env.TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
-      process.env.TRUST_PROXY === '1';
+      String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
+      process.env.ATLAS_TRUST_PROXY === '1';
     const rawXff = Array.isArray(req.headers['x-forwarded-for'])
       ? req.headers['x-forwarded-for'].join(',')
       : String(req.headers['x-forwarded-for'] || '');

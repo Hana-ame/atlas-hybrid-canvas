@@ -77,6 +77,9 @@ function resolveNormalizedOrigin(rawBaseUrl: string): string {
 }
 
 function scopedSessionKey(baseKey: string, origin: string): string {
+  if (typeof window !== 'undefined' && window.location?.origin && origin === window.location.origin) {
+    return baseKey;
+  }
   return `${baseKey}::${origin}`;
 }
 
@@ -251,8 +254,10 @@ function PiAgentBlockInner({
   const editorBaseUrl = isSafeHttpUrl(rawEditorBaseUrl) ? rawEditorBaseUrl : '';
 
   const probeHealth = useCallback(async () => {
+    const healthUrl = `${prefix}/pi/health`;
+    if (!isSafeHttpUrl(healthUrl)) return;
     try {
-      const resp = await fetch(`${prefix}/pi/health`);
+      const resp = await fetch(healthUrl);
       if (!resp.ok) return;
       const data = await resp.json();
       if (data && typeof data === 'object') {

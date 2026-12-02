@@ -14,18 +14,19 @@ import {
   sanitizeBinaryProxyContentType,
   validateProxyTargetUrl,
 } from './proxySecurity';
-import {
-  getUnpackedPdfMeta,
-  getUnpackedPdfPage,
-  unpackPdfBufferToPages,
-} from './pdfUnpack';
 import { attachRoomServer, type RoomServerHandle, type RpcHandler } from './roomServer';
 import { createRoomBlueprintStoreRegistry, listPersistedRooms } from './fileStore';
 import { S3StorageClient } from './s3StorageClient';
 import { parseEnvBool, registerStorageAndProxyGates } from './storageRoutes';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath';
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps';
-import { issueSignedSessionToken, parseCookieValue, verifySignedSessionToken } from './authSession';
+import {
+  isExplicitNoAuth,
+  issueSignedSessionToken,
+  parseCookieValue,
+  validateStartupSecrets,
+  verifySignedSessionToken,
+} from './authSession';
 import {
   handleApiRequest,
   type ApiDeps,
@@ -57,9 +58,9 @@ function parseBindAddr(raw?: string): { host: string; port: number } | null {
   }
   return null;
 }
-const parsedBind = parseBindAddr(process.env.ATLAS_ADDR || process.env.BIND_ADDR);
-const HOST = parsedBind?.host || String(process.env.ATLAS_HOST || process.env.HOST || '0.0.0.0').trim();
-const PORT = parsedBind?.port || Number(process.env.ATLAS_PORT || process.env.PORT || 8787);
+const parsedBind = parseBindAddr(process.env.ATLAS_ADDR);
+const HOST = parsedBind?.host || String(process.env.ATLAS_HOST || '0.0.0.0').trim();
+const PORT = parsedBind?.port || Number(process.env.ATLAS_PORT || 8787);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 // PDF 上传单文件上限。走二进制直传，不再有 base64 的 4/3 膨胀，
@@ -95,15 +96,27 @@ function makeRpcHandler(): RpcHandler {
 }
 
 async function startServer() {
+  const noAuth = isExplicitNoAuth(process.env);
+  const enableS3Storage = parseEnvBool(process.env.ATLAS_ENABLE_S3, true);
+  const enableThirdPartyProxy = parseEnvBool(process.env.ATLAS_ENABLE_PROXY, false);
+
+  const { warnings: startupWarnings } = validateStartupSecrets(process.env, {
+    noAuth,
+    enableS3: enableS3Storage,
+  });
+  for (const warnMsg of startupWarnings) {
+    console.warn(warnMsg);
+  }
+
   const app = express();
   const trustProxy =
-    String(process.env.TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
-    process.env.TRUST_PROXY === '1';
+    String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
+    process.env.ATLAS_TRUST_PROXY === '1';
   if (trustProxy) {
     app.set('trust proxy', 1);
   }
   const corsAllowedOrigins = new Set(
-    String(process.env.CORS_ALLOWED_ORIGINS || '')
+    String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
@@ -117,8 +130,7 @@ async function startServer() {
   // remote code, or be framed by an untrusted parent.
   //
   // Registered FIRST so it also covers static assets and error responses.
-  // Defaults to REPORT-ONLY (CSP_MODE/ CSP_ENFORCE) so tightening the policy
-  // cannot take a working deployment offline on upgrade.
+  // Defaults to ENFORCE (ATLAS_CSP_ENFORCE=true); override via ATLAS_CSP_MODE / ATLAS_CSP_ENFORCE.
   // Sets `res.locals.cspNonce` for any future inline <script> that needs it.
   // ---------------------------------------------------------------
   const cspConfig = resolveCspConfig(process.env);
@@ -160,28 +172,31 @@ async function startServer() {
   // json 的 limit 也回落到常规的 1mb——它现在只承载 blueprint 这类小 JSON。
   app.use('/api/storage/upload', express.raw({ type: '*/*', limit: PDF_UPLOAD_MAX_BYTES }));
   app.use(express.json({ limit: '10mb' }));
-  app.use('/api/pdf/upload', express.raw({ type: 'application/pdf', limit: PDF_UPLOAD_MAX_BYTES }));
-  app.use('/api/pdf/unpack-upload', express.raw({ type: 'application/pdf', limit: PDF_UPLOAD_MAX_BYTES }));
 
   // 协同房间在线统计。必须注册在 Vite / SPA fallback 之前，否则会被 `app.get('*')`
   // 的兜底先吃掉、返回首页 HTML。房间服务实例要等 httpServer 建好才能 attach，
   // 所以这里通过闭包读模块级变量，等 listen 之后再赋值。
 
 
-  const blueprintSaveKey = (process.env.BLUEPRINT_SAVE_KEY || '').trim();
-  // 外部 AI Agent 操作接口专用密钥（留空时回退到 BLUEPRINT_SAVE_KEY；两者均空则禁止 Agent 写入）
-  const agentApiKey = (process.env.AGENT_API_KEY || '').trim();
-  const upstreamBaseUrl = (process.env.PROXY_UPSTREAM_BASE_URL || '').trim();
-  const allowedHosts = parseAllowedHosts(process.env.PROXY_ALLOWED_HOSTS);
-  const proxyApiKey = (process.env.PROXY_API_KEY || '').trim();
-  // 出站代理管理密钥（与匿名会话令牌解耦，防止匿名会话借用 PROXY_API_KEY）
-  const proxyAccessKey = (process.env.PROXY_ACCESS_KEY || '').trim();
+  const blueprintSaveKey = (process.env.ATLAS_SAVE_KEY || '').trim();
+  // 外部 AI Agent 操作接口专用密钥（不再回退 ATLAS_SAVE_KEY）
+  const agentApiKey = (process.env.ATLAS_AGENT_API_KEY || '').trim();
+  const upstreamBaseUrl = (process.env.ATLAS_PROXY_UPSTREAM || '').trim();
+  const rawAllowedHosts =
+    process.env.ATLAS_PROXY_ALLOWED_HOSTS === undefined
+      ? 'api.github.com'
+      : process.env.ATLAS_PROXY_ALLOWED_HOSTS;
+  const allowedHosts = parseAllowedHosts(rawAllowedHosts);
+  const proxyApiKey = (process.env.ATLAS_PROXY_API_KEY || '').trim();
+  // 出站代理管理密钥（与匿名会话令牌解耦，防止匿名会话借用 ATLAS_PROXY_API_KEY）
+  const proxyAccessKey = (process.env.ATLAS_PROXY_ACCESS_KEY || '').trim();
   // 防自动化会话签名密钥（仅留 Node 侧读取，前端零静态密钥）
-  const authSessionSecret = (process.env.AUTH_SESSION_SECRET || '').trim();
-  const proxyRateLimitPerMin = Math.max(1, Number(process.env.PROXY_RATE_LIMIT_PER_MIN || 30));
+  const authSessionSecret = (process.env.ATLAS_SESSION_SECRET || '').trim();
+  const proxyRateLimitPerMin = Math.max(1, Number(process.env.ATLAS_PROXY_RATE_LIMIT_PER_MIN || 30));
   const proxyRateHits = new Map<string, number[]>();
 
   const verifyProxyClientToken = (provided: string): boolean => {
+    if (noAuth) return true;
     if (!authSessionSecret) return true;
     if (!provided) return false;
     return verifySignedSessionToken(authSessionSecret, provided).valid;
@@ -200,7 +215,8 @@ async function startServer() {
       ok: true,
       status: 'up',
       uptimeSec: Math.round(process.uptime()),
-      authMode: authSessionSecret ? 'session' : 'open',
+      no_auth: noAuth,
+      authMode: noAuth ? 'no_auth' : authSessionSecret ? 'session' : 'open',
     });
   });
 
@@ -221,8 +237,8 @@ async function startServer() {
       res.status(429).json({ ok: false, error: `会话签发过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
       return;
     }
-    if (!authSessionSecret) {
-      res.json({ ok: true, token: '', expiresInSec: 0, mode: 'open' });
+    if (noAuth || !authSessionSecret) {
+      res.json({ ok: true, token: '', expiresInSec: 0, mode: noAuth ? 'no_auth' : 'open', no_auth: noAuth });
       return;
     }
     const origin = String(req.header('origin') || '').trim();
@@ -233,14 +249,14 @@ async function startServer() {
       res.status(403).json({ ok: false, error: '缺少或非法的 Origin，拒绝签发会话令牌' });
       return;
     }
-    // 认证加固：启用 AUTH_SESSION_SECRET 时绝不仅凭 Origin 签发会话令牌。
-    // 1) 配置了 ATLAS_ACCESS_PASSWORD（兼容 AUTH_ACCESS_PASSWORD）时，必须通过 SHA-256 + timingSafeEqual 口令校验；
+    // 认证加固：启用 ATLAS_SESSION_SECRET 时绝不仅凭 Origin 签发会话令牌。
+    // 1) 配置了 ATLAS_ACCESS_PASSWORD 时，必须通过 SHA-256 + timingSafeEqual 口令校验；
     // 2) 未配置口令时，仅允许在显式开启 ATLAS_ALLOW_ANONYMOUS_SESSION=true 或同时开启
-    //    TRUST_PROXY=true 与 TRUST_REMOTE_USER_HEADER=true 且代理注入了 Remote-User / X-Forwarded-User 时签发。
-    const accessPassword = String(process.env.ATLAS_ACCESS_PASSWORD || process.env.AUTH_ACCESS_PASSWORD || '').trim();
+    //    ATLAS_TRUST_PROXY=true 与 ATLAS_TRUST_REMOTE_USER_HEADER=true 且代理注入了 Remote-User / X-Forwarded-User 时签发。
+    const accessPassword = String(process.env.ATLAS_ACCESS_PASSWORD || '').trim();
     const allowAnonSession = parseEnvBool(process.env.ATLAS_ALLOW_ANONYMOUS_SESSION, false);
     const trustRemoteUserHeader =
-      trustProxy && parseEnvBool(process.env.TRUST_REMOTE_USER_HEADER, false);
+      trustProxy && parseEnvBool(process.env.ATLAS_TRUST_REMOTE_USER_HEADER, false);
     const providedPassword = String(
       (req.body as { password?: unknown } | undefined)?.password ||
       req.header('x-atlas-access-password') ||
@@ -257,7 +273,7 @@ async function startServer() {
     } else if (!allowAnonSession && !remoteUser) {
       res.status(403).json({
         ok: false,
-        error: '已启用 AUTH_SESSION_SECRET 但未配置 ATLAS_ACCESS_PASSWORD；请配置访问口令，或显式设置 ATLAS_ALLOW_ANONYMOUS_SESSION=true',
+        error: '已启用 ATLAS_SESSION_SECRET 但未配置 ATLAS_ACCESS_PASSWORD；请配置访问口令，或显式设置 ATLAS_ALLOW_ANONYMOUS_SESSION=true',
       });
       return;
     }
@@ -301,10 +317,10 @@ async function startServer() {
     proxyRateHits.set(ip, list);
     return { ok: true };
   };
-  const proxyApiKeyHeader = (process.env.PROXY_API_KEY_HEADER || 'Authorization').trim() || 'Authorization';
+  const proxyApiKeyHeader = (process.env.ATLAS_PROXY_API_KEY_HEADER || 'Authorization').trim() || 'Authorization';
   const proxyApiKeyPrefix =
-    process.env.PROXY_API_KEY_PREFIX !== undefined
-      ? process.env.PROXY_API_KEY_PREFIX
+    process.env.ATLAS_PROXY_API_KEY_PREFIX !== undefined
+      ? process.env.ATLAS_PROXY_API_KEY_PREFIX
       : proxyApiKeyHeader.toLowerCase() === 'authorization'
         ? 'Bearer '
         : '';
@@ -496,7 +512,7 @@ async function startServer() {
       allowedHosts,
       upstreamBaseUrl,
       hasUpstreamSecret: Boolean(proxyApiKey),
-      saveKey: blueprintSaveKey,
+      saveKey: noAuth ? blueprintSaveKey || '__atlas_no_auth__' : blueprintSaveKey,
       rateLimitPerMin: proxyRateLimitPerMin,
     },
     // 复用已有的 checkProxyRateLimit（带定期清理），只做接口适配，不另起一份实现。
@@ -511,6 +527,9 @@ async function startServer() {
     for (const [k, v] of Object.entries(req.headers)) {
       if (typeof v === 'string') headers[k] = v;
       else if (Array.isArray(v)) headers[k] = v.join(', ');
+    }
+    if (noAuth && !headers['x-blueprint-save-key']) {
+      headers['x-blueprint-save-key'] = blueprintSaveKey || '__atlas_no_auth__';
     }
     let body = new Uint8Array(0);
     // express.json / express.raw 已经把体解析好了；这里统一还原成字节，
@@ -538,22 +557,29 @@ async function startServer() {
 
   /**
    * 部署层出站代理鉴权（/api/proxy 与 /api/proxy/binary 统一由此中间件保护）：
-   * 1) 若配置了 PROXY_ACCESS_KEY，必须携带匹配的 X-Proxy-Access-Key；
-   * 2) 若配置了上游密钥 PROXY_API_KEY，禁止仅凭匿名会话令牌借用上游密钥，
-   *    必须提供匹配 PROXY_ACCESS_KEY 或 BLUEPRINT_SAVE_KEY 的管理密钥；
-   * 3) 否则在启用 AUTH_SESSION_SECRET 时校验签名会话令牌（X-Proxy-Token 或 HttpOnly Cookie）。
+   * 0) 若显式启用 ATLAS_NO_AUTH=true，则放行鉴权（SSRF 与白名单仍强制生效）；
+   * 1) 若配置了 ATLAS_PROXY_ACCESS_KEY，必须携带匹配的 X-Proxy-Access-Key；
+   * 2) 若配置了上游密钥 ATLAS_PROXY_API_KEY，禁止仅凭匿名会话令牌借用上游密钥，
+   *    必须提供匹配 ATLAS_PROXY_ACCESS_KEY 或 ATLAS_SAVE_KEY 的管理密钥；
+   * 3) 否则在启用 ATLAS_SESSION_SECRET 时校验签名会话令牌（X-Proxy-Token 或 HttpOnly Cookie）。
    */
-  // S3 本地存储（默认 ON）与第三方出站代理总开关（默认 OFF）
-  const enableS3Storage = parseEnvBool(process.env.ENABLE_S3_STORAGE, true);
-  const enableThirdPartyProxy = parseEnvBool(process.env.ENABLE_THIRD_PARTY_PROXY, false);
-  const storageFetchKey = (process.env.STORAGE_FETCH_KEY || blueprintSaveKey || '').trim();
+  const storageFetchKey = (process.env.ATLAS_STORAGE_FETCH_KEY || blueprintSaveKey || '').trim();
+  const storageAdminKey = (process.env.ATLAS_STORAGE_ADMIN_KEY || blueprintSaveKey || '').trim();
+  const verifyAdminAuth = (req: express.Request): boolean => {
+    if (noAuth) return true;
+    if (!storageAdminKey) return false;
+    const provided = String(
+      req.header('x-storage-admin-key') || req.header('x-blueprint-save-key') || ''
+    ).trim();
+    return verifyTimingSafeKey(storageAdminKey, provided);
+  };
   const s3Client = enableS3Storage
     ? new S3StorageClient({
-        endpoint: (process.env.S3_ENDPOINT || 'http://127.0.0.1:9000').trim(),
-        region: (process.env.S3_REGION || 'us-east-1').trim(),
-        bucket: (process.env.S3_BUCKET || 'atlas').trim(),
-        accessKey: (process.env.S3_ACCESS_KEY || 'atlas-local').trim(),
-        secretKey: (process.env.S3_SECRET_KEY || 'change-me-s3-secret').trim(),
+        endpoint: (process.env.ATLAS_S3_ENDPOINT || 'http://127.0.0.1:9000').trim(),
+        region: (process.env.ATLAS_S3_REGION || 'us-east-1').trim(),
+        bucket: (process.env.ATLAS_S3_BUCKET || 'atlas').trim(),
+        accessKey: (process.env.ATLAS_S3_ACCESS_KEY || 'atlas-local').trim(),
+        secretKey: (process.env.ATLAS_S3_SECRET_KEY || '').trim(),
         maxResponseBytes: PDF_UPLOAD_MAX_BYTES + 1024 * 1024,
       })
     : null;
@@ -563,21 +589,16 @@ async function startServer() {
     s3Client,
     enableS3Storage,
     enableThirdPartyProxy,
+    noAuth,
     maxUploadBytes: PDF_UPLOAD_MAX_BYTES,
     checkRateLimit: checkProxyRateLimit,
     getRealClientIp,
     verifyClientAuth: (req) => verifyProxyClientToken(extractRequestProxyToken(req)),
-    verifyAdminAuth: (req) => {
-      const adminKey = (process.env.STORAGE_ADMIN_KEY || blueprintSaveKey || '').trim();
-      if (!adminKey) return false;
-      const provided = String(
-        req.header('x-storage-admin-key') || req.header('x-blueprint-save-key') || ''
-      ).trim();
-      return verifyTimingSafeKey(adminKey, provided);
-    },
+    verifyAdminAuth,
     verifyDownloadKey: (req) => {
+      if (noAuth) return { ok: true, status: 200 };
       if (!storageFetchKey) {
-        return { ok: false, status: 403, error: '未配置 STORAGE_FETCH_KEY 或 BLUEPRINT_SAVE_KEY，已禁用远程下载保存' };
+        return { ok: false, status: 403, error: '未配置 ATLAS_STORAGE_FETCH_KEY 或 ATLAS_SAVE_KEY，已禁用远程下载保存' };
       }
       const provided = String(
         req.header('x-storage-fetch-key') || req.header('x-blueprint-save-key') || ''
@@ -607,6 +628,10 @@ async function startServer() {
   });
 
   const requireProxyAdminAuth: express.RequestHandler = (req, res, next) => {
+    if (noAuth) {
+      next();
+      return;
+    }
     const providedAccessKey = String(
       req.header('x-proxy-access-key') || req.header('x-blueprint-save-key') || ''
     ).trim();
@@ -625,14 +650,14 @@ async function startServer() {
       if (!blueprintSaveKey) {
         res.status(403).json({
           ok: false,
-          error: '服务端已配置 PROXY_API_KEY，但未配置 PROXY_ACCESS_KEY 或 BLUEPRINT_SAVE_KEY，已拒绝匿名代理调用',
+          error: '服务端已配置 ATLAS_PROXY_API_KEY，但未配置 ATLAS_PROXY_ACCESS_KEY 或 ATLAS_SAVE_KEY，已拒绝匿名代理调用',
         });
         return;
       }
       if (!verifyTimingSafeKey(blueprintSaveKey, providedAccessKey)) {
         res.status(401).json({
           ok: false,
-          error: '该代理挂载了上游密钥 PROXY_API_KEY，需要携带 X-Proxy-Access-Key 或 X-Blueprint-Save-Key',
+          error: '该代理挂载了上游密钥 ATLAS_PROXY_API_KEY，需要携带 X-Proxy-Access-Key 或 X-Blueprint-Save-Key',
         });
         return;
       }
@@ -722,8 +747,17 @@ async function startServer() {
     res.json({ ok: true, ...roomServer.stats() });
   });
 
-  // 按 path 分房间的蓝图读取与发布接口（启用鉴权时统一受 requireClientAuth 保护）：
-  app.get('/api/rooms', requireClientAuth, asyncHandler(async (_req, res) => {
+  // 房间枚举接口仅允许管理员密钥或显式 ATLAS_NO_AUTH=true 访问，禁止在未设 ATLAS_SESSION_SECRET 时静默放行
+  app.get('/api/rooms', (req, res, next) => {
+    if (!verifyAdminAuth(req)) {
+      res.status(401).json({
+        ok: false,
+        error: '未授权访问房间列表：需要管理员密钥（X-Blueprint-Save-Key 或 X-Storage-Admin-Key）',
+      });
+      return;
+    }
+    next();
+  }, asyncHandler(async (_req, res) => {
     const persisted = await listPersistedRooms(DATA_DIR);
     res.json({
       ok: true,
@@ -814,15 +848,13 @@ async function startServer() {
       res.status(429).json({ ok: false, error: `Agent 请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
       return false;
     }
-    const expectedKey = agentApiKey || blueprintSaveKey;
-    if (!expectedKey) {
-      res.status(403).json({ ok: false, error: '服务端未配置 AGENT_API_KEY 或 BLUEPRINT_SAVE_KEY，禁止 Agent 访问' });
+    if (noAuth) return true;
+    if (!agentApiKey) {
+      res.status(403).json({ ok: false, error: '服务端未配置 ATLAS_AGENT_API_KEY，禁止 Agent 访问' });
       return false;
     }
-    const provided = String(
-      req.header('x-agent-api-key') || req.header('x-blueprint-save-key') || ''
-    ).trim();
-    if (!verifyTimingSafeKey(expectedKey, provided)) {
+    const provided = String(req.header('x-agent-api-key') || '').trim();
+    if (!verifyTimingSafeKey(agentApiKey, provided)) {
       res.status(401).json({ ok: false, error: 'Agent 鉴权失败：缺少或错误的 X-Agent-Api-Key' });
       return false;
     }
@@ -837,7 +869,6 @@ async function startServer() {
       opsEndpoint: '/api/rooms/<roomPath>/ops',
       defaultOpsEndpoint: '/api/ops',
       authHeader: 'X-Agent-Api-Key',
-      fallbackAuthHeader: 'X-Blueprint-Save-Key',
       templates: listAgentTemplates(),
       tools: getAgentToolSchema(),
     });
@@ -967,17 +998,19 @@ async function startServer() {
   }));
 
   const handleRollbackRequest = async (roomPath: string, req: express.Request, res: express.Response) => {
-    const saveKey = String(req.header('x-blueprint-save-key') || '').trim();
-    const agentKeyHeader = String(req.header('x-agent-api-key') || '').trim();
-    if (!blueprintSaveKey && !agentApiKey) {
-      res.status(403).json({ ok: false, error: '服务端未配置 BLUEPRINT_SAVE_KEY 或 AGENT_API_KEY，禁止回档' });
-      return;
-    }
-    const okSave = Boolean(blueprintSaveKey && verifySaveKey(saveKey));
-    const okAgent = Boolean((agentApiKey || blueprintSaveKey) && verifyTimingSafeKey(agentApiKey || blueprintSaveKey, agentKeyHeader));
-    if (!okSave && !okAgent) {
-      res.status(401).json({ ok: false, error: '管理员或 Agent 密钥错误，拒绝回档' });
-      return;
+    if (!noAuth) {
+      const saveKey = String(req.header('x-blueprint-save-key') || '').trim();
+      const agentKeyHeader = String(req.header('x-agent-api-key') || '').trim();
+      if (!blueprintSaveKey && !agentApiKey) {
+        res.status(403).json({ ok: false, error: '服务端未配置 ATLAS_SAVE_KEY 或 ATLAS_AGENT_API_KEY，禁止回档' });
+        return;
+      }
+      const okSave = Boolean(blueprintSaveKey && verifySaveKey(saveKey));
+      const okAgent = Boolean(agentApiKey && verifyTimingSafeKey(agentApiKey, agentKeyHeader));
+      if (!okSave && !okAgent) {
+        res.status(401).json({ ok: false, error: '管理员或 Agent 密钥错误，拒绝回档' });
+        return;
+      }
     }
     const version = Number((req.body as { version?: unknown } | undefined)?.version);
     if (!Number.isFinite(version) || version < 1) {
@@ -996,8 +1029,12 @@ async function startServer() {
   };
 
   const requireSessionOrAgentKey: express.RequestHandler = (req, res, next) => {
+    if (noAuth) {
+      next();
+      return;
+    }
     const providedAgentKey = String(req.header('x-agent-api-key') || '').trim();
-    if (providedAgentKey && verifyTimingSafeKey(agentApiKey || blueprintSaveKey, providedAgentKey)) {
+    if (providedAgentKey && agentApiKey && verifyTimingSafeKey(agentApiKey, providedAgentKey)) {
       next();
       return;
     }
@@ -1050,6 +1087,15 @@ async function startServer() {
             roomServer?.syncPublishedBlueprint(targetRoom, bp);
           }
         }
+        if (routePath === '/api/proxy/status' && result.status === 200) {
+          try {
+            const parsed = JSON.parse(new TextDecoder().decode(result.body)) as Record<string, unknown>;
+            res.json({ ...parsed, no_auth: noAuth });
+            return;
+          } catch {
+            // fall through
+          }
+        }
         writeApiResult(res, result);
       };
       if (routePath === '/api/blueprint/publish') {
@@ -1060,34 +1106,7 @@ async function startServer() {
     }));
   }
 
-  // 2.5) 二进制 PDF 代理转发与上传托管（复用同套 SSRF、限流与可选令牌鉴权）
-  type UploadedPdfEntry = { filename: string; buf: Buffer; createdAt: number };
-  const uploadedPdfStore = new Map<string, UploadedPdfEntry>();
-  const MAX_UPLOADED_PDFS = 20;
-  const MAX_UPLOADED_PDF_TOTAL_BYTES = 256 * 1024 * 1024;
-  let uploadedPdfTotalBytes = 0;
-
-  const putUploadedPdf = (id: string, item: UploadedPdfEntry): void => {
-    const existing = uploadedPdfStore.get(id);
-    if (existing) {
-      uploadedPdfTotalBytes -= existing.buf.byteLength;
-      uploadedPdfStore.delete(id);
-    }
-    const itemBytes = item.buf.byteLength;
-    while (
-      uploadedPdfStore.size > 0 &&
-      (uploadedPdfStore.size >= MAX_UPLOADED_PDFS ||
-        uploadedPdfTotalBytes + itemBytes > MAX_UPLOADED_PDF_TOTAL_BYTES)
-    ) {
-      const oldestKey = uploadedPdfStore.keys().next().value;
-      if (oldestKey === undefined) break;
-      const oldest = uploadedPdfStore.get(oldestKey);
-      uploadedPdfStore.delete(oldestKey);
-      if (oldest) uploadedPdfTotalBytes -= oldest.buf.byteLength;
-    }
-    uploadedPdfStore.set(id, item);
-    uploadedPdfTotalBytes = Math.max(0, uploadedPdfTotalBytes + itemBytes);
-  };
+  // 2.5) 二进制代理转发（复用同套 SSRF、限流与可选令牌鉴权）
 
   app.get('/api/proxy/binary', asyncHandler(async (req, res) => {
     const clientIp = getRealClientIp(req);
@@ -1135,223 +1154,14 @@ async function startServer() {
     res.status(out.status).send(out.buffer);
   }));
 
-  app.post('/api/pdf/upload', asyncHandler(async (req, res) => {
-    const clientIp = getRealClientIp(req);
-    const rl = checkProxyRateLimit(clientIp);
-    if (!rl.ok) {
-      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
-      res.status(429).json({ ok: false, error: '上传过于频繁，请稍后重试' });
-      return;
-    }
-    const providedProxyToken = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(providedProxyToken)) {
-      res.status(401).json({ ok: false, error: '未授权上传' });
-      return;
-    }
-    // 请求体由上方 express.raw({ type: 'application/pdf' }) 直接给出原始字节，
-    // 不再做 base64 解码，上限对应的就是文件真实大小（见 PDF_UPLOAD_MAX_BYTES）
-    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (buf.byteLength === 0) {
-      res.status(400).json({ ok: false, error: '缺少 PDF 数据（请以 application/pdf 提交原始字节）' });
-      return;
-    }
-    if (buf.byteLength > PDF_UPLOAD_MAX_BYTES) {
-      res.status(413).json({ ok: false, error: `PDF 文件大小需在 1B–${PDF_UPLOAD_MAX_LABEL} 之间` });
-      return;
-    }
-    if (buf.subarray(0, 4).toString('ascii') !== '%PDF') {
-      res.status(400).json({ ok: false, error: '文件头校验失败，仅允许标准 PDF 文件' });
-      return;
-    }
-    const id = crypto.randomBytes(8).toString('hex');
-    // 文件名通过 X-Pdf-Filename 头传递；非 ASCII 名由前端 encodeURIComponent 编码后解回
-    let rawName = String(req.header('x-pdf-filename') || 'document.pdf');
-    try {
-      rawName = decodeURIComponent(rawName);
-    } catch {
-      // 未编码的原始头值，保持原样
-    }
-    const filename = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'document.pdf';
-    if (s3Client) {
-      try {
-        await s3Client.putObject(`pdf/${id}.pdf`, buf, 'application/pdf');
-      } catch (err) {
-        console.warn('[atlas] S3 PDF persist failed, falling back to memory LRU:', (err as Error).message);
-      }
-    }
-    putUploadedPdf(id, { filename, buf, createdAt: Date.now() });
-    res.json({ ok: true, id, url: `/api/pdf/${id}` });
-  }));
-
-  // 解包远程 PDF URL 为逐页 PNG 图片（受 ENABLE_THIRD_PARTY_PROXY 与 requireProxyAdminAuth 双重管控，复用 SSRF/3xx/50MB 流式上限校验）
-  app.post('/api/pdf/unpack', requireProxyAdminAuth, asyncHandler(async (req, res) => {
-    if (!enableThirdPartyProxy) {
-      res.status(403).json({
-        ok: false,
-        error: '第三方出站代理接口默认已关闭（如需启用请设置 ENABLE_THIRD_PARTY_PROXY=true）',
-      });
-      return;
-    }
-    const clientIp = getRealClientIp(req);
-    const rl = checkProxyRateLimit(clientIp);
-    if (!rl.ok) {
-      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
-      res.status(429).json({ ok: false, error: `请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
-      return;
-    }
-    const rawUrl = String((req.body as { url?: unknown } | undefined)?.url || '').trim();
-    const target = validateProxyTargetUrl(rawUrl, { upstreamBaseUrl, allowedHosts });
-    if (!target.ok) {
-      res.status(target.status).json({ ok: false, error: target.error });
-      return;
-    }
-    const headers: Record<string, string> = {};
-    if (proxyApiKey && target.injectSecret) {
-      headers[proxyApiKeyHeader] = `${proxyApiKeyPrefix}${proxyApiKey}`;
-    }
-    const out = await pinnedOutboundRequest(target.url, {
-      method: 'GET',
-      headers,
-      maxBytes: PDF_UPLOAD_MAX_BYTES,
+  // 服务端 /api/pdf/* 双内存缓存与解包接口已全面废弃，统一返回 410 Gone
+  app.all('/api/pdf/*', (_req, res) => {
+    res.status(410).json({
+      ok: false,
+      deprecated: true,
+      error: '服务端 /api/pdf/* 接口已废弃，请使用客户端 PDF 解包（unpackPdfBytesInBrowser）',
     });
-    if (!out.ok) {
-      if (out.kind === 'dns_blocked') {
-        res.status(403).json({ ok: false, error: '安全限制：目标域名解析到受保护地址' });
-        return;
-      }
-      if (out.kind === 'too_large') {
-        res.status(413).json({ ok: false, error: `PDF 文件超过 ${PDF_UPLOAD_MAX_LABEL} 上限` });
-        return;
-      }
-      res.status(502).json({ ok: false, error: out.error || 'PDF 解包失败' });
-      return;
-    }
-    if (out.status >= 300 && out.status < 400) {
-      res.status(502).json({ ok: false, error: '安全限制：已拦截上游 3xx 重定向' });
-      return;
-    }
-    if (out.status < 200 || out.status >= 300) {
-      res.status(502).json({ ok: false, error: `拉取 PDF 失败（HTTP ${out.status}）` });
-      return;
-    }
-    try {
-      const unpacked = await unpackPdfBufferToPages(out.buffer);
-      res.json({
-        ok: true,
-        docId: unpacked.docId,
-        totalPages: unpacked.totalPages,
-        pageUrlTemplate: `/api/pdf/${unpacked.docId}/page/{page}`,
-      });
-    } catch (err) {
-      console.error('[Atlas] PDF unpack error:', err);
-      res.status(502).json({ ok: false, error: 'PDF 渲染或解包失败' });
-    }
-  }));
-
-  // 解包上传的本地 PDF 二进制为逐页 PNG 图片
-  app.post('/api/pdf/unpack-upload', asyncHandler(async (req, res) => {
-    const clientIp = getRealClientIp(req);
-    const rl = checkProxyRateLimit(clientIp);
-    if (!rl.ok) {
-      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
-      res.status(429).json({ ok: false, error: '上传过于频繁，请稍后重试' });
-      return;
-    }
-    const providedProxyToken = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(providedProxyToken)) {
-      res.status(401).json({ ok: false, error: '未授权上传' });
-      return;
-    }
-    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (buf.byteLength === 0) {
-      res.status(400).json({ ok: false, error: '上传内容为空（请以 application/pdf 二进制发送）' });
-      return;
-    }
-    if (buf.byteLength > PDF_UPLOAD_MAX_BYTES) {
-      res.status(413).json({ ok: false, error: `PDF 文件超过 ${PDF_UPLOAD_MAX_LABEL} 上限` });
-      return;
-    }
-    try {
-      const unpacked = await unpackPdfBufferToPages(buf);
-      res.json({
-        ok: true,
-        docId: unpacked.docId,
-        totalPages: unpacked.totalPages,
-        pageUrlTemplate: `/api/pdf/${unpacked.docId}/page/{page}`,
-      });
-    } catch (err) {
-      console.error('[Atlas] PDF upload unpack error:', err);
-      res.status(400).json({ ok: false, error: 'PDF 渲染或解包失败' });
-    }
-  }));
-
-  app.get('/api/pdf/:id/meta', (req, res) => {
-    const providedProxyToken = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(providedProxyToken)) {
-      res.status(401).json({ ok: false, error: '未授权访问 PDF 元数据' });
-      return;
-    }
-    const meta = getUnpackedPdfMeta(String(req.params.id || ''));
-    if (!meta) {
-      res.status(404).json({ ok: false, error: '未找到已解包的 PDF 文档' });
-      return;
-    }
-    res.json({ ok: true, ...meta });
   });
-
-  app.get('/api/pdf/:id/page/:page', asyncHandler(async (req, res) => {
-    const providedProxyToken = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(providedProxyToken)) {
-      res.status(401).json({ ok: false, error: '未授权访问 PDF 页面' });
-      return;
-    }
-    const docId = String(req.params.id || '');
-    const pageNum = Number(req.params.page);
-    try {
-      const hit = await getUnpackedPdfPage(docId, pageNum, req.query.dpi);
-      if (!hit) {
-        res.status(404).json({ ok: false, error: '未找到对应 PDF 页面图片' });
-        return;
-      }
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.send(hit.buffer);
-    } catch (err) {
-      console.error('[Atlas] PDF page render error:', err);
-      res.status(502).json({ ok: false, error: 'PDF 页面渲染失败' });
-    }
-  }));
-
-  app.get('/api/pdf/:id', asyncHandler(async (req, res) => {
-    const providedProxyToken = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(providedProxyToken)) {
-      res.status(401).json({ ok: false, error: '未授权访问 PDF 文件' });
-      return;
-    }
-    const id = String(req.params.id || '');
-    let item = uploadedPdfStore.get(id);
-    if (!item && s3Client && /^[a-f0-9]{16}$/.test(id)) {
-      try {
-        const s3Obj = await s3Client.getObject(`pdf/${id}.pdf`);
-        if (s3Obj.status === 200) {
-          item = { filename: `${id}.pdf`, buf: s3Obj.body, createdAt: Date.now() };
-          putUploadedPdf(id, item);
-        }
-      } catch {
-        // ignore and return 404 below
-      }
-    }
-    if (!item) {
-      res.status(404).json({ ok: false, error: 'PDF 不存在或已过期' });
-      return;
-    }
-    // Map 按插入顺序迭代，通过 putUploadedPdf 移到队尾并维护数量与字节上限 LRU
-    putUploadedPdf(id, item);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${item.filename}"`);
-    res.send(item.buf);
-  }));
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -1418,4 +1228,7 @@ async function startServer() {
   process.once('SIGTERM', shutdown);
 }
 
-void startServer();
+startServer().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

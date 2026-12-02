@@ -193,29 +193,33 @@ function createSingleFileBlueprintStore(filePath: string, roomPath: string): Roo
       updatedAt: Date.now(),
     };
     inFlightWrites += 1;
-    writeChain = writeChain
+    const nextWrite = writeChain
       .then(() => atomicWriteJson(filePath, snap))
       .catch((err) => {
         console.error('[Atlas] persist blueprint failed:', filePath, err);
+        throw err;
       })
       .finally(() => {
         inFlightWrites = Math.max(0, inFlightWrites - 1);
       });
-    return writeChain;
+    writeChain = nextWrite.catch(() => {});
+    return nextWrite;
   };
 
   const enqueuePersistHistory = (): Promise<void> => {
     const snap = historyEntries.slice(-MAX_HISTORY_ENTRIES);
     inFlightWrites += 1;
-    writeChain = writeChain
+    const nextWrite = writeChain
       .then(() => atomicWriteJson(historyPath, snap))
       .catch((err) => {
         console.error('[Atlas] persist history failed:', historyPath, err);
+        throw err;
       })
       .finally(() => {
         inFlightWrites = Math.max(0, inFlightWrites - 1);
       });
-    return writeChain;
+    writeChain = nextWrite.catch(() => {});
+    return nextWrite;
   };
 
   return {

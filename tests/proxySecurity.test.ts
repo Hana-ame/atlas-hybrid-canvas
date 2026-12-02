@@ -40,8 +40,19 @@ test('sanitizeProxyHeaders() rejects forbidden hop-by-hop/Cookie headers and all
   }
 });
 
-test('isPrivateOrReservedIP() blocks IPv4-mapped IPv6, 0.0.0.0, and CGNAT 100.64.0.0/10', () => {
-  for (const ip of ['0.0.0.0', '100.64.0.1', '::ffff:127.0.0.1', '::ffff:169.254.169.254', '::']) {
+test('isPrivateOrReservedIP() blocks IPv4-mapped IPv6, CGNAT, TEST-NET, Teredo, NAT64, and documentation prefixes', () => {
+  for (const ip of [
+    '0.0.0.0',
+    '100.64.0.1',
+    '198.51.100.42',
+    '203.0.113.7',
+    '::ffff:127.0.0.1',
+    '::ffff:169.254.169.254',
+    '::',
+    '2001:0000::1',
+    '64:ff9b:1::1',
+    '2001:db8::1',
+  ]) {
     assert.equal(isPrivateOrReservedIP(ip), true, `Expected ${ip} to be blocked`);
   }
 });
@@ -117,10 +128,18 @@ test('validateProxyTargetUrl() never falls back to allowedHosts when upstreamBas
   });
   assert.equal(openProxy.ok, false, '未配置白名单与上游时默认拒绝任意公网代理');
 
-  // 完全未配置 upstreamBaseUrl 时才按白名单语义放行密钥
-  const legacy = validateProxyTargetUrl('https://httpbin.org/get', { allowedHosts: allowed });
-  assert.equal(legacy.ok, true);
-  if (legacy.ok) assert.equal(legacy.injectSecret, true);
+  // 未配置 upstreamBaseUrl 时绝不向 allowedHosts 回退注入上游密钥
+  const noUpstream = validateProxyTargetUrl('https://httpbin.org/get', { allowedHosts: allowed });
+  assert.equal(noUpstream.ok, true);
+  if (noUpstream.ok) assert.equal(noUpstream.injectSecret, false);
+
+  // 必须精确匹配 upstreamBaseUrl 的 origin（协议+主机+端口）
+  const wrongScheme = validateProxyTargetUrl('http://api.internal-upstream.example.com/v1', {
+    upstreamBaseUrl: 'https://api.internal-upstream.example.com',
+    allowedHosts: allowed,
+  });
+  assert.equal(wrongScheme.ok, true);
+  if (wrongScheme.ok) assert.equal(wrongScheme.injectSecret, false);
 });
 
 test('sanitizeBinaryProxyContentType() pins everything to pdf/octet-stream, blocking inline HTML & SVG XSS', () => {

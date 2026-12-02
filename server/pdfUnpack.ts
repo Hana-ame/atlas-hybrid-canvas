@@ -1,5 +1,6 @@
 /**
  * @file pdfUnpack.ts
+ * @deprecated 服务端 PDF 解包与内存缓存已废弃，请改用浏览器端 unpackPdfBytesInBrowser（src/core/pdfClientUnpack.ts）。
  * @description 服务端 PDF 多分辨率按需解包引擎：
  * - 校验 %PDF- 魔数并通过 pdfinfo/mutool 快速获取精确总页数；
  * - 按请求 DPI 档位（150 / 220 / 300 / 400）按需光栅化单页为超清 PNG，放大控件或缩放画布不发糊；

@@ -57,6 +57,18 @@ export function normalizeBaseUrl(raw: string): string {
   return cleaned || DEFAULT_FN_BASE_URL;
 }
 
+function resolveBaseOrigin(raw: string): string {
+  const fallbackOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost';
+  try {
+    return new URL(normalizeBaseUrl(raw), fallbackOrigin).origin;
+  } catch {
+    return '';
+  }
+}
+
 function normalizeRefreshSec(raw: unknown): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -117,6 +129,7 @@ function ElyfnRunnerBlockInner({
   const [asyncDraft, setAsyncDraft] = useState(Boolean(asyncMode));
   const [livePollHint, setLivePollHint] = useState('');
   const [execKey, setExecKey] = useState('');
+  const prevOriginRef = useRef<string>(resolveBaseOrigin(baseUrl));
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [pageVisible, setPageVisible] = useState(
     typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
@@ -157,6 +170,15 @@ function ElyfnRunnerBlockInner({
   useEffect(() => {
     setBaseDraft(baseUrl);
   }, [baseUrl]);
+
+  // 切换 baseDraft origin 时立即清空 execKey，防止跨源凭据泄露
+  useEffect(() => {
+    const nextOrigin = resolveBaseOrigin(baseDraft);
+    if (nextOrigin !== prevOriginRef.current) {
+      prevOriginRef.current = nextOrigin;
+      setExecKey('');
+    }
+  }, [baseDraft]);
 
   useEffect(() => {
     setFnDraft(selectedFn);
@@ -478,7 +500,15 @@ function ElyfnRunnerBlockInner({
             type="text"
             value={baseDraft}
             placeholder="服务基址（留空默认 /fn，或填 https://fn.example.com）"
-            onChange={(e) => setBaseDraft(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              const nextOrigin = resolveBaseOrigin(nextVal);
+              if (nextOrigin !== prevOriginRef.current) {
+                prevOriginRef.current = nextOrigin;
+                setExecKey('');
+              }
+              setBaseDraft(nextVal);
+            }}
             onBlur={() => onChangeBaseUrl(baseDraft.trim())}
             className="w-full rounded border border-slate-200 px-2 py-1 text-[11px] outline-none focus:border-violet-500"
           />

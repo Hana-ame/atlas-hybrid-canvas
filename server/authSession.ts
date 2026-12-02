@@ -1,7 +1,9 @@
 /**
  * @file authSession.ts
- * @description 零外部依赖的无状态 HMAC-SHA256 签名会话令牌签发与校验工具。
- * 用于生产环境替代构建期静态公开的 VITE_PROXY_CLIENT_TOKEN，支持短时效过期与恒定时间签名比对。
+ * @description 零外部依赖的无状态 HMAC-SHA256 签名会话令牌签发、校验及启动门禁校验工具。
+ * - 统一使用 `ATLAS_*` 环境变量前缀；
+ * - 仅当 `ATLAS_NO_AUTH === 'true'` 或 `'1'` 时启用显式无门禁模式（CI/自测专用）；
+ * - 默认模式下启动阶段执行 fail-closed 密钥强度校验（非空、非 `change-me-*`、长度 >= 16）。
  */
 
 import crypto from 'node:crypto';
@@ -9,6 +11,72 @@ import crypto from 'node:crypto';
 export interface SignedSessionPayload {
   sub: string;
   exp: number;
+}
+
+export const MIN_ATLAS_SECRET_LENGTH = 16;
+
+/**
+ * 显式无门禁模式判定：仅当 `ATLAS_NO_AUTH === 'true'` 或 `ATLAS_NO_AUTH === '1'` 时为 true，默认 false。
+ */
+export function isExplicitNoAuth(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.ATLAS_NO_AUTH;
+  return raw === 'true' || raw === '1';
+}
+
+/**
+ * 校验密钥是否满足生产级基础要求：非空、非 `change-me-*` 占位符、长度 >= 16。
+ */
+export function isValidAtlasSecret(value: string | undefined): boolean {
+  const trimmed = String(value || '').trim();
+  if (trimmed.length < MIN_ATLAS_SECRET_LENGTH) return false;
+  if (/^change-me-/i.test(trimmed)) return false;
+  return true;
+}
+
+/**
+ * 启动期 fail-closed 密钥校验：
+ * - `noAuth === true`：跳过密钥校验并返回醒目告警；
+ * - 默认模式（`!noAuth`）：强制校验 `ATLAS_SAVE_KEY`、`ATLAS_AGENT_API_KEY`，
+ *   启用 S3 时还校验 `ATLAS_S3_SECRET_KEY`，任一不达标即抛错阻止启动；
+ *   若未配置 `ATLAS_SESSION_SECRET` 则返回明确告警。
+ */
+export function validateStartupSecrets(
+  env: NodeJS.ProcessEnv,
+  opts: { noAuth: boolean; enableS3: boolean }
+): { warnings: string[] } {
+  if (opts.noAuth) {
+    return {
+      warnings: ['WARN: [atlas] RUNNING IN EXPLICIT NO-AUTH MODE (CI/SELF-TEST ONLY)'],
+    };
+  }
+
+  const requiredKeys: string[] = ['ATLAS_SAVE_KEY', 'ATLAS_AGENT_API_KEY'];
+  if (opts.enableS3) {
+    requiredKeys.push('ATLAS_S3_SECRET_KEY');
+  }
+
+  const invalidKeys: string[] = [];
+  for (const key of requiredKeys) {
+    if (!isValidAtlasSecret(env[key])) {
+      invalidKeys.push(key);
+    }
+  }
+
+  if (invalidKeys.length > 0) {
+    throw new Error(
+      `[atlas] Startup aborted (fail-closed): missing or weak required secrets: ${invalidKeys.join(', ')}. ` +
+        `Each must be non-empty, must not start with "change-me-", and must be at least ${MIN_ATLAS_SECRET_LENGTH} characters long ` +
+        `(or set ATLAS_NO_AUTH=true explicitly for CI/self-test only).`
+    );
+  }
+
+  const warnings: string[] = [];
+  if (!String(env.ATLAS_SESSION_SECRET || '').trim()) {
+    warnings.push(
+      'WARN: [atlas] ATLAS_SESSION_SECRET is not set; session-authenticated endpoints will allow anonymous access, while GET /api/rooms remains restricted to admin key.'
+    );
+  }
+  return { warnings };
 }
 
 function toBase64Url(buf: Buffer): string {

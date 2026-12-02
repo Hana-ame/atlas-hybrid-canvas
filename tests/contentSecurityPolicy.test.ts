@@ -87,47 +87,55 @@ test('buildCspDirectives() honours a custom frame-ancestors list', () => {
   assert.equal(d['frame-ancestors'], "'self' https://embed.example.com");
 });
 
-test('resolveCspConfig() defaults to REPORT-ONLY so an upgrade cannot break a deployment', () => {
+test('resolveCspConfig() defaults to ENFORCE (ATLAS_CSP_ENFORCE defaults to true)', () => {
   const cfg = resolveCspConfig({});
-  assert.equal(cfg.headerName, 'Content-Security-Policy-Report-Only');
+  assert.equal(cfg.headerName, 'Content-Security-Policy');
   assert.ok(cfg.headerValue.length > 0);
 });
 
-test('resolveCspConfig() enforces when explicitly requested', () => {
-  assert.equal(resolveCspConfig({ CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
-  assert.equal(resolveCspConfig({ CSP_ENFORCE: '1' }).headerName, 'Content-Security-Policy');
-  assert.equal(resolveCspConfig({ CSP_MODE: 'enforce' }).headerName, 'Content-Security-Policy');
-  // Explicit mode wins over CSP_ENFORCE.
+test('resolveCspConfig() respects ATLAS_CSP_ENFORCE and ATLAS_CSP_MODE', () => {
+  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
+  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: '1' }).headerName, 'Content-Security-Policy');
   assert.equal(
-    resolveCspConfig({ CSP_MODE: 'report', CSP_ENFORCE: 'true' }).headerName,
+    resolveCspConfig({ ATLAS_CSP_ENFORCE: 'false' }).headerName,
+    'Content-Security-Policy-Report-Only'
+  );
+  assert.equal(
+    resolveCspConfig({ ATLAS_CSP_ENFORCE: '0' }).headerName,
+    'Content-Security-Policy-Report-Only'
+  );
+  assert.equal(resolveCspConfig({ ATLAS_CSP_MODE: 'enforce' }).headerName, 'Content-Security-Policy');
+  // Explicit mode wins over ATLAS_CSP_ENFORCE.
+  assert.equal(
+    resolveCspConfig({ ATLAS_CSP_MODE: 'report', ATLAS_CSP_ENFORCE: 'true' }).headerName,
     'Content-Security-Policy-Report-Only'
   );
 });
 
-test('resolveCspConfig() can be disabled entirely', () => {
-  const cfg = resolveCspConfig({ CSP_MODE: 'off' });
+test('resolveCspConfig() can be disabled entirely via ATLAS_CSP_MODE=off', () => {
+  const cfg = resolveCspConfig({ ATLAS_CSP_MODE: 'off' });
   assert.equal(cfg.headerName, null);
   assert.equal(cfg.headerValue, '');
 });
 
-test('resolveCspConfig() wires CSP_CONNECT_SRC / CSP_FRAME_ANCESTORS / CSP_REPORT_URI from env', () => {
+test('resolveCspConfig() wires ATLAS_CSP_CONNECT_SRC / ATLAS_CSP_FRAME_ANCESTORS / ATLAS_CSP_REPORT_URI from env', () => {
   const cfg = resolveCspConfig({
-    CSP_MODE: 'report',
-    CSP_CONNECT_SRC: 'https://api.example.com,https://pdf.example.com',
-    CSP_FRAME_ANCESTORS: "'self',https://embed.example.com",
-    CSP_REPORT_URI: '/api/csp-report',
+    ATLAS_CSP_MODE: 'report',
+    ATLAS_CSP_CONNECT_SRC: 'https://api.example.com,https://pdf.example.com',
+    ATLAS_CSP_FRAME_ANCESTORS: "'self',https://embed.example.com",
+    ATLAS_CSP_REPORT_URI: '/api/csp-report',
   });
   assert.equal(cfg.headerName, 'Content-Security-Policy-Report-Only');
   assert.ok(cfg.headerValue.includes('https://api.example.com'));
   assert.ok(cfg.headerValue.includes('https://pdf.example.com'));
-  assert.ok(cfg.headerValue.includes('frame-ancestors \'self\' https://embed.example.com'));
+  assert.ok(cfg.headerValue.includes("frame-ancestors 'self' https://embed.example.com"));
   assert.ok(cfg.headerValue.includes('report-uri /api/csp-report'));
 });
 
 test('resolveCspConfig() only emits upgrade-insecure-requests when asked', () => {
   assert.ok(!resolveCspConfig({}).headerValue.includes('upgrade-insecure-requests'));
   assert.ok(
-    resolveCspConfig({ CSP_UPGRADE_INSECURE: 'true' }).headerValue.includes(
+    resolveCspConfig({ ATLAS_CSP_UPGRADE_INSECURE: 'true' }).headerValue.includes(
       'upgrade-insecure-requests'
     )
   );
@@ -141,16 +149,16 @@ test("buildCspDirectives() can drop unsafe-eval for read-only deployments", () =
   assert.equal(d['frame-src'], "'none'");
 });
 
-test("resolveCspConfig() keeps unsafe-eval unless CSP_ALLOW_UNSAFE_EVAL is explicitly falsy", () => {
+test("resolveCspConfig() keeps unsafe-eval unless ATLAS_CSP_ALLOW_UNSAFE_EVAL is explicitly falsy", () => {
   assert.ok(resolveCspConfig({}).headerValue.includes("'unsafe-eval'"), 'default keeps sandbox working');
   assert.ok(
-    resolveCspConfig({ CSP_ALLOW_UNSAFE_EVAL: 'true' }).headerValue.includes("'unsafe-eval'")
+    resolveCspConfig({ ATLAS_CSP_ALLOW_UNSAFE_EVAL: 'true' }).headerValue.includes("'unsafe-eval'")
   );
   assert.ok(
-    !resolveCspConfig({ CSP_ALLOW_UNSAFE_EVAL: 'false' }).headerValue.includes("'unsafe-eval'"),
+    !resolveCspConfig({ ATLAS_CSP_ALLOW_UNSAFE_EVAL: 'false' }).headerValue.includes("'unsafe-eval'"),
     'explicit false drops it'
   );
   assert.ok(
-    !resolveCspConfig({ CSP_ALLOW_UNSAFE_EVAL: '0' }).headerValue.includes("'unsafe-eval'")
+    !resolveCspConfig({ ATLAS_CSP_ALLOW_UNSAFE_EVAL: '0' }).headerValue.includes("'unsafe-eval'")
   );
 });

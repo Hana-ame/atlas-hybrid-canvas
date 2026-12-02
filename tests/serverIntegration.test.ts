@@ -30,12 +30,14 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-session-secret-01',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-session-secret-01',
       ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
-      BLUEPRINT_SAVE_KEY: 'e2e-admin-key-01',
-      CORS_ALLOWED_ORIGINS: 'https://allowed.example.com',
+      ATLAS_SAVE_KEY: 'e2e-admin-key-01',
+      ATLAS_AGENT_API_KEY: 'e2e-agent-key-0001',
+      ATLAS_CORS_ALLOWED_ORIGINS: 'https://allowed.example.com',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -51,9 +53,17 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
   // 1) Health check
   const healthRes = await fetch(`${baseUrl}/api/health`);
   assert.equal(healthRes.status, 200);
-  const healthJson = (await healthRes.json()) as { ok: boolean; authMode: string };
+  const healthJson = (await healthRes.json()) as { ok: boolean; authMode: string; no_auth: boolean };
   assert.equal(healthJson.ok, true);
+  assert.equal(healthJson.no_auth, false);
   assert.equal(healthJson.authMode, 'session');
+
+  // 1b) Deprecated /api/pdf/* endpoints must return 410 Gone
+  const pdfGone = await fetch(`${baseUrl}/api/pdf/upload`, { method: 'POST' });
+  assert.equal(pdfGone.status, 410);
+  const pdfGoneJson = (await pdfGone.json()) as { ok: boolean; deprecated: boolean };
+  assert.equal(pdfGoneJson.ok, false);
+  assert.equal(pdfGoneJson.deprecated, true);
 
   // 2) Unauthenticated request to room blueprint must be 401
   const unauthRes = await fetch(`${baseUrl}/api/rooms/team/e2e/blueprint`);
@@ -212,15 +222,17 @@ test('E2E security regressions (P0-1 empty Origin, P1-1 XFF rate-limit spoofing,
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-sec-session-secret',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-sec-session-secret',
       ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
-      BLUEPRINT_SAVE_KEY: 'e2e-sec-admin-key',
-      PROXY_API_KEY: 'upstream-secret-never-for-anon',
-      PROXY_ACCESS_KEY: 'e2e-proxy-access-key',
-      PROXY_RATE_LIMIT_PER_MIN: '3',
-      TRUST_PROXY: 'false',
+      ATLAS_SAVE_KEY: 'e2e-sec-admin-key',
+      ATLAS_AGENT_API_KEY: 'e2e-sec-agent-key-01',
+      ATLAS_PROXY_API_KEY: 'upstream-secret-never-for-anon',
+      ATLAS_PROXY_ACCESS_KEY: 'e2e-proxy-access-key',
+      ATLAS_PROXY_RATE_LIMIT_PER_MIN: '3',
+      ATLAS_TRUST_PROXY: 'false',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -290,8 +302,13 @@ test('E2E security regressions (P0-1 empty Origin, P1-1 XFF rate-limit spoofing,
   });
   assert.equal(pubRes.status, 200);
 
-  const roomsRes = await fetch(`${baseUrl}/api/rooms`, {
+  const roomsDenied = await fetch(`${baseUrl}/api/rooms`, {
     headers: { 'X-Proxy-Token': sessJson.token },
+  });
+  assert.equal(roomsDenied.status, 401, 'GET /api/rooms must require admin key');
+
+  const roomsRes = await fetch(`${baseUrl}/api/rooms`, {
+    headers: { 'X-Blueprint-Save-Key': 'e2e-sec-admin-key' },
   });
   assert.equal(roomsRes.status, 200);
   const roomsJson = (await roomsRes.json()) as { ok: boolean; persisted: string[] };
@@ -327,12 +344,13 @@ test('E2E Agent Ops: GET /api/agent/schema, authenticated POST /api/rooms/*/ops,
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-agent-session-secret',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-agent-session-secret',
       ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
-      BLUEPRINT_SAVE_KEY: 'e2e-agent-admin-key',
-      AGENT_API_KEY: 'e2e-dedicated-agent-key',
+      ATLAS_SAVE_KEY: 'e2e-agent-admin-key',
+      ATLAS_AGENT_API_KEY: 'e2e-dedicated-agent-key',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -432,12 +450,13 @@ test('E2E Agent v88: preserves unflushed human WS edit, supports agent/state, dr
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-v88-session-secret',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-v88-session-secret',
       ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
-      BLUEPRINT_SAVE_KEY: 'e2e-v88-admin-key',
-      AGENT_API_KEY: 'e2e-v88-agent-key',
+      ATLAS_SAVE_KEY: 'e2e-v88-admin-key',
+      ATLAS_AGENT_API_KEY: 'e2e-v88-agent-key',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -563,11 +582,12 @@ test('E2E v89 adversarial: malformed room percent-encoding returns 400 cleanly +
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-v89-session-secret',
-      BLUEPRINT_SAVE_KEY: 'e2e-v89-admin-key',
-      AGENT_API_KEY: 'e2e-v89-agent-key',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-v89-session-secret',
+      ATLAS_SAVE_KEY: 'e2e-v89-admin-key',
+      ATLAS_AGENT_API_KEY: 'e2e-v89-agent-key',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -598,7 +618,7 @@ test('E2E v89 adversarial: malformed room percent-encoding returns 400 cleanly +
     env: {
       ...process.env,
       ATLAS_BASE_URL: baseUrl,
-      AGENT_API_KEY: 'e2e-v89-agent-key',
+      ATLAS_AGENT_API_KEY: 'e2e-v89-agent-key',
       ATLAS_DEFAULT_ROOM: 'team/stdio-mcp',
     },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -670,11 +690,13 @@ test('E2E auth hardening: ATLAS_ACCESS_PASSWORD verification & retired WS loopba
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-pwd-session-secret',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-pwd-session-secret',
       ATLAS_ACCESS_PASSWORD: 'correct-horse-battery-staple',
-      BLUEPRINT_SAVE_KEY: 'e2e-pwd-admin-key',
+      ATLAS_SAVE_KEY: 'e2e-pwd-admin-key',
+      ATLAS_AGENT_API_KEY: 'e2e-pwd-agent-key-01',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -768,11 +790,14 @@ test('E2E auth hardening: spoofed Remote-User / X-Forwarded-User headers are rej
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      PORT: String(port),
+      ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
-      AUTH_SESSION_SECRET: 'e2e-remote-user-secret',
-      TRUST_PROXY: 'true',
-      TRUST_REMOTE_USER_HEADER: 'false',
+      ATLAS_ENABLE_S3: 'false',
+      ATLAS_SESSION_SECRET: 'e2e-remote-user-secret',
+      ATLAS_SAVE_KEY: 'e2e-remote-save-key-01',
+      ATLAS_AGENT_API_KEY: 'e2e-remote-agent-key-01',
+      ATLAS_TRUST_PROXY: 'true',
+      ATLAS_TRUST_REMOTE_USER_HEADER: 'false',
       ATLAS_ALLOW_ANONYMOUS_SESSION: 'false',
     },
     stdio: ['ignore', 'pipe', 'pipe'],

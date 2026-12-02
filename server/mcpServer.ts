@@ -5,7 +5,7 @@
  * 兼容 Claude Desktop / Cursor / Gemini CLI 等标准 MCP 客户端（JSON-RPC 2.0 over stdio）。
  * 环境变量：
  * - ATLAS_BASE_URL：后端地址（默认 http://127.0.0.1:8787）
- * - AGENT_API_KEY：鉴权密钥（也可设 BLUEPRINT_SAVE_KEY）
+ * - ATLAS_AGENT_API_KEY：Agent 鉴权密钥（不再回退 ATLAS_SAVE_KEY）
  * - ATLAS_DEFAULT_ROOM：默认房间路径（默认 atlas-main）
  *
  * 暴露 4 个 MCP 工具：
@@ -187,7 +187,6 @@ export async function handleMcpJsonRpcRequest(
           headers: {
             'Content-Type': 'application/json',
             'X-Agent-Api-Key': cfg.apiKey,
-            'X-Blueprint-Save-Key': cfg.apiKey,
           },
           body: JSON.stringify({ version: Number(args.version) }),
         });
@@ -231,7 +230,7 @@ function isMainEntry(): boolean {
 if (isMainEntry()) {
   const cfg: McpRuntimeConfig = {
     baseUrl: (process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8787').trim(),
-    apiKey: (process.env.AGENT_API_KEY || process.env.BLUEPRINT_SAVE_KEY || '').trim(),
+    apiKey: (process.env.ATLAS_AGENT_API_KEY || '').trim(),
     defaultRoom: normalizeRoomPath(process.env.ATLAS_DEFAULT_ROOM || DEFAULT_ROOM_PATH),
   };
 

@@ -1,17 +1,22 @@
 /**
  * @file storageRoutes.ts
  * @description 统一上传/存储路由与第三方代理开关：
- * - ENABLE_S3_STORAGE: 默认 true（on）
- * - ENABLE_THIRD_PARTY_PROXY: 默认 false（off），控制 /api/proxy、/api/proxy/binary、/api/pdf/unpack 及 /api/storage/fetch-url
+ * - ATLAS_ENABLE_S3: 默认 true（on）
+ * - ATLAS_ENABLE_PROXY: 默认 false（off），控制 /api/proxy、/api/proxy/binary 及 /api/storage/fetch-url
  * 安全加固：
  * - 上传魔数头校验（PNG/JPEG/WebP/GIF/MP4/WebM/OGG/PDF），拒绝伪装 HTML/SVG；
  * - 读取端强制鉴权 + X-Content-Type-Options: nosniff + 单区间 Range 校验；
- * - /api/proxy/status 诚实反映第三方代理关闭状态。
+ * - uploads/web/* 响应强制收紧 CSP 与 sandbox；
+ * - 502 S3 错误响应脱敏，不泄露底层 err.message；
+ * - /api/proxy/status 与 /api/storage/status 诚实反映第三方代理关闭状态及 no_auth 状态。
  */
 
 import crypto from 'node:crypto';
 import type express from 'express';
 import { S3StorageClient, sanitizeSingleRangeHeader } from './s3StorageClient';
+
+export const UPLOADS_WEB_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts";
 
 export function parseEnvBool(raw: string | undefined, defaultVal: boolean): boolean {
   if (raw === undefined || raw.trim() === '') return defaultVal;
@@ -109,6 +114,7 @@ export interface StorageRoutesDeps {
   s3Client: S3StorageClient | null;
   enableS3Storage: boolean;          // 默认 true
   enableThirdPartyProxy: boolean;    // 默认 false
+  noAuth?: boolean;                  // 显式无门禁模式，默认 false
   maxUploadBytes: number;            // 默认 50MB
   checkRateLimit: (ip: string) => { ok: boolean; retryAfterSec?: number };
   getRealClientIp: (req: express.Request) => string;
@@ -133,6 +139,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     s3Client,
     enableS3Storage,
     enableThirdPartyProxy,
+    noAuth = false,
     maxUploadBytes,
     checkRateLimit,
     getRealClientIp,
@@ -150,6 +157,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
           enabled: false,
           thirdPartyProxyEnabled: false,
           s3UploadEnabled: enableS3Storage && Boolean(s3Client),
+          no_auth: noAuth,
           allowedHosts: [],
           hasUpstreamSecret: false,
         });
@@ -161,19 +169,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     if (!enableThirdPartyProxy) {
       res.status(403).json({
         ok: false,
-        error: '第三方出站代理接口默认已关闭（如需启用请设置 ENABLE_THIRD_PARTY_PROXY=true）',
-      });
-      return;
-    }
-    next();
-  });
-
-  // 1.5) POST /api/pdf/unpack 同样发起第三方出站拉取，纳入 ENABLE_THIRD_PARTY_PROXY 总开关管控
-  app.post('/api/pdf/unpack', (_req, res, next) => {
-    if (!enableThirdPartyProxy) {
-      res.status(403).json({
-        ok: false,
-        error: '第三方出站代理接口默认已关闭（如需启用请设置 ENABLE_THIRD_PARTY_PROXY=true）',
+        error: '第三方出站代理接口默认已关闭（如需启用请设置 ATLAS_ENABLE_PROXY=true）',
       });
       return;
     }
@@ -184,6 +180,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   app.get('/api/storage/status', (_req, res) => {
     res.json({
       ok: true,
+      no_auth: noAuth,
       s3UploadEnabled: enableS3Storage && Boolean(s3Client),
       thirdPartyProxyEnabled: enableThirdPartyProxy,
       maxUploadBytes,
@@ -194,7 +191,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   // 3) 画布统一文件上传接口（图片 / 视频 / PDF / 附件 -> s3-proxy）
   app.post('/api/storage/upload', asyncHandler(async (req, res) => {
     if (!enableS3Storage || !s3Client) {
-      res.status(503).json({ ok: false, error: 'S3 文件存储未启用（ENABLE_S3_STORAGE=false）' });
+      res.status(503).json({ ok: false, error: 'S3 文件存储未启用（ATLAS_ENABLE_S3=false）' });
       return;
     }
     const rl = checkRateLimit(getRealClientIp(req));
@@ -259,7 +256,8 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
         url: `/api/storage/files/${key}`,
       });
     } catch (err) {
-      res.status(502).json({ ok: false, error: `写入 S3 存储失败：${(err as Error).message}` });
+      console.error('[atlas] S3 putObject failed:', err);
+      res.status(502).json({ ok: false, error: '写入 S3 存储失败' });
     }
   }));
 
@@ -272,7 +270,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     if (!enableThirdPartyProxy || !fetchRemoteBinary) {
       res.status(403).json({
         ok: false,
-        error: '第三方代理下载默认已关闭（需开启 ENABLE_THIRD_PARTY_PROXY=true）',
+        error: '第三方代理下载默认已关闭（需开启 ATLAS_ENABLE_PROXY=true）',
       });
       return;
     }
@@ -304,7 +302,8 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     try {
       await s3Client.putObject(key, fetched.buffer, finalMime);
     } catch (err) {
-      res.status(502).json({ ok: false, error: `写入 S3 存储失败：${(err as Error).message}` });
+      console.error('[atlas] S3 putObject (fetch-url) failed:', err);
+      res.status(502).json({ ok: false, error: '写入 S3 存储失败' });
       return;
     }
     res.json({
@@ -354,7 +353,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Disposition', safe.disposition);
       if (isAdminWebPath) {
-        res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
+        res.setHeader('Content-Security-Policy', UPLOADS_WEB_CSP);
       }
       res.setHeader('Accept-Ranges', 'bytes');
       if (obj.headers['content-range']) res.setHeader('Content-Range', obj.headers['content-range']);
@@ -362,7 +361,8 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
       res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
       res.status(obj.status).send(obj.body);
     } catch (err) {
-      res.status(502).json({ ok: false, error: `读取 S3 存储失败：${(err as Error).message}` });
+      console.error('[atlas] S3 getObject failed:', err);
+      res.status(502).json({ ok: false, error: '读取 S3 存储失败' });
     }
   }));
 }

@@ -24,3 +24,40 @@ test('verifySignedSessionToken() rejects expired tokens', () => {
   assert.deepEqual(verifySignedSessionToken(secret, token, now + 59_000), { valid: true, sub: 'user-bob' });
   assert.deepEqual(verifySignedSessionToken(secret, token, now + 60_000), { valid: false });
 });
+
+test('isExplicitNoAuth() and validateStartupSecrets() enforce fail-closed startup and explicit no-auth', async () => {
+  const { isExplicitNoAuth, isValidAtlasSecret, validateStartupSecrets } = await import('../server/authSession.ts');
+  assert.equal(isExplicitNoAuth({}), false);
+  assert.equal(isExplicitNoAuth({ ATLAS_NO_AUTH: 'false' }), false);
+  assert.equal(isExplicitNoAuth({ ATLAS_NO_AUTH: 'yes' }), false);
+  assert.equal(isExplicitNoAuth({ ATLAS_NO_AUTH: 'true' }), true);
+  assert.equal(isExplicitNoAuth({ ATLAS_NO_AUTH: '1' }), true);
+
+  assert.equal(isValidAtlasSecret(''), false);
+  assert.equal(isValidAtlasSecret('short-key'), false);
+  assert.equal(isValidAtlasSecret('change-me-super-long-key-123456'), false);
+  assert.equal(isValidAtlasSecret('prod-valid-secret-1234'), true);
+
+  assert.throws(() => validateStartupSecrets({}, { noAuth: false, enableS3: true }), /ATLAS_SAVE_KEY/);
+  assert.throws(
+    () =>
+      validateStartupSecrets(
+        { ATLAS_SAVE_KEY: 'prod-save-secret-1234', ATLAS_AGENT_API_KEY: 'prod-agent-secret-1234' },
+        { noAuth: false, enableS3: true }
+      ),
+    /ATLAS_S3_SECRET_KEY/
+  );
+
+  const okNoSession = validateStartupSecrets(
+    {
+      ATLAS_SAVE_KEY: 'prod-save-secret-1234',
+      ATLAS_AGENT_API_KEY: 'prod-agent-secret-1234',
+      ATLAS_S3_SECRET_KEY: 'prod-s3-secret-123456',
+    },
+    { noAuth: false, enableS3: true }
+  );
+  assert.ok(okNoSession.warnings.some((w) => w.includes('ATLAS_SESSION_SECRET')));
+
+  const noAuthRes = validateStartupSecrets({}, { noAuth: true, enableS3: true });
+  assert.ok(noAuthRes.warnings.some((w) => w.includes('RUNNING IN EXPLICIT NO-AUTH MODE')));
+});

@@ -25,7 +25,7 @@ import {
   renderClientPdfPageImage,
   unpackPdfBytesInBrowser,
 } from '../core/pdfClientUnpack';
-import { appendProxyTokenQuery, proxyHeaders } from '../core/apiClient';
+import { appendProxyTokenQuery } from '../core/apiClient';
 
 const MAX_PDF_UPLOAD_BYTES = 50 * 1024 * 1024;
 
@@ -226,27 +226,6 @@ function PdfViewerBlockInner({
     };
   }, [serverImageSrc, mediaActive, safePage, validTotal, url, activeDpi]);
 
-  useEffect(() => {
-    if (!isServerLocked || validTotal) return;
-    const m = url.trim().match(/^\/api\/pdf\/([a-zA-Z0-9_-]+)/);
-    if (!m) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const resp = await fetch(`/api/pdf/${m[1]}/meta`, { headers: proxyHeaders() });
-        const data = (await resp.json().catch(() => null)) as { ok?: boolean; totalPages?: number } | null;
-        if (!cancelled && resp.ok && data?.ok && data.totalPages && data.totalPages > 0) {
-          onChangeTotalPages?.(data.totalPages);
-        }
-      } catch {
-        // 忽略探测异常
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isServerLocked, url, validTotal, onChangeTotalPages]);
-
   // 前端解包模式：后台渲染当前页并原子替换（零闪烁），完成后静默预加载下一页与上一页
   useEffect(() => {
     if (!clientDocId || !mediaActive) return;
@@ -296,30 +275,6 @@ function PdfViewerBlockInner({
       setLoading(true);
       setErrorMsg('');
       try {
-        const resp = await fetch('/api/pdf/unpack', {
-          method: 'POST',
-          headers: proxyHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ url: trimmed }),
-        });
-        const data = (await resp.json().catch(() => null)) as {
-          ok?: boolean;
-          pageUrlTemplate?: string;
-          totalPages?: number;
-          error?: string;
-        } | null;
-
-        if (resp.ok && data?.ok && data.pageUrlTemplate) {
-          onChangeTotalPages?.(data.totalPages ?? 1);
-          onChangeUrl(data.pageUrlTemplate);
-          onChangePage(1);
-          return;
-        }
-
-        if (resp.status !== 404 && data?.error) {
-          setErrorMsg(data.error);
-          return;
-        }
-
         const directResp = await fetch(trimmed);
         if (!directResp.ok) {
           setErrorMsg(`无法拉取 PDF（HTTP ${directResp.status}）`);
@@ -336,7 +291,7 @@ function PdfViewerBlockInner({
         onChangeTotalPages?.(unpacked.totalPages);
         onChangePage(1);
       } catch {
-        setErrorMsg('PDF 解包失败：远程地址可能未开放 CORS，请使用本地服务端（npm run dev）或直接选择本地 PDF 文件');
+        setErrorMsg('PDF 解包失败：远程地址可能未开放 CORS，请下载后直接选择本地 PDF 文件');
       } finally {
         setLoading(false);
       }
@@ -369,35 +324,6 @@ function PdfViewerBlockInner({
     setLoading(true);
     setErrorMsg('');
     try {
-      try {
-        const resp = await fetch('/api/pdf/unpack-upload', {
-          method: 'POST',
-          headers: proxyHeaders({
-            'Content-Type': 'application/pdf',
-            'X-Pdf-Filename': encodeURIComponent(file.name),
-          }),
-          body: file,
-        });
-        const data = (await resp.json().catch(() => null)) as {
-          ok?: boolean;
-          pageUrlTemplate?: string;
-          totalPages?: number;
-          error?: string;
-        } | null;
-        if (resp.ok && data?.ok && data.pageUrlTemplate) {
-          onChangeTotalPages?.(data.totalPages ?? 1);
-          onChangeUrl(data.pageUrlTemplate);
-          onChangePage(1);
-          return;
-        }
-        if (resp.status !== 404 && data?.error) {
-          setErrorMsg(data.error);
-          return;
-        }
-      } catch {
-        // 静态模式无后端，回退至纯前端 pdf.js 解包
-      }
-
       const bytes = new Uint8Array(await file.arrayBuffer());
       const unpacked = await unpackPdfBytesInBrowser(bytes);
       if (!mountedRef.current) {

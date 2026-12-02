@@ -1,4 +1,4 @@
-# Atlas Hybrid Canvas — 混合无限画布蓝图与 Agent 工作台（v115）
+# Atlas Hybrid Canvas — 混合无限画布蓝图与 Agent 工作台（v116）
 
 **Atlas Hybrid Canvas** 是一套面向**大空间蓝图、策划大地图、知识地图与可编程 AI Agent 工作台**的混合渲染无限画布框架，也是 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 套件的前端与协作核心。它融合了三层能力：
 

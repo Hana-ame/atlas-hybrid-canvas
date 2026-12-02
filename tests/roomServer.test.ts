@@ -529,3 +529,27 @@ test('roomServer: flushRoomSnapshot 等待异步磁盘水合完成，不返回�
   assert.ok(snap && snap.nodes && snap.nodes.n1, 'flushRoomSnapshot must wait for disk hydration');
   assert.equal(snap.nodes.n1.title, 'Persisted');
 });
+
+test('roomServer: delete_node/delete_edge 客户端自报超大 rev 被上界钳位，不能永久压制后续重建', async (t) => {
+  const { port, close } = await startRoomServer();
+  t.after(close);
+
+  const a = await connect(port, 'tomb-clamp', 'cid-a');
+  const b = await connect(port, 'tomb-clamp', 'cid-b');
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+
+  a.send({ t: 'upsert_node', node: { id: 'n-clamp', rev: 5, cid: 'cid-a', title: 'v1' } });
+  await b.waitFor((m: any) => m.t === 'upsert_node' && m.node.id === 'n-clamp');
+
+  // 恶意客户端发送极大 rev 试图长期压制墓碑
+  a.send({ t: 'delete_node', id: 'n-clamp', rev: Number.MAX_SAFE_INTEGER, cid: 'cid-a' });
+  await b.waitFor((m: any) => m.t === 'delete_node' && m.id === 'n-clamp');
+
+  // 超过钳位上界（baseRev + 1000）的合法重建应可成功生效
+  b.send({ t: 'upsert_node', node: { id: 'n-clamp', rev: 2000, cid: 'cid-b', title: 'recovered' } });
+  const recovered = await a.waitFor((m: any) => m.t === 'upsert_node' && m.node?.title === 'recovered');
+  assert.equal(recovered.node.rev, 2000);
+});

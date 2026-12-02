@@ -95,6 +95,8 @@ export function isPrivateOrReservedIP(rawIp: string): boolean {
     if (a === 192 && b === 0 && o[2] === 2) return true; // 192.0.2.0/24 TEST-NET-1
     if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC1918
     if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
+    if (a === 198 && b === 51 && o[2] === 100) return true; // 198.51.100.0/24 TEST-NET-2
+    if (a === 203 && b === 0 && o[2] === 113) return true; // 203.0.113.0/24 TEST-NET-3
     if (a >= 224) return true; // 224.0.0.0/4 multicast & 240.0.0.0/4 reserved
     return false;
   }
@@ -113,6 +115,12 @@ export function isPrivateOrReservedIP(rawIp: string): boolean {
     if ((v6 >> 32n) === 0x0064ff9b0000000000000000n) {
       return isPrivateOrReservedIP(bigIntToIpv4(v6 & 0xffffffffn));
     }
+    // 64:ff9b:1::/48 (NAT64 local-use prefix)
+    if ((v6 >> 80n) === 0x0064ff9b0001n) return true;
+    // 2001:0000::/32 (Teredo tunneling)
+    if ((v6 >> 96n) === 0x20010000n) return true;
+    // 2001:db8::/32 (Documentation)
+    if ((v6 >> 96n) === 0x20010db8n) return true;
     // 2002::/16 (6to4 embedding IPv4 in bits 16..47)
     if ((v6 >> 112n) === 0x2002n) {
       return isPrivateOrReservedIP(bigIntToIpv4((v6 >> 80n) & 0xffffffffn));
@@ -169,10 +177,9 @@ export interface ProxyTargetValidationError {
  * - Restricts schemes strictly to `http:` / `https:`.
  * - Rejects embedded credentials, localhost/internal hostnames, and private/metadata IPs.
  * - Enforces `allowedHosts` when configured.
- * - Authorizes server-side secret header injection (`injectSecret`) with these rules:
- *   - If `upstreamBaseUrl` is configured, ONLY that exact host receives the secret;
- *     allowlisted third-party hosts stay proxyable but never receive it.
- *   - If `upstreamBaseUrl` is NOT configured, fall back to `allowedHosts` (legacy behaviour).
+ * - Authorizes server-side secret header injection (`injectSecret`) strictly when
+ *   `upstreamBaseUrl` is configured AND the target URL matches its exact origin
+ *   (scheme + host + port). Never falls back to `allowedHosts`.
  */
 export function validateProxyTargetUrl(
   rawUrl: string,
@@ -191,12 +198,16 @@ export function validateProxyTargetUrl(
 
   let resolvedStr = trimmed;
   let upstreamHost = '';
+  let upstreamOrigin = '';
   const upstreamBase = (config.upstreamBaseUrl ?? '').trim().replace(/\/+$/, '');
   if (upstreamBase) {
     try {
-      upstreamHost = new URL(upstreamBase).hostname.toLowerCase();
+      const parsedUpstream = new URL(upstreamBase);
+      upstreamHost = parsedUpstream.hostname.toLowerCase();
+      upstreamOrigin = parsedUpstream.origin.toLowerCase();
     } catch {
       upstreamHost = '';
+      upstreamOrigin = '';
     }
   }
 
@@ -205,7 +216,7 @@ export function validateProxyTargetUrl(
       return {
         ok: false,
         status: 400,
-        error: '服务端尚未配置 PROXY_UPSTREAM_BASE_URL，相对路径暂不可用（请输入完整 https:// 地址或在环境变量中配置上游地址）',
+        error: '服务端尚未配置 ATLAS_PROXY_UPSTREAM，相对路径暂不可用（请输入完整 https:// 地址或在环境变量中配置上游地址）',
       };
     }
     resolvedStr = `${upstreamBase}${trimmed}`;
@@ -250,7 +261,7 @@ export function validateProxyTargetUrl(
     return {
       ok: false,
       status: 403,
-      error: '安全限制：服务端未配置代理白名单 (PROXY_ALLOWED_HOSTS / PROXY_UPSTREAM_BASE_URL)，已拒绝开放代理',
+      error: '安全限制：服务端未配置代理白名单 (ATLAS_PROXY_ALLOWED_HOSTS / ATLAS_PROXY_UPSTREAM)，已拒绝开放代理',
     };
   }
 
@@ -258,18 +269,13 @@ export function validateProxyTargetUrl(
     return {
       ok: false,
       status: 403,
-      error: `安全限制：目标域名 ${host} 不在服务端允许代理的白名单 (PROXY_ALLOWED_HOSTS) 内`,
+      error: `安全限制：目标域名 ${host} 不在服务端允许代理的白名单 (ATLAS_PROXY_ALLOWED_HOSTS) 内`,
     };
   }
 
-  // When upstreamBaseUrl is configured, inject PROXY_API_KEY strictly to upstreamHost only
-  // (never leak upstream secrets to unrelated third-party hosts such as httpbin.org in allowedHosts).
-  // 注意：判「是否配置了上游」必须看 upstreamBase 原始字符串，不能看 upstreamHost。
-  // upstreamHost 在上游 URL 解析失败时会退化成空串，若用它做判据，配置写错的部署会静默回落到
-  // allowedHosts 分支，把密钥重新发给 httpbin.org 这类演示域名 —— 正是要堵的那个洞。
-  const injectSecret = upstreamBase
-    ? host === upstreamHost // upstreamHost 为空时恒为 false，即配置非法时不向任何主机注入
-    : allowedHosts.some((allowed) => allowed !== '*' && (host === allowed || host.endsWith(`.${allowed}`)));
+  // 仅当目标 URL 精确匹配合法 upstreamBase 的 origin（协议+主机+端口）时才允许注入 ATLAS_PROXY_API_KEY；
+  // upstreamBase 为空或解析失败时一律为 false，绝不向 allowedHosts 回退注入上游密钥。
+  const injectSecret = Boolean(upstreamOrigin && parsed.origin.toLowerCase() === upstreamOrigin);
 
   return {
     ok: true,
