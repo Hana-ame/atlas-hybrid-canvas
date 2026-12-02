@@ -1,7 +1,105 @@
-import { useCallback, type DragEvent } from 'react';
+import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from '../core/roomPath';
+import { isSafeImageUrl } from '../core/mediaHelper';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from 'react';
+import {
+  ReactFlow,
+  MarkerType,
+  applyNodeChanges,
+  useReactFlow,
+  useStore,
+  useStoreApi,
+  type Connection,
+  type Edge,
+  type EdgeChange,
+  type Node,
+  type NodeChange,
+} from '@xyflow/react';
+import {
+  Download,
+  History,
+  KeyRound,
+  LayoutGrid,
+  Layers,
+  Link2,
+  Moon,
+  Plus,
+  Redo2,
+  RotateCcw,
+  Save,
+  Search,
+  Sun,
+  Undo2,
+  Upload,
+  Users,
+  Zap,
+import { computeSemanticPropagation, recomputeTargetSemanticInputs } from '../core/semanticFlow';
+import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from '../core/edgePath';
+import { NodeInspectorPanel, type ScriptConsoleEntry } from '../components/NodeInspectorPanel';
+import { auditBlueprintScripts, type ScriptAuditEntry } from '../core/scriptAudit';
+import { getReactiveTargetNodeIds } from '../core/edgeGraph';
+
+// 弹窗与右侧属性面板按需分包，降低首屏主包体积
+// NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
+import type { RoomStatus } from '../core/roomClient';
+import { TEMPLATE_DRAG_MIME, TemplateDrawer } from '../components/TemplateDrawer';
+import { ConnectedFloatingToolbar, LOD_LABELS, ZoomBadge, toFiniteNum } from '../components/CanvasChrome';
+import { ChunkManager } from '../core/chunkManager';
+import { findNonOverlappingPosition, type RectBox } from '../core/placement';
+import { ChunkTileCache } from '../core/chunkTileCache';
+import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from '../core/viewportCulling';
+import {
+  applyNodePatchesToBase,
+  applyNodePatchesToOverlay,
+  applyOverlayToBase,
+  createEmptyOverlay,
+  flushLocalOverlaySave,
+  loadLocalOverlay,
+  pickLocalNodePatch,
+  resolveEffectiveAnnotations,
+  resolveEffectiveNodes,
+} from '../core/layeredStore';
+import {
+  runInIsolatedWorker,
+  validateDagConnection,
+  type EdgeSnapshot,
+  type PeerWidgetSnapshot,
+  type ScriptTriggerEvent,
+} from '../core/scriptSandbox';
+import { proxyHeaders, waitForAuthSessionReady } from '../core/apiClient';
+import { executeHttpButtonAction } from '../core/httpButton';
+import { defaultRoomWsUrl, hasBackend } from '../core/runtimeConfig';
+import { createSeedBlueprint, spawnStressChunks } from '../core/seedBlueprint';
+import {
+  BUILTIN_TEMPLATES,
+  loadCustomTemplates,
+  nodeToCustomTemplate,
+  saveCustomTemplates,
+} from '../core/widgetTemplates';
+import type {
+  BaseBlueprint,
+  BlueprintEdge,
+  EdgeControlPoint,
+  BlueprintNode,
+  BlueprintTemplate,
+  CanvasAnnotation,
+  EffectiveBlueprintNode,
+  LocalNodePatch,
+  LocalOverlayState,
+  LODLevel,
+  WidgetButtonSpec,
+} from '../core/types';
 
 export function useWidgetScriptExecution(ctx: Record<string, any>) {
-  const { SELF_CID, appendNodeLogs, applyNodePatchesToBase, applyNodePatchesToOverlay, baseRef, computeSemanticPropagation, edgesRef, effectiveNodes, effectiveNodesRef, executeHttpButtonAction, findNonOverlappingPosition, getReactiveTargetNodeIds, id, isBoxIntersecting, isSafeImageUrl, m, maxX, maxY, minX, minY, now, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, runInIsolatedWorker, setBase, setChunkSyncTick, setOverlay, setStatusLog, setTrustModalState, t, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, useCallback, useEffect, useRef, validateConnectionByWidgetsRef, x, y } = ctx;
+  const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, setTrustModalState, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef } = ctx;
   const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec) => {
     const entity = effectiveNodesRef.current[nodeId];
     if (!entity) return;

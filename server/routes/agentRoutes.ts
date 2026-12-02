@@ -1,7 +1,43 @@
-import type express from 'express';
+import express from 'express';
+import { createRoomBlueprintStoreRegistry, listPersistedRooms } from '../fileStore';
+type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
+import { parseEnvBool } from '../storageRoutes';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
+import {
+  applyAgentOperations,
+  getAgentToolSchema,
+  listAgentTemplates,
+  summarizeBlueprintForAgent,
+} from '../../src/core/agentOps';
+import { issueSignedSessionToken } from '../authSession';
+import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/apiCore';
+import type { RoomServerHandle } from '../roomServer';
 
-export function registerAgentRoutes(deps: Record<string, any>): void {
-  const { app, noAuth, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey, roomServer, requireClientAuth, asyncHandler, safeDecodeRoomParam, normalizeRoomPath, roomBlueprintRegistry, DEFAULT_ROOM_PATH, applyAgentOperations, agentApiKey, blueprintSaveKey, verifySaveKey } = deps;
+export interface AgentRoutesDeps {
+  app: express.Express;
+  noAuth: boolean;
+  roomServer: RoomServerHandle | null;
+  roomBlueprintRegistry: RoomBlueprintStoreRegistry;
+  agentApiKey: string;
+  blueprintSaveKey: string;
+  checkProxyRateLimit: (ip: string) => { ok: boolean; retryAfterSec?: number };
+  getRealClientIp: (req: express.Request) => string;
+  asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>) => express.RequestHandler;
+  safeDecodeRoomParam: (raw: string) => string | null;
+  runSerializedForRoom: <T>(roomPath: string, fn: () => Promise<T>) => Promise<T>;
+  verifyTimingSafeKey: (expected: string, provided: string) => boolean;
+  verifySaveKey: (providedKey: string) => boolean;
+  verifyProxyClientToken: (token: string) => boolean;
+  extractRequestProxyToken: (req: express.Request) => string;
+}
+
+export function registerAgentRoutes(deps: AgentRoutesDeps): void {
+  const {
+    app, noAuth, roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey,
+    checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam,
+    runSerializedForRoom, verifyTimingSafeKey, verifySaveKey,
+    verifyProxyClientToken, extractRequestProxyToken,
+  } = deps;
   const verifyAgentRequestAuth = (req: express.Request, res: express.Response): boolean => {
     const clientIp = getRealClientIp(req);
     const rl = checkProxyRateLimit(clientIp);

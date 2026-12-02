@@ -27,7 +27,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Puzzle, ShieldAlert, WifiOff } from 'lucide-react';
-import { emitCanvasEvent, onCanvasEvent } from '../core/canvasHost';
+import type { emitCanvasEvent, onCanvasEvent } from '../core/canvasHost';
 
 export interface EsmPluginSdk {
   nodeId: string;

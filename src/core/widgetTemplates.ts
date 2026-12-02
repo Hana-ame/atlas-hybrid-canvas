@@ -1315,12 +1315,12 @@ on('imgToggleBtn', () => {
       nonInteractive: true,
     },
   },
+  ...PI_FRONTEND_WORKFLOW_TEMPLATES,
 ];
 
 export async function loadCustomTemplates(): Promise<BlueprintTemplate[]> {
   const saved = await idbGet<unknown>(CUSTOM_TEMPLATES_KEY);
-  if (!Array.isArray(saved)) return [  ...PI_FRONTEND_WORKFLOW_TEMPLATES,
-];
+  if (!Array.isArray(saved)) return [];
   return saved.filter((item): item is BlueprintTemplate => {
     if (!item || typeof item !== 'object') return false;
     const t = item as Partial<BlueprintTemplate>;
