@@ -455,12 +455,10 @@ export function attachRoomServer(
           send(socket, { t: 'error', error: 'delete 缺少 id' });
           return;
         }
-        // 强制使用服务端单调递增 rev，防止恶意客户端伪造未来 msg.rev 在 10 分钟内压制后续合法写入。
-        const existingRec = state.getRecord?.(kind, id) as { rev?: number } | undefined;
-        const baseRev = typeof existingRec?.rev === 'number' && Number.isFinite(existingRec.rev) ? existingRec.rev : 0;
-        const delRev = baseRev + 1;
+        // 服务端钳制 delete rev：RoomState.remove() 内部用 max(existing.rev, tombstone.rev)
+        // 并限制 MAX_DELETE_REV_DELTA，恶意客户端伪造未来 rev 也无法压制后续合法写入。
         const delCid = typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : room.members.get(socket)?.cid;
-        state.remove(kind, id, { rev: delRev, cid: delCid });
+        state.remove(kind, id, { rev: typeof msg.rev === 'number' ? msg.rev : undefined, cid: delCid });
         schedulePersistRoom(room.name);
         broadcast(room, msg, socket);
         return;
