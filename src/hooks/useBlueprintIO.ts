@@ -7,7 +7,7 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import { applyOverlayToBase, createEmptyOverlay } from '../core/layeredStore';
 import { auditBlueprintScripts } from '../core/scriptAudit';
 import type { BaseBlueprint, BlueprintNode, LocalOverlayState } from '../core/types';
-import type { ScriptConsoleEntry } from '../components/NodeInspectorPanel';
+import type { ScriptConsoleEntry } from '../core/types';
 import type { TrustModalState } from './useRoomCollaboration';
 
 function toFiniteNum(raw: unknown): number | null {

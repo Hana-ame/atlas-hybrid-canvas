@@ -1,4 +1,5 @@
 /**
+import { emitCanvasEvent } from '../core/canvasHost';
  * @file PiAgentBlock.tsx
  * @description Atlas 画布上的 Pi Agent 摘要/抽象卡片（v111）：
  * - 画布职责定位为「多会话编排 + 状态摘要 + 停止条件设置」，不把厚重的完整对话流硬塞进小卡片；
@@ -285,9 +286,10 @@ function PiAgentBlockInner({
       const safeOutput = truncateTailOutput(output);
       setStatusText(status);
       setErrorText(error);
+      emitCanvasEvent('agent/status', { nodeId, status });
       onRunResult({ status, output: safeOutput, updatedAt, error });
     },
-    [onRunResult]
+    [nodeId, onRunResult]
   );
 
   const handleInstallPiViaElyfn = useCallback(async () => {

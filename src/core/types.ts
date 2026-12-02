@@ -226,6 +226,29 @@ export interface ContentPiAgentBlock {
   bindBaseUrl?: string;
 }
 
+export interface ContentPluginBlock {
+  type: 'plugin';
+  id: string;
+  pluginId: string;
+  title?: string;
+  baseUrl?: string;
+  apiPath?: string;
+  entryUrl?: string;
+  config?: Record<string, unknown>;
+  bindBaseUrl?: string;
+  bindEntryUrl?: string;
+}
+
+export type OverlayRenderer = () => unknown;
+
+export interface ScriptConsoleEntry {
+  id: string;
+  ts: string;
+  level: 'log' | 'error' | 'info';
+  trigger: string;
+  message: string;
+}
+
 export type ContentLeafBlock =
   | ContentTextBlock
   | ContentButtonBlock
@@ -239,7 +262,8 @@ export type ContentLeafBlock =
   | ContentImageButtonBlock
   | ContentElyfnRunnerBlock
   | ContentGitGatewayBlock
-  | ContentPiAgentBlock;
+  | ContentPiAgentBlock
+  | ContentPluginBlock;
 export type ContentFlowItem = ContentLeafBlock | ContentLeafBlock[];
 
 export interface BlueprintNode {
@@ -395,4 +419,12 @@ export interface BlueprintTemplate {
   color: string;
   nodePreset?: Omit<BlueprintNode, 'id' | 'x' | 'y' | 'rev' | 'cid'>;
   annotationPreset?: Omit<CanvasAnnotation, 'id' | 'x' | 'y' | 'rev' | 'cid'>;
+}
+
+export interface RoomHistoryEntryItem {
+  version: number;
+  ts: number;
+  action: string;
+  actor: string;
+  summary: string;
 }

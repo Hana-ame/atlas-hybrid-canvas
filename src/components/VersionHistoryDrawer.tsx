@@ -1,13 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { History, KeyRound, RefreshCw, RotateCcw, X } from 'lucide-react';
 
-export interface RoomHistoryEntryItem {
-  version: number;
-  ts: number;
-  action: string;
-  actor: string;
-  summary: string;
-}
+import type { RoomHistoryEntryItem } from '../core/types';
+export type { RoomHistoryEntryItem };
 
 interface VersionHistoryDrawerProps {
   open: boolean;

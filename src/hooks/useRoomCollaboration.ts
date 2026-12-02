@@ -9,7 +9,7 @@ import { beats, computeRecordDiff, mergeRecordFieldsLWW } from '../core/crdt';
 import { CollaborativeRoomClient, mergeRemoteBlueprintCRDT, type RoomStatus } from '../core/roomClient';
 import { auditBlueprintScripts, type ScriptAuditEntry } from '../core/scriptAudit';
 import type { BaseBlueprint, LocalOverlayState } from '../core/types';
-import type { ScriptConsoleEntry } from '../components/NodeInspectorPanel';
+import type { ScriptConsoleEntry } from '../core/types';
 
 export interface TrustModalState {
   open: boolean;

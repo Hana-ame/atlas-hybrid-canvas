@@ -18,11 +18,12 @@ export interface ScriptAuditEntry {
   warning?: string;
 }
 
-const REMOTE_ENDPOINT_BLOCK_TYPES = new Set(['pi_agent', 'elyfn_runner', 'git_gateway']);
+const REMOTE_ENDPOINT_BLOCK_TYPES = new Set(['pi_agent', 'elyfn_runner', 'git_gateway', 'plugin']);
 
 function getDefaultBaseUrlVarKey(blockType: string): string {
   if (blockType === 'pi_agent') return 'piBaseUrl';
   if (blockType === 'git_gateway') return 'gitBaseUrl';
+  if (blockType === 'plugin') return 'pluginBaseUrl';
   return 'fnBaseUrl';
 }
 
@@ -107,7 +108,14 @@ export function auditBlueprintScripts(bp: BaseBlueprint): ScriptAuditEntry[] {
     const auditedVarKeys = new Set<string>();
     blocks.forEach((block, idx) => {
       if (!REMOTE_ENDPOINT_BLOCK_TYPES.has(block.type)) return;
-      const typed = block as { id?: string; type: string; baseUrl?: unknown; bindBaseUrl?: unknown };
+      const typed = block as {
+        id?: string;
+        type: string;
+        baseUrl?: unknown;
+        bindBaseUrl?: unknown;
+        entryUrl?: unknown;
+        bindEntryUrl?: unknown;
+      };
       const bindKey =
         typeof typed.bindBaseUrl === 'string' && typed.bindBaseUrl.trim()
           ? typed.bindBaseUrl.trim()
@@ -127,6 +135,30 @@ export function auditBlueprintScripts(bp: BaseBlueprint): ScriptAuditEntry[] {
           warning: '非同源远端服务地址（请确认目标服务可信后再启用或填写密钥）',
         });
       }
+      if (typed.type === 'plugin') {
+        const entryKey =
+          typeof typed.bindEntryUrl === 'string' && typed.bindEntryUrl.trim()
+            ? typed.bindEntryUrl.trim()
+            : 'pluginEntryUrl';
+        auditedVarKeys.add(entryKey);
+        const rawEntry =
+          defaultVars[entryKey] !== undefined
+            ? String(defaultVars[entryKey] ?? '').trim()
+            : String(typed.entryUrl ?? '').trim();
+        if (rawEntry) {
+          const nonSameOrigin = !rawEntry.toLowerCase().startsWith('blob:') && isNonSameOriginBaseUrl(rawEntry);
+          entries.push({
+            key: `${node.id}:remote:plugin:entry:${typed.id || idx}`,
+            nodeId: node.id,
+            nodeTitle: `${node.title} / plugin`,
+            kind: 'remote_endpoint',
+            preview: `plugin entryUrl: ${rawEntry}`,
+            warning: nonSameOrigin
+              ? '非同源 ESM 插件入口（将被同源 CSP 策略拦截，请勿信任未知来源）'
+              : '受信任 ESM 插件模块（将在画布 Shadow DOM 内执行脚本，请确认来源可信）',
+          });
+        }
+      }
     });
 
     // 兜底检查 defaultVars 中直接声明的非同源 baseUrl 变量
@@ -135,6 +167,7 @@ export function auditBlueprintScripts(bp: BaseBlueprint): ScriptAuditEntry[] {
       ['fnBaseUrl', 'elyfn_runner'],
       ['elyfnBaseUrl', 'elyfn_runner'],
       ['gitBaseUrl', 'git_gateway'],
+      ['pluginBaseUrl', 'plugin'],
     ];
     for (const [varKey, blockType] of fallbackVarMap) {
       if (auditedVarKeys.has(varKey)) continue;

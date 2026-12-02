@@ -4,13 +4,7 @@ import { validateScriptSafety, validateScriptSyntax } from '../core/scriptSandbo
 import { shouldUseBackendProxy } from '../core/runtimeConfig';
 import type { EffectiveBlueprintNode, WidgetButtonSpec } from '../core/types';
 
-export interface ScriptConsoleEntry {
-  id: string;
-  ts: string;
-  level: 'log' | 'error' | 'info';
-  trigger: string;
-  message: string;
-}
+export type { ScriptConsoleEntry } from '../core/types';
 
 interface NodeInspectorPanelProps {
   node: EffectiveBlueprintNode | null;

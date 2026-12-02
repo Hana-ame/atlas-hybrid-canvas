@@ -9,15 +9,12 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { SmartNodeResizer } from './SmartNodeResizer';
-import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { Copy, Globe, History, Loader2, Lock, Play, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
-import { RESERVED_WIDGET_PROP_VARS } from '../core/layeredStore';
-import { parseTaskLine, toggleTaskLine } from '../core/taskList';
+import { CanvasErrorBoundary, SmartNodeResizer, WidgetHistoryPopover } from './widgetNodeChrome';
+import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
 import { DEFAULT_INPUT_PORTS, DEFAULT_OUTPUT_PORTS } from '../core/edgePath';
 import { IMMERSIVE_BLOCK_TYPES, renderContentBlock } from './contentBlockRegistry';
-import { WidgetHistoryPopover } from '../components/WidgetHistoryPopover';
-import type { RoomHistoryEntryItem } from '../components/VersionHistoryDrawer';
+import type { RoomHistoryEntryItem } from '../core/types';
 import type {
   ContentFlowItem,
   ContentLeafBlock,

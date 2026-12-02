@@ -27,13 +27,9 @@ import type {
   NodePortSpec,
   WidgetButtonSpec,
 } from './types';
-import { isSafeImageUrl, isSafeVideoUrl } from './mediaHelper';
-import { isSafePdfUrl } from './pdfHelper';
-import { isSafePollUrl } from './apiPoller';
+import { isSafeImageUrl, isSafePdfUrl, isSafePollUrl, isSafeVideoUrl } from './blockUrlSafety';
 import { sanitizeControlPoints } from './edgePath';
-import { findNonOverlappingPosition, type RectBox } from './placement';
-import { validateScriptSafety } from './scriptSandbox';
-import { BUILTIN_TEMPLATES } from './widgetTemplates';
+import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateScriptSafety, type RectBox } from './agentOpsSupport';
 
 export interface CreateFromTemplateOp {
   op: 'create_from_template';
@@ -274,6 +270,20 @@ function validateLeafBlockSafety(block: unknown): string | null {
         return `${String(b.type)} 积木包含不安全的 baseUrl：${b.baseUrl}`;
       }
       break;
+    case 'plugin': {
+      if (typeof b.baseUrl === 'string' && b.baseUrl.trim() && !isSafePollUrl(b.baseUrl)) {
+        return `plugin 积木包含不安全的 baseUrl：${b.baseUrl}`;
+      }
+      if (typeof b.entryUrl === 'string' && b.entryUrl.trim()) {
+        const entry = b.entryUrl.trim();
+        const isSafeSameOriginPath = entry.startsWith('/') && !entry.startsWith('//');
+        const isBlobUrl = entry.toLowerCase().startsWith('blob:');
+        if (!isSafeSameOriginPath && !isBlobUrl) {
+          return `plugin 积木包含不安全的 entryUrl（仅允许同源路径或 blob:）：${b.entryUrl}`;
+        }
+      }
+      break;
+    }
     case 'image_button':
       for (const field of ['offImage', 'onImage', 'hoverImage', 'clickImage']) {
         const v = b[field];

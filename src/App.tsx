@@ -11,6 +11,7 @@
 
 import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from './core/roomPath';
 import { isSafeImageUrl } from './core/mediaHelper';
+import { CanvasPluginOverlays } from './components/CanvasPluginOverlays';
 import {
   Suspense,
   lazy,
@@ -68,6 +69,8 @@ import type { RoomHistoryEntryItem } from './components/VersionHistoryDrawer';
 import { auditBlueprintScripts, type ScriptAuditEntry } from './core/scriptAudit';
 import { getReactiveTargetNodeIds } from './core/edgeGraph';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
+import { useCanvasToolbarState } from './hooks/useCanvasToolbarState';
+import { useRoomVersionHistory } from './hooks/useRoomVersionHistory';
 import { useRoomCollaboration } from './hooks/useRoomCollaboration';
 import { useBlueprintIO } from './hooks/useBlueprintIO';
 import { useTheme } from './hooks/useTheme';
@@ -156,69 +159,43 @@ function HybridCanvasWorkspace() {
   const overlayHydratedRef = useRef(false);
 
   const [showChunkGrid, setShowChunkGrid] = useState(true);
-  const [annotationEditMode, setAnnotationEditMode] = useState(false);
-  const [showMinimap, setShowMinimap] = useState(true);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const {
+    annotationEditMode,
+    setAnnotationEditMode,
+    showMinimap,
+    setShowMinimap,
+    showDiagnostics,
+    setShowDiagnostics,
+    quickAddPos,
+    setQuickAddPos,
+    templateDrawerOpen,
+    setTemplateDrawerOpen,
+    inspectingNodeId,
+    setInspectingNodeId,
+    inspectingEdgeId,
+    setInspectingEdgeId,
+    busyButtonKey,
+    setBusyButtonKey,
+    saveModalOpen,
+    setSaveModalOpen,
+    historyDrawerOpen,
+    setHistoryDrawerOpen,
+    widgetHistoryNodeId,
+    setWidgetHistoryNodeId,
+  } = useCanvasToolbarState();
   const textEditHistoryTimerRef = useRef<number | null>(null);
-  const [quickAddPos, setQuickAddPos] = useState<{ screenX: number; screenY: number; worldX: number; worldY: number } | null>(null);
-  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true));
-  const [inspectingNodeId, setInspectingNodeId] = useState<string | null>(null);
-  const [inspectingEdgeId, setInspectingEdgeId] = useState<string | null>(null);
-  const [busyButtonKey, setBusyButtonKey] = useState<string | null>(null);
-  const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
-  const [widgetHistoryNodeId, setWidgetHistoryNodeId] = useState<string | null>(null);
   const [saveKeyInput, setSaveKeyInput] = useState('');
   const [saveKeyError, setSaveKeyError] = useState<string | null>(null);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [isSavingBase, setIsSavingBase] = useState(false);
-  const [roomHistory, setRoomHistory] = useState<RoomHistoryEntryItem[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const historyReqSeqRef = useRef(0);
-  const [widgetHistory, setWidgetHistory] = useState<RoomHistoryEntryItem[]>([]);
-  const [widgetHistoryLoading, setWidgetHistoryLoading] = useState(false);
-  const widgetHistoryReqSeqRef = useRef(0);
-
-  const fetchHistoryEntries = useCallback(async (nodeId?: string): Promise<RoomHistoryEntryItem[] | null> => {
-    try {
-      const resp = await fetch(buildRoomHistoryUrl(roomNameRef.current, nodeId), {
-        headers: proxyHeaders(),
-        credentials: 'same-origin',
-      });
-      if (!resp.ok) return null;
-      const json = (await resp.json()) as { ok?: boolean; entries?: RoomHistoryEntryItem[] };
-      return json.ok && Array.isArray(json.entries) ? json.entries : null;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const loadRoomHistory = useCallback(async () => {
-    const seq = ++historyReqSeqRef.current;
-    setHistoryLoading(true);
-    try {
-      const entries = await fetchHistoryEntries();
-      if (seq === historyReqSeqRef.current && entries) {
-        setRoomHistory(entries);
-      }
-    } finally {
-      if (seq === historyReqSeqRef.current) setHistoryLoading(false);
-    }
-  }, [fetchHistoryEntries]);
-
-  const loadWidgetHistory = useCallback(async (nodeId: string) => {
-    const seq = ++widgetHistoryReqSeqRef.current;
-    setWidgetHistoryLoading(true);
-    setWidgetHistory([]);
-    try {
-      const entries = await fetchHistoryEntries(nodeId);
-      if (seq === widgetHistoryReqSeqRef.current && entries) {
-        setWidgetHistory(entries);
-      }
-    } finally {
-      if (seq === widgetHistoryReqSeqRef.current) setWidgetHistoryLoading(false);
-    }
-  }, [fetchHistoryEntries]);
+  const {
+    roomHistory,
+    historyLoading,
+    widgetHistory,
+    widgetHistoryLoading,
+    loadRoomHistory,
+    loadWidgetHistory,
+  } = useRoomVersionHistory({ roomNameRef, getHeaders: proxyHeaders });
 
   useEffect(() => {
     if (historyDrawerOpen) void loadRoomHistory();
@@ -3384,6 +3361,9 @@ function HybridCanvasWorkspace() {
         onClose={() => setSaveModalOpen(false)}
         onSave={() => void handleSaveToBackend()}
       />
+
+      {/* Cordis 插件全局浮层插槽（如大肥鱼 L1 原生桌宠，pointer-events: none 透传画布交互） */}
+      <CanvasPluginOverlays />
     </div>
   );
 }
