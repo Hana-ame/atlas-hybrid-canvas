@@ -174,22 +174,12 @@ class RoomState {
     const existing = bucket.get(id);
     const prevTomb = tombs.get(id);
     const baseRev = Math.max(Number(existing?.rev) || 0, prevTomb?.rev ?? 0);
-    const clampedRev =
-      typeof meta?.rev === 'number' && Number.isFinite(meta.rev)
-        ? Math.max(baseRev, Math.min(Math.trunc(meta.rev), baseRev + MAX_DELETE_REV_DELTA))
-        : baseRev;
-    const nextTomb: TombstoneEntry =
-      typeof meta?.rev === 'number' && Number.isFinite(meta.rev)
-        ? {
-            rev: clampedRev,
-            cid: typeof meta.cid === 'string' && meta.cid ? meta.cid : '￿',
-            deletedAt: Date.now(),
-          }
-        : {
-            rev: baseRev,
-            cid: '￿',
-            deletedAt: Date.now(),
-          };
+    // 强制使用服务端单调递增 rev（忽略不可信客户端 msg.rev），防止恶意客户端用未来 rev 压制后续合法写入
+    const nextTomb: TombstoneEntry = {
+      rev: baseRev + 1,
+      cid: typeof meta?.cid === 'string' && meta.cid ? meta.cid : '\uffff',
+      deletedAt: Date.now(),
+    };
     tombs.delete(id);
     tombs.set(id, nextTomb);
     while (tombs.size > MAX_TOMBSTONES_PER_COLLECTION) {

@@ -1,15 +1,31 @@
 /**
  * @file EsmPluginBlock.tsx
- * @description 通用原生插件节点容器（零 iframe、零 CSP 放宽、支持数据/API 型与受信任同源 ESM Shadow DOM 型）。
+ * @description 插件节点容器（当前仅保留纯数据 / JSON API 模式；主窗口动态 ESM `import()` 已禁用）。
  *
- * 安全不变量：
- * - 不使用任何 <iframe>，保持 server/contentSecurityPolicy.ts 的 frame-src 'none' 纹丝不动；
- * - API 基址默认 `/pi/dsh/api`（走 nginx `/pi/` -> pi-runner `/dsh/api/*`，避开 mockApi.ts 对 `/api/*` 的劫持）；
- * - 自带前端代码的 ESM 插件强制校验 `entryUrl` 仅允许同源路径或同源 `blob:` URL，与 `script-src: 'self' blob:` 严丝合缝；
- * - 纯前端无 pi-runner 后端（如 github.io）时静默展示「未连接 pi-runner」，绝不抛错。
+ * 架构选型与安全不变量：
+ * 1. 【当前落地 — 方案 1：Web Worker + 声明式 `vars.contents`】
+ *    - 常规交互插件与编排卡片统一走 `src/core/scriptSandbox.ts` 的 Web Worker 沙箱，通过声明式
+ *      `vars.contents`（text/input/textarea/button/slider/pdf/elyfn_runner/pi_agent 等积木）渲染；
+ *    - Worker 无 DOM、无 `window.sessionStorage` / Cookie 访问权限，且与主画布缩放、主题、拖拽完全原生一致；
+ *    - 本组件仅保留纯 JSON 数据展示（模式 B，直连 `/pi/dsh/api/*`），彻底移除主窗口 `attachShadow` + `import()`，
+ *      避免外部蓝图夹带 `entryUrl`（尤其是同源路径或 `blob:`）在主线程直接窃取 `sessionStorage` 中的
+ *      `atlas-pi-admin-key` / `atlas-pi-llm-key`。
+ *    - 保持 `server/contentSecurityPolicy.ts` 的 `frame-src 'none'` 纹丝不动；
+ *    - 纯前端无 pi-runner 后端（如 github.io）时静默展示「未连接 pi-runner」，绝不抛错。
+ *
+ * 2. 【备用方案 — 方案 2：零源 `<iframe sandbox="allow-scripts">`（暂不实现，仅作未来扩展预案）】
+ *    - 若未来确有必须自带任意自定义 DOM / Canvas / 第三方前端库的插件需求，切勿恢复主窗口 `import()`，
+ *      而是按以下边界实现零源 iframe 隔离：
+ *      (a) 使用 `<iframe sandbox="allow-scripts">`（严禁添加 `allow-same-origin`），使浏览器强制赋予
+ *          `origin === "null"`，从内核层面阻断读取主窗口 `sessionStorage`、`localStorage` 与 Cookie；
+ *      (b) 通过 `srcdoc` 注入最小宿主引导脚本，并附带严格 `<meta http-equiv="Content-Security-Policy">`；
+ *      (c) 使用带随机 nonce 校验的 `window.postMessage` 桥接 `sdk.emit` / `sdk.on` / `sdk.fetchJson`
+ *          （校验 `ev.origin === 'null'` 与 `ev.source === iframe.contentWindow`），宿主按白名单代理数据请求；
+ *      (d) 画布拖拽/缩放期间为 iframe 施加 `pointer-events: none` 防止吞掉 React Flow 指针事件，并由子帧上报高度；
+ *      (e) 启用前需同步评审并调整 `server/contentSecurityPolicy.ts` 的 `frame-src` 指令（当前为 `'none'`）。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Puzzle, ShieldAlert, WifiOff } from 'lucide-react';
 import { emitCanvasEvent, onCanvasEvent } from '../core/canvasHost';
 
@@ -42,8 +58,9 @@ export interface EntryUrlValidation {
 const DEFAULT_DSH_API_BASE = '/pi/dsh/api';
 
 /**
- * 校验 ESM 插件入口 URL：仅允许同源相对路径 `/...`（排除 `//...`）、同源绝对 http(s) URL 或 `blob:` URL。
- * 与 server/contentSecurityPolicy.ts 的 `script-src 'self' blob:` 严格对齐。
+ * 校验 ESM 插件入口 URL（保留导出以兼容历史校验/测试调用）：
+ * 仅允许同源相对路径 `/...`（排除 `//...`）、同源绝对 http(s) URL 或同源 `blob:` URL。
+ * 注意：运行时主窗口动态 `import()` 已禁用，实际业务卡片请使用 Web Worker + 声明式 `vars.contents`。
  */
 export function isAllowedEsmEntryUrl(raw: unknown, currentOrigin?: string): EntryUrlValidation {
   if (typeof raw !== 'string') {
@@ -61,12 +78,10 @@ export function isAllowedEsmEntryUrl(raw: unknown, currentOrigin?: string): Entr
         ? window.location.origin
         : '';
 
-  // Reject protocol-relative URLs
   if (trimmed.startsWith('//')) {
     return { ok: false, reason: '禁止协议相对 URL (//...)' };
   }
 
-  // Same-origin relative path
   if (trimmed.startsWith('/')) {
     return {
       ok: true,
@@ -74,7 +89,6 @@ export function isAllowedEsmEntryUrl(raw: unknown, currentOrigin?: string): Entr
     };
   }
 
-  // blob: URL (allowed by CSP script-src 'self' blob:)
   if (trimmed.toLowerCase().startsWith('blob:')) {
     if (origin && trimmed.length > 5) {
       const inner = trimmed.slice(5);
@@ -91,12 +105,10 @@ export function isAllowedEsmEntryUrl(raw: unknown, currentOrigin?: string): Entr
     return { ok: true, resolvedUrl: trimmed };
   }
 
-  // Reject dangerous schemes explicitly
   if (/^(?:javascript|data|vbscript|file):/i.test(trimmed)) {
     return { ok: false, reason: `禁止不安全协议：${trimmed.split(':')[0]}:` };
   }
 
-  // Absolute http(s) URL: MUST match current origin
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -119,15 +131,12 @@ export function resolvePluginApiUrl(baseUrl?: string, apiPath?: string): string 
 }
 
 export function EsmPluginBlock({
-  nodeId,
   pluginId,
   title,
   baseUrl,
   apiPath,
   entryUrl,
-  config,
 }: EsmPluginBlockProps) {
-  const shadowHostRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'offline' | 'blocked' | 'error'>('idle');
   const [message, setMessage] = useState<string>('');
   const [jsonData, setJsonData] = useState<unknown>(null);
@@ -156,78 +165,15 @@ export function EsmPluginBlock({
     [effectiveBase]
   );
 
-  // 模式 A：受信任同源 / blob: ESM 插件（Shadow DOM 隔离 CSS，无 iframe）
+  // 模式 A（主窗口动态 ESM import）已禁用：
+  // 任何携带 entryUrl 的节点均直接拦截并提示改用 Web Worker + 声明式 vars.contents。
+  // （若未来需支持自定义 DOM 插件，见文件顶部「方案 2：零源 iframe」备用设计注释，暂不实现。）
   useEffect(() => {
     if (!trimmedEntry) return;
-    const check = isAllowedEsmEntryUrl(trimmedEntry);
-    if (!check.ok || !check.resolvedUrl) {
-      setStatus('blocked');
-      setMessage(check.reason || '非法插件入口地址');
-      return;
-    }
-
-    const host = shadowHostRef.current;
-    if (!host) return;
-
-    let cancelled = false;
-    let unmountFn: (() => void) | null = null;
-    setStatus('loading');
-    setMessage('');
-
-    const shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
-    shadow.innerHTML = '';
-    const mountEl = document.createElement('div');
-    mountEl.setAttribute('data-plugin-root', pluginId);
-    shadow.appendChild(mountEl);
-
-    const sdk: EsmPluginSdk = {
-      nodeId,
-      pluginId,
-      apiBaseUrl: effectiveBase,
-      config: config || {},
-      emit: emitCanvasEvent,
-      on: onCanvasEvent,
-      fetchJson,
-    };
-
-    import(/* @vite-ignore */ check.resolvedUrl)
-      .then((mod: Record<string, unknown>) => {
-        if (cancelled) return;
-        const mount =
-          typeof mod.mount === 'function'
-            ? mod.mount
-            : mod.default && typeof (mod.default as Record<string, unknown>).mount === 'function'
-              ? (mod.default as Record<string, unknown>).mount
-              : null;
-        if (typeof mount !== 'function') {
-          setStatus('error');
-          setMessage('插件模块未导出 mount(el, sdk)');
-          return;
-        }
-        const ret = (mount as (el: HTMLElement, sdk: EsmPluginSdk) => unknown)(mountEl, sdk);
-        if (typeof ret === 'function') {
-          unmountFn = ret as () => void;
-        }
-        setStatus('ready');
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setStatus('offline');
-        setMessage('未连接 pi-runner 或插件模块不可用');
-      });
-
-    return () => {
-      cancelled = true;
-      if (unmountFn) {
-        try {
-          unmountFn();
-        } catch {
-          // isolate plugin unmount error
-        }
-      }
-      shadow.innerHTML = '';
-    };
-  }, [trimmedEntry, nodeId, pluginId, effectiveBase, config, fetchJson]);
+    setJsonData(null);
+    setStatus('blocked');
+    setMessage('已禁用主窗口 ESM 动态加载以隔离 sessionStorage 凭据；请改用 Web Worker + 声明式 vars.contents 卡片');
+  }, [trimmedEntry]);
 
   // 模式 B：纯数据 / JSON API 型插件（直连 /pi/dsh/api/*）
   const loadApiData = useCallback(async () => {
@@ -299,16 +245,13 @@ export function EsmPluginBlock({
         </div>
       )}
 
-      {trimmedEntry ? (
-        <div ref={shadowHostRef} className="min-h-[36px] w-full" />
-      ) : (
+      {!trimmedEntry &&
         status === 'ready' &&
         jsonData !== null && (
           <pre className="nowheel max-h-48 overflow-auto rounded bg-slate-50 p-2 font-mono text-[10.5px] leading-relaxed text-slate-700 dark:bg-slate-950 dark:text-slate-200">
             {typeof jsonData === 'string' ? jsonData : JSON.stringify(jsonData, null, 2)}
           </pre>
-        )
-      )}
+        )}
     </div>
   );
 }
