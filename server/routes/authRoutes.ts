@@ -1,7 +1,30 @@
-import type express from 'express';
+import express from 'express';
+import { createRoomBlueprintStoreRegistry, listPersistedRooms } from '../fileStore';
+type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
+import { parseEnvBool } from '../storageRoutes';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
+import {
+  applyAgentOperations,
+  getAgentToolSchema,
+  listAgentTemplates,
+  summarizeBlueprintForAgent,
+} from '../../src/core/agentOps';
+import { issueSignedSessionToken } from '../authSession';
+import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/apiCore';
+import type { RoomServerHandle } from '../roomServer';
 
-export function registerAuthRoutes(deps: Record<string, any>): void {
-  const { app, noAuth, authSessionSecret, checkProxyRateLimit, getRealClientIp, corsAllowedOrigins, parseEnvBool, issueSignedSessionToken, verifyTimingSafeKey } = deps;
+export interface AuthRoutesDeps {
+  app: express.Express;
+  noAuth: boolean;
+  authSessionSecret: string;
+  corsAllowedOrigins: Set<string>;
+  checkProxyRateLimit: (ip: string) => { ok: boolean; retryAfterSec?: number };
+  getRealClientIp: (req: express.Request) => string;
+  verifyTimingSafeKey: (expected: string, provided: string) => boolean;
+}
+
+export function registerAuthRoutes(deps: AuthRoutesDeps): void {
+  const { app, noAuth, authSessionSecret, corsAllowedOrigins, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey } = deps;
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,

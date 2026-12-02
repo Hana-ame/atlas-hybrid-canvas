@@ -666,9 +666,10 @@ async function startServer() {
     next();
   };
 
-  registerAuthRoutes({ app, noAuth, authSessionSecret, checkProxyRateLimit, getRealClientIp, corsAllowedOrigins, parseEnvBool, issueSignedSessionToken, verifyTimingSafeKey });
-  registerRoomRoutes({ app, getRealClientIp, DATA_DIR, roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, listPersistedRooms, normalizeRoomPath, roomBlueprintRegistry, blueprintSaveKey });
-  registerAgentRoutes({ app, noAuth, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey, roomServer, requireClientAuth, asyncHandler, safeDecodeRoomParam, normalizeRoomPath, roomBlueprintRegistry, DEFAULT_ROOM_PATH, applyAgentOperations, agentApiKey, blueprintSaveKey, verifySaveKey });
+  const verifySaveKey = (providedKey: string): boolean => Boolean(blueprintSaveKey && verifyTimingSafeKey(blueprintSaveKey, providedKey));
+  registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
+  registerRoomRoutes({ app, DATA_DIR, roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, blueprintSaveKey, verifyTimingSafeKey });
+  registerAgentRoutes({ app, noAuth, roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey, checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, verifyTimingSafeKey, verifySaveKey, verifyProxyClientToken, extractRequestProxyToken });
   for (const routePath of [
     '/api/blueprint',
     '/api/blueprint/publish',

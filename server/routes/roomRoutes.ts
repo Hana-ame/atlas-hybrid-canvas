@@ -1,7 +1,42 @@
-import type express from 'express';
+import express from 'express';
+import { createRoomBlueprintStoreRegistry, listPersistedRooms } from '../fileStore';
+type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
+import { parseEnvBool } from '../storageRoutes';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
+import {
+  applyAgentOperations,
+  getAgentToolSchema,
+  listAgentTemplates,
+  summarizeBlueprintForAgent,
+} from '../../src/core/agentOps';
+import { issueSignedSessionToken } from '../authSession';
+import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/apiCore';
+import type { RoomServerHandle } from '../roomServer';
 
-export function registerRoomRoutes(deps: Record<string, any>): void {
-  const { app, getRealClientIp, DATA_DIR, roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, listPersistedRooms, normalizeRoomPath, roomBlueprintRegistry, blueprintSaveKey } = deps;
+export interface RoomRoutesDeps {
+  app: express.Express;
+  DATA_DIR: string;
+  roomServer: RoomServerHandle | null;
+  requireClientAuth: express.RequestHandler;
+  verifyAdminAuth: (req: express.Request) => boolean;
+  asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>) => express.RequestHandler;
+  safeDecodeRoomParam: (raw: string) => string | null;
+  toApiRequest: (req: express.Request) => ApiRequest;
+  resolveRoomApiDeps: (roomPath: string) => ApiDeps;
+  runSerializedForRoom: <T>(roomPath: string, fn: () => Promise<T>) => Promise<T>;
+  writeApiResult: (res: express.Response, result: ApiResult) => void;
+  roomBlueprintRegistry: RoomBlueprintStoreRegistry;
+  blueprintSaveKey: string;
+  verifyTimingSafeKey: (expected: string, provided: string) => boolean;
+}
+
+export function registerRoomRoutes(deps: RoomRoutesDeps): void {
+  const {
+    app, DATA_DIR, roomServer, requireClientAuth, verifyAdminAuth,
+    asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps,
+    runSerializedForRoom, writeApiResult, roomBlueprintRegistry,
+    blueprintSaveKey, verifyTimingSafeKey,
+  } = deps;
   app.get('/api/room/stats', requireClientAuth, (_req, res) => {
     if (!roomServer) {
       res.status(503).json({ ok: false, error: '房间服务尚未就绪' });

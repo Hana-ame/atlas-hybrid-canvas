@@ -668,7 +668,7 @@ function HybridCanvasWorkspace() {
     }
   }, [pushHistory]);
 
-  const canvasCtx = { SELF_CID, TEMPLATE_DRAG_MIME, allTemplates, appendNodeLogs, applyNodePatchesToBase, applyNodePatchesToOverlay, auditBlueprintScripts, baseRef, computeSemanticPropagation, edgesRef, effectiveNodes, effectiveNodesRef, executeHttpButtonAction, findNonOverlappingPosition, getReactiveTargetNodeIds, id, instantiateTemplateAt, isBoxIntersecting, isSafeImageUrl, key, m, maxX, maxY, minX, minY, nodeToCustomTemplate, now, overlayHydrated, overlayRef, pickLocalNodePatch, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, runInIsolatedWorker, saveCustomTemplates, setBase, setChunkSyncTick, setCustomTemplates, setOverlay, setScriptLogsByNode, setStatusLog, setTrustModalState, setUntrustedScriptKeys, t, textEditHistoryTimerRef, threeRingBounds, tx, ty, untrustedScriptKeys, untrustedScriptKeysRef, useCallback, useEffect, useRef, validateConnectionByWidgetsRef, x, y };
+  const canvasCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
   const { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal } = useWidgetScriptExecution(canvasCtx);
   const { handlePatchNode, handleEditTitle, handleEditBody, handleRemoveDanglingPlug, handleOpenInspector, handleResizeNode, handleUpdateDefaultVar, handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleSaveAsTemplate, handleDeleteCustomTemplate, handleUpdateAnnotation, handleDeleteAnnotation } = useCanvasNodeOps(canvasCtx);
@@ -839,7 +839,7 @@ function HybridCanvasWorkspace() {
     return s;
   }, [rfNodes]);
 
-  const edgeCtx = { SELF_CID, areControlPointsEqual, baseRef, pushHistory, sanitizeControlPoints, setBase, setStatusLog, useCallback, useState };
+  const edgeCtx = { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId };
   const { handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel, handleOpenEdgeSettings, handleUpdateEdge, handleDeleteEdgeById } = useCanvasEdgeOps(edgeCtx);
 
   const rfEdges: Edge[] = useMemo(() => {
