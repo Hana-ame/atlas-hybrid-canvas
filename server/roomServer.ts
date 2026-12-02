@@ -455,8 +455,10 @@ export function attachRoomServer(
           send(socket, { t: 'error', error: 'delete 缺少 id' });
           return;
         }
-        // 记录带 (rev, cid) 的墓碑，防止离线旧快照复活已删记录。
-        const delRev = typeof msg.rev === 'number' && Number.isFinite(msg.rev) ? msg.rev : undefined;
+        // 强制使用服务端单调递增 rev，防止恶意客户端伪造未来 msg.rev 在 10 分钟内压制后续合法写入。
+        const existingRec = state.getRecord?.(kind, id) as { rev?: number } | undefined;
+        const baseRev = typeof existingRec?.rev === 'number' && Number.isFinite(existingRec.rev) ? existingRec.rev : 0;
+        const delRev = baseRev + 1;
         const delCid = typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : room.members.get(socket)?.cid;
         state.remove(kind, id, { rev: delRev, cid: delCid });
         schedulePersistRoom(room.name);
