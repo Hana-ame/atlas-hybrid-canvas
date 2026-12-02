@@ -1,105 +1,19 @@
-import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from '../core/roomPath';
-import { isSafeImageUrl } from '../core/mediaHelper';
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from 'react';
-import {
-  ReactFlow,
-  MarkerType,
-  applyNodeChanges,
-  useReactFlow,
-  useStore,
-  useStoreApi,
-  type Connection,
-  type Edge,
-  type EdgeChange,
-  type Node,
-  type NodeChange,
-} from '@xyflow/react';
-import {
-  Download,
-  History,
-  KeyRound,
-  LayoutGrid,
-  Layers,
-  Link2,
-  Moon,
-  Plus,
-  Redo2,
-  RotateCcw,
-  Save,
-  Search,
-  Sun,
-  Undo2,
-  Upload,
-  Users,
-  Zap,
-import { computeSemanticPropagation, recomputeTargetSemanticInputs } from '../core/semanticFlow';
-import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from '../core/edgePath';
-import { NodeInspectorPanel, type ScriptConsoleEntry } from '../components/NodeInspectorPanel';
-import { auditBlueprintScripts, type ScriptAuditEntry } from '../core/scriptAudit';
+import { useCallback } from 'react';
+import { auditBlueprintScripts } from '../core/scriptAudit';
 import { getReactiveTargetNodeIds } from '../core/edgeGraph';
-
-// 弹窗与右侧属性面板按需分包，降低首屏主包体积
-// NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
-import type { RoomStatus } from '../core/roomClient';
-import { TEMPLATE_DRAG_MIME, TemplateDrawer } from '../components/TemplateDrawer';
-import { ConnectedFloatingToolbar, LOD_LABELS, ZoomBadge, toFiniteNum } from '../components/CanvasChrome';
-import { ChunkManager } from '../core/chunkManager';
 import { findNonOverlappingPosition, type RectBox } from '../core/placement';
-import { ChunkTileCache } from '../core/chunkTileCache';
-import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from '../core/viewportCulling';
+import { pickLocalNodePatch } from '../core/layeredStore';
+import { nodeToCustomTemplate, saveCustomTemplates } from '../core/widgetTemplates';
 import {
-  applyNodePatchesToBase,
-  applyNodePatchesToOverlay,
-  applyOverlayToBase,
-  createEmptyOverlay,
-  flushLocalOverlaySave,
-  loadLocalOverlay,
-  pickLocalNodePatch,
-  resolveEffectiveAnnotations,
-  resolveEffectiveNodes,
-} from '../core/layeredStore';
-import {
-  runInIsolatedWorker,
-  validateDagConnection,
-  type EdgeSnapshot,
-  type PeerWidgetSnapshot,
-  type ScriptTriggerEvent,
-} from '../core/scriptSandbox';
-import { proxyHeaders, waitForAuthSessionReady } from '../core/apiClient';
-import { executeHttpButtonAction } from '../core/httpButton';
-import { defaultRoomWsUrl, hasBackend } from '../core/runtimeConfig';
-import { createSeedBlueprint, spawnStressChunks } from '../core/seedBlueprint';
-import {
-  BUILTIN_TEMPLATES,
-  loadCustomTemplates,
-  nodeToCustomTemplate,
-  saveCustomTemplates,
-} from '../core/widgetTemplates';
-import type {
-  BaseBlueprint,
-  BlueprintEdge,
-  EdgeControlPoint,
-  BlueprintNode,
-  BlueprintTemplate,
-  CanvasAnnotation,
-  EffectiveBlueprintNode,
-  LocalNodePatch,
-  LocalOverlayState,
-  LODLevel,
-  WidgetButtonSpec,
+  type BlueprintEdge,
+  type BlueprintNode,
+  type CanvasAnnotation,
+  type EffectiveBlueprintNode,
 } from '../core/types';
+import type { CanvasNodeOpsCtx } from './canvasCtx';
 
-export function useCanvasNodeOps(ctx: Record<string, any>) {
-  const { SELF_CID, baseRef, edgesRef, effectiveNodesRef, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, untrustedScriptKeysRef } = ctx;
+export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
+  const { SELF_CID, baseRef, commitInteractiveNodePatches, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, untrustedScriptKeysRef } = ctx;
   const handlePatchNode = useCallback((nodeId: string, patch: Partial<EffectiveBlueprintNode>, options?: { debounceHistory?: boolean }) => {
     const cleanPatch = pickLocalNodePatch(patch);
     if (Object.keys(cleanPatch).length === 0) return;

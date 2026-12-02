@@ -38,8 +38,11 @@ test('AC-P0-5 LOCK: SSRF filter blocks CGNAT, 198.18.0.0/15, NAT64 and Teredo', 
 
 test('V7-LOCKS: /api/rooms admin gate, Dockerfile WebRTC ENV + no poppler-utils, frontend key/origin alignment', () => {
   const serverSrc = read('../server/server.ts');
-  assert.ok(serverSrc.includes("app.get('/api/rooms'"));
-  assert.ok(serverSrc.includes('ATLAS_NO_AUTH'));
+  // /api/rooms 的管理员门禁在拆分后落在 roomRoutes.ts；锁的是「存在」而不是「在哪个文件」
+  const roomRoutesSrc = read('../server/routes/roomRoutes.ts');
+  const serverAll = `${serverSrc}\n${roomRoutesSrc}`;
+  assert.ok(serverAll.includes("app.get('/api/rooms'"));
+  assert.ok(serverAll.includes('ATLAS_NO_AUTH'));
 
   const dfSrc = read('../Dockerfile');
   assert.ok(dfSrc.includes('ENV VITE_ENABLE_WEBRTC_P2P=${VITE_ENABLE_WEBRTC_P2P}'));

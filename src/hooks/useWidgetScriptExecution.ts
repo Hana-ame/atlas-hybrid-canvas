@@ -1,105 +1,40 @@
-import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from '../core/roomPath';
 import { isSafeImageUrl } from '../core/mediaHelper';
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from 'react';
-import {
-  ReactFlow,
-  MarkerType,
-  applyNodeChanges,
-  useReactFlow,
-  useStore,
-  useStoreApi,
-  type Connection,
-  type Edge,
-  type EdgeChange,
-  type Node,
-  type NodeChange,
-} from '@xyflow/react';
-import {
-  Download,
-  History,
-  KeyRound,
-  LayoutGrid,
-  Layers,
-  Link2,
-  Moon,
-  Plus,
-  Redo2,
-  RotateCcw,
-  Save,
-  Search,
-  Sun,
-  Undo2,
-  Upload,
-  Users,
-  Zap,
-import { computeSemanticPropagation, recomputeTargetSemanticInputs } from '../core/semanticFlow';
-import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from '../core/edgePath';
-import { NodeInspectorPanel, type ScriptConsoleEntry } from '../components/NodeInspectorPanel';
-import { auditBlueprintScripts, type ScriptAuditEntry } from '../core/scriptAudit';
+import { useCallback, useEffect, useRef } from 'react';
+import { computeSemanticPropagation } from '../core/semanticFlow';
 import { getReactiveTargetNodeIds } from '../core/edgeGraph';
-
-// 弹窗与右侧属性面板按需分包，降低首屏主包体积
-// NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
-import type { RoomStatus } from '../core/roomClient';
-import { TEMPLATE_DRAG_MIME, TemplateDrawer } from '../components/TemplateDrawer';
-import { ConnectedFloatingToolbar, LOD_LABELS, ZoomBadge, toFiniteNum } from '../components/CanvasChrome';
-import { ChunkManager } from '../core/chunkManager';
 import { findNonOverlappingPosition, type RectBox } from '../core/placement';
-import { ChunkTileCache } from '../core/chunkTileCache';
-import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from '../core/viewportCulling';
-import {
-  applyNodePatchesToBase,
-  applyNodePatchesToOverlay,
-  applyOverlayToBase,
-  createEmptyOverlay,
-  flushLocalOverlaySave,
-  loadLocalOverlay,
-  pickLocalNodePatch,
-  resolveEffectiveAnnotations,
-  resolveEffectiveNodes,
-} from '../core/layeredStore';
+import { isBoxIntersecting } from '../core/viewportCulling';
+import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../core/layeredStore';
 import {
   runInIsolatedWorker,
-  validateDagConnection,
   type EdgeSnapshot,
   type PeerWidgetSnapshot,
   type ScriptTriggerEvent,
 } from '../core/scriptSandbox';
-import { proxyHeaders, waitForAuthSessionReady } from '../core/apiClient';
 import { executeHttpButtonAction } from '../core/httpButton';
-import { defaultRoomWsUrl, hasBackend } from '../core/runtimeConfig';
-import { createSeedBlueprint, spawnStressChunks } from '../core/seedBlueprint';
 import {
-  BUILTIN_TEMPLATES,
-  loadCustomTemplates,
-  nodeToCustomTemplate,
-  saveCustomTemplates,
-} from '../core/widgetTemplates';
-import type {
-  BaseBlueprint,
-  BlueprintEdge,
-  EdgeControlPoint,
-  BlueprintNode,
-  BlueprintTemplate,
-  CanvasAnnotation,
-  EffectiveBlueprintNode,
-  LocalNodePatch,
-  LocalOverlayState,
-  LODLevel,
-  WidgetButtonSpec,
+  type BlueprintEdge,
+  type BlueprintNode,
+  type EffectiveBlueprintNode,
+  type LocalNodePatch,
+  type WidgetButtonSpec,
 } from '../core/types';
+import type { CanvasHookCtx } from './canvasCtx';
 
-export function useWidgetScriptExecution(ctx: Record<string, any>) {
+export function useWidgetScriptExecution(ctx: CanvasHookCtx) {
   const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, setTrustModalState, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef } = ctx;
+  // 脚本调度器自引用：供 handleRunButton / message 扇出等前置回调递归调用（同名函数尚在定义中）
+  const executeUnifiedWidgetScriptRef = useRef<
+    (
+      nodeId: string,
+      trigger: ScriptTriggerEvent,
+      overrideVars?: Record<string, unknown>,
+      depth?: number,
+      peerOverrides?: Record<string, Partial<PeerWidgetSnapshot>>,
+      edgesOverride?: Record<string, BlueprintEdge>
+    ) => Promise<void>
+  >(async () => {});
+
   const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec) => {
     const entity = effectiveNodesRef.current[nodeId];
     if (!entity) return;
@@ -697,7 +632,6 @@ export function useWidgetScriptExecution(ctx: Record<string, any>) {
     },
     [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
   );
-  executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;
 
   // 初始化所有带 script 的控件：严格等待 IndexedDB 恢复完成后再首次渲染，避免恢复覆盖冲掉首帧 vars.contents
   useEffect(() => {
@@ -1053,5 +987,7 @@ export function useWidgetScriptExecution(ctx: Record<string, any>) {
     setStatusLog('已将该节点重置为后端权威默认值');
   }, [executeUnifiedWidgetScript]);
 
-  return { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal };
+  executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;
+
+  return { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches };
 }

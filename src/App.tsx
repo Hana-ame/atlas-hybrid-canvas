@@ -2,6 +2,7 @@ import { useCanvasDragDrop } from './hooks/useCanvasDragDrop';
 import { useWidgetScriptExecution } from './hooks/useWidgetScriptExecution';
 import { useCanvasNodeOps } from './hooks/useCanvasNodeOps';
 import { useCanvasEdgeOps } from './hooks/useCanvasEdgeOps';
+import type { CanvasEdgeOpsCtx, CanvasHookCtx, CanvasNodeOpsCtx } from './hooks/canvasCtx';
 /**
  * @file App.tsx
  * @description Atlas Hybrid Canvas 顶层工作台容器。
@@ -668,10 +669,17 @@ function HybridCanvasWorkspace() {
     }
   }, [pushHistory]);
 
-  const canvasCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef };
+  const canvasCtx: CanvasHookCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
-  const { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal } = useWidgetScriptExecution(canvasCtx);
-  const { handlePatchNode, handleEditTitle, handleEditBody, handleRemoveDanglingPlug, handleOpenInspector, handleResizeNode, handleUpdateDefaultVar, handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleSaveAsTemplate, handleDeleteCustomTemplate, handleUpdateAnnotation, handleDeleteAnnotation } = useCanvasNodeOps(canvasCtx);
+  const {
+    handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit,
+    handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars,
+    handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal,
+    // 脚本调度器与协同 patch 提交器在 hook 内部实现，节点操作 hook 与 App 自身都要用，这里统一取出后回灌 ctx
+    executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches,
+  } = useWidgetScriptExecution(canvasCtx);
+  const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript };
+  const { handlePatchNode, handleEditTitle, handleEditBody, handleRemoveDanglingPlug, handleOpenInspector, handleResizeNode, handleUpdateDefaultVar, handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleSaveAsTemplate, handleDeleteCustomTemplate, handleUpdateAnnotation, handleDeleteAnnotation } = useCanvasNodeOps(nodeOpsCtx);
 
   // 关键防闪烁同步：将可见 Chunk 的节点增量合入 rfNodes，严格保留每个已有节点的 measured / dragging / selected！
   useEffect(() => {
@@ -839,8 +847,12 @@ function HybridCanvasWorkspace() {
     return s;
   }, [rfNodes]);
 
-  const edgeCtx = { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId };
-  const { handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel, handleOpenEdgeSettings, handleUpdateEdge, handleDeleteEdgeById } = useCanvasEdgeOps(edgeCtx);
+  const edgeCtx: CanvasEdgeOpsCtx = { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId };
+  const {
+    handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel,
+    handleOpenEdgeSettings, handleUpdateEdge, handleDeleteEdgeById,
+    selectedEdgeIds, setSelectedEdgeIds, editingEdgeLabelId, setEditingEdgeLabelId,
+  } = useCanvasEdgeOps(edgeCtx);
 
   const rfEdges: Edge[] = useMemo(() => {
     if (lod === 'macro') return [];

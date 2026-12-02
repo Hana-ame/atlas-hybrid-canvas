@@ -16,7 +16,11 @@ import type { RoomServerHandle } from '../roomServer';
 export interface AgentRoutesDeps {
   app: express.Express;
   noAuth: boolean;
-  roomServer: RoomServerHandle | null;
+  /**
+   * 取实时房间服务句柄。路由注册发生在 attachRoomServer 之前，
+   * 直接捕获 roomServer 值会永久拿到 null（协同推送全哑）。
+   */
+  getRoomServer: () => RoomServerHandle | null;
   roomBlueprintRegistry: RoomBlueprintStoreRegistry;
   agentApiKey: string;
   blueprintSaveKey: string;
@@ -29,14 +33,16 @@ export interface AgentRoutesDeps {
   verifySaveKey: (providedKey: string) => boolean;
   verifyProxyClientToken: (token: string) => boolean;
   extractRequestProxyToken: (req: express.Request) => string;
+  /** Agent 键缺失时的会话兜底鉴权（requireSessionOrAgentKey） */
+  requireClientAuth: express.RequestHandler;
 }
 
 export function registerAgentRoutes(deps: AgentRoutesDeps): void {
   const {
-    app, noAuth, roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey,
+    app, noAuth, getRoomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey,
     checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam,
     runSerializedForRoom, verifyTimingSafeKey, verifySaveKey,
-    verifyProxyClientToken, extractRequestProxyToken,
+    verifyProxyClientToken, extractRequestProxyToken, requireClientAuth,
   } = deps;
   const verifyAgentRequestAuth = (req: express.Request, res: express.Response): boolean => {
     const clientIp = getRealClientIp(req);
@@ -77,7 +83,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     if (!verifyAgentRequestAuth(req, res)) return;
     const normalizedRoom = normalizeRoomPath(roomPath);
     const store = roomBlueprintRegistry.getStore(normalizedRoom);
-    const liveSnap = await roomServer?.flushRoomSnapshot(normalizedRoom);
+    const liveSnap = await getRoomServer()?.flushRoomSnapshot(normalizedRoom);
     const currentBlueprint = liveSnap ?? (await store.readBlueprint());
     const revision = await store.readRevision();
     const includeFull = String(req.query.full || '') === '1' || String(req.query.full || '') === 'true';
@@ -122,7 +128,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     await runSerializedForRoom(normalizedRoom, async () => {
       const store = roomBlueprintRegistry.getStore(normalizedRoom);
       // 先将 WS 房间内存中尚未落盘的协同编辑刷入并取最新快照，绝不覆盖人类实时编辑
-      const liveSnap = await roomServer?.flushRoomSnapshot(normalizedRoom);
+      const liveSnap = await getRoomServer()?.flushRoomSnapshot(normalizedRoom);
       const currentBlueprint = liveSnap ?? (await store.readBlueprint());
       const currentRev = await store.readRevision();
 
@@ -166,7 +172,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
         summary: typeof body.summary === 'string' && body.summary.trim() ? body.summary.trim().slice(0, 140) : applied.summary,
         blueprint: applied.blueprint,
       });
-      roomServer?.syncPublishedBlueprint(normalizedRoom, applied.blueprint);
+      getRoomServer()?.syncPublishedBlueprint(normalizedRoom, applied.blueprint);
 
       res.json({
         ok: true,
@@ -221,7 +227,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
         res.status(404).json({ ok: false, error: out.error || '版本不存在' });
         return;
       }
-      roomServer?.syncPublishedBlueprint(roomPath, out.blueprint);
+      getRoomServer()?.syncPublishedBlueprint(roomPath, out.blueprint);
       res.json({ ok: true, room: roomPath, revision: out.revision, blueprint: out.blueprint, entry: out.entry });
     });
   };

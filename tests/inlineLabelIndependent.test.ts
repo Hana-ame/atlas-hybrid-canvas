@@ -131,6 +131,9 @@ test('独立④：只读连线保留控制点展示但关闭拖拽与「+」插�
 test('独立⑤：源码级守护——无原生弹窗、IME 组合期不提交、提交前先比对', () => {
   const edgeSrc = fs.readFileSync(new URL('../src/canvas/ControllableEdge.tsx', import.meta.url), 'utf8');
   const appSrc = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  // 连线标签的内联编辑（提交/取消/一次性关闭标志）在拆分后由 useCanvasEdgeOps 持有，
+  // App 只负责把 selectedEdgeIds / editingEdgeLabelId 接到面板上。
+  const edgeOpsSrc = fs.readFileSync(new URL('../src/hooks/useCanvasEdgeOps.ts', import.meta.url), 'utf8');
 
   // 文件头注释里会出现「绝不调用 window.alert / window.prompt」这段说明，
   // 因此只匹配真正的调用形态 window.prompt( / window.alert(，避免把注释当代码。
@@ -144,10 +147,11 @@ test('独立⑤：源码级守护——无原生弹窗、IME 组合期不提交�
   assert.ok(edgeSrc.includes('editClosedRef.current'), '须有一次性关闭标志防止 blur/Enter 双提交');
 
   assert.equal(appSrc.includes("window.prompt('修改连线标签"), false, 'App 侧不得再弹原生输入框');
-  assert.ok(appSrc.includes('setEditingEdgeLabelId(edgeId)'), 'App 须驱动内联编辑态');
-  const fnAt = appSrc.indexOf('const handleCommitEdgeLabel');
+  assert.ok(appSrc.includes('editingEdgeLabelId'), 'App 须渲染并驱动内联编辑态');
+  assert.ok(edgeOpsSrc.includes('setEditingEdgeLabelId(edgeId)'), '连线 hook 须驱动内联编辑态');
+  const fnAt = edgeOpsSrc.indexOf('const handleCommitEdgeLabel');
   assert.ok(fnAt > 0);
-  const normalizedAt = appSrc.indexOf('const normalized', fnAt);
-  const pushAt = appSrc.indexOf('pushHistory()', fnAt);
+  const normalizedAt = edgeOpsSrc.indexOf('const normalized', fnAt);
+  const pushAt = edgeOpsSrc.indexOf('pushHistory()', fnAt);
   assert.ok(normalizedAt > 0 && pushAt > normalizedAt, '必须先归一化比对，相等时不得压撤销栈');
 });
