@@ -89,26 +89,43 @@ test('buildCspDirectives() honours a custom frame-ancestors list', () => {
 
 test('resolveCspConfig() defaults to ENFORCE (ATLAS_CSP_ENFORCE defaults to true)', () => {
   const cfg = resolveCspConfig({});
-  assert.equal(cfg.headerName, 'Content-Security-Policy');
+  assert.equal(cfg.headerName, 'Content-Security-Policy', '默认必须是强制模式');
   assert.ok(cfg.headerValue.length > 0);
 });
 
 test('resolveCspConfig() respects ATLAS_CSP_ENFORCE and ATLAS_CSP_MODE', () => {
-  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
-  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: '1' }).headerName, 'Content-Security-Policy');
+  assert.equal(
+    resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName,
+    'Content-Security-Policy',
+    'ATLAS_CSP_ENFORCE=true 必须是强制模式'
+  );
+  assert.equal(
+    resolveCspConfig({ ATLAS_CSP_ENFORCE: '1' }).headerName,
+    'Content-Security-Policy',
+    'ATLAS_CSP_ENFORCE=1 必须是强制模式'
+  );
+  // 这两条是运维唯一的「回滚阀」：把 ENFORCE 设为 false 必须真的退回只上报，
+  // 否则他以为放开了、实际上仍在拦截，策略收紧会直接打挂线上。
   assert.equal(
     resolveCspConfig({ ATLAS_CSP_ENFORCE: 'false' }).headerName,
-    'Content-Security-Policy-Report-Only'
+    'Content-Security-Policy-Report-Only',
+    'ATLAS_CSP_ENFORCE=false must force Report-Only'
   );
   assert.equal(
     resolveCspConfig({ ATLAS_CSP_ENFORCE: '0' }).headerName,
-    'Content-Security-Policy-Report-Only'
+    'Content-Security-Policy-Report-Only',
+    'ATLAS_CSP_ENFORCE=0 must force Report-Only'
   );
-  assert.equal(resolveCspConfig({ ATLAS_CSP_MODE: 'enforce' }).headerName, 'Content-Security-Policy');
+  assert.equal(
+    resolveCspConfig({ ATLAS_CSP_MODE: 'enforce' }).headerName,
+    'Content-Security-Policy',
+    'ATLAS_CSP_MODE=enforce 必须是强制模式'
+  );
   // Explicit mode wins over ATLAS_CSP_ENFORCE.
   assert.equal(
     resolveCspConfig({ ATLAS_CSP_MODE: 'report', ATLAS_CSP_ENFORCE: 'true' }).headerName,
-    'Content-Security-Policy-Report-Only'
+    'Content-Security-Policy-Report-Only',
+    'ATLAS_CSP_MODE=report 必须压过 ATLAS_CSP_ENFORCE=true'
   );
 });
 

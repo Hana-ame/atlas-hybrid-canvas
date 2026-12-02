@@ -9,7 +9,7 @@
  *     - frame-src / object-src 必须是 'none'
  *     - form-action 必须是 'self'
  *     - connect-src 不能被放宽成 '*'
- *     - 默认必须是 Report-Only（升级不能打挂线上）
+ *     - ATLAS_CSP_ENFORCE=false 必须真的退回 Report-Only（运维的回滚阀）
  *     - 只读部署能关掉 'unsafe-eval'
  *
  *   这些不变量如果没人守，CSP 会随着后续改动一点点被放宽 —— 而每次放宽
@@ -60,12 +60,16 @@ const MUTANTS = [
   },
   {
     id: 'csp-default-enforce',
-    security: '默认模式从 Report-Only 变成强制',
+    security: 'ATLAS_CSP_ENFORCE 回滚阀被架空（显式关闭仍强制）',
     description:
-      '升级即强制会让策略收紧直接打挂线上部署（本项目有明确理由默认 Report-Only）',
+      '把「显式 ATLAS_CSP_ENFORCE=false 退回 Report-Only」这条分支砍掉，' +
+      '让降级永远不生效。运维以为关掉了强制、实际仍在拦截，一次策略收紧就' +
+      '会打挂线上 —— 这是本项目保留 Report-Only 出口的全部意义。' +
+      '（注意：默认值本身已经是 enforce，所以变异必须落在 else 兜底分支上，' +
+      '否则等于没改。）',
     find: `  else mode = enforce ? 'enforce' : 'report';`,
     replace: `  else mode = 'enforce';`,
-    guard: 'REPORT-ONLY',
+    guard: 'must force Report-Only',
   },
   {
     id: 'csp-frame-src-open',
