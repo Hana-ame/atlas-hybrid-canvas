@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { createRoomBlueprintStoreRegistry, listPersistedRooms } from '../fileStore';
 type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
@@ -16,7 +17,11 @@ import type { RoomServerHandle } from '../roomServer';
 export interface RoomRoutesDeps {
   app: express.Express;
   DATA_DIR: string;
-  roomServer: RoomServerHandle | null;
+  /**
+   * 取实时房间服务句柄。路由注册发生在 attachRoomServer 之前，
+   * 直接捕获 roomServer 值会永久拿到 null（协同推送全哑）。
+   */
+  getRoomServer: () => RoomServerHandle | null;
   requireClientAuth: express.RequestHandler;
   verifyAdminAuth: (req: express.Request) => boolean;
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>) => express.RequestHandler;
@@ -28,16 +33,18 @@ export interface RoomRoutesDeps {
   roomBlueprintRegistry: RoomBlueprintStoreRegistry;
   blueprintSaveKey: string;
   verifyTimingSafeKey: (expected: string, provided: string) => boolean;
+  getRealClientIp: (req: express.Request) => string;
 }
 
 export function registerRoomRoutes(deps: RoomRoutesDeps): void {
   const {
-    app, DATA_DIR, roomServer, requireClientAuth, verifyAdminAuth,
+    app, DATA_DIR, getRoomServer, requireClientAuth, verifyAdminAuth,
     asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps,
     runSerializedForRoom, writeApiResult, roomBlueprintRegistry,
-    blueprintSaveKey, verifyTimingSafeKey,
+    blueprintSaveKey, verifyTimingSafeKey, getRealClientIp,
   } = deps;
   app.get('/api/room/stats', requireClientAuth, (_req, res) => {
+    const roomServer = getRoomServer();
     if (!roomServer) {
       res.status(503).json({ ok: false, error: '房间服务尚未就绪' });
       return;
@@ -57,6 +64,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     next();
   }, asyncHandler(async (_req, res) => {
     const persisted = await listPersistedRooms(DATA_DIR);
+    const roomServer = getRoomServer();
     res.json({
       ok: true,
       active: roomServer ? roomServer.stats() : { rooms: 0, clients: 0 },
@@ -106,7 +114,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
             summary: '管理员发布蓝图',
             blueprint: bp,
           });
-          roomServer?.syncPublishedBlueprint(roomPath, bp);
+          getRoomServer()?.syncPublishedBlueprint(roomPath, bp);
         }
       }
       writeApiResult(res, result);

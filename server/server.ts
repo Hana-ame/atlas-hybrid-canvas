@@ -197,6 +197,8 @@ async function startServer() {
   const authSessionSecret = (process.env.ATLAS_SESSION_SECRET || '').trim();
   const proxyRateLimitPerMin = Math.max(1, Number(process.env.ATLAS_PROXY_RATE_LIMIT_PER_MIN || 30));
   const proxyRateHits = new Map<string, number[]>();
+  // 上次清理过期 IP 桶的时间戳（0 表示从未清理过，首次调用即扫一遍）
+  let lastRateSweepAt = 0;
 
   const verifyProxyClientToken = (provided: string): boolean => {
     if (noAuth) return true;
@@ -667,9 +669,9 @@ async function startServer() {
   };
 
   const verifySaveKey = (providedKey: string): boolean => Boolean(blueprintSaveKey && verifyTimingSafeKey(blueprintSaveKey, providedKey));
-  registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
-  registerRoomRoutes({ app, DATA_DIR, roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, blueprintSaveKey, verifyTimingSafeKey });
-  registerAgentRoutes({ app, noAuth, roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey, checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, verifyTimingSafeKey, verifySaveKey, verifyProxyClientToken, extractRequestProxyToken });
+  registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
+  registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, blueprintSaveKey, verifyTimingSafeKey, getRealClientIp });
+  registerAgentRoutes({ app, noAuth, getRoomServer: () => roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey, checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, verifyTimingSafeKey, verifySaveKey, verifyProxyClientToken, extractRequestProxyToken, requireClientAuth });
   for (const routePath of [
     '/api/blueprint',
     '/api/blueprint/publish',

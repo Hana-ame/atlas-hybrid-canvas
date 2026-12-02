@@ -115,7 +115,8 @@ test('validateDagConnection() ignores pre-existing cycles that are unrelated to 
 // Extract the exact workerBootstrap string from src/core/scriptSandbox.ts and run it in an isolated harness
 async function runWorkerBootstrapInNode(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
-  const m = src.match(/const workerBootstrap = `([\s\S]*?)`;\n\n  const worker = acquirePooledWorker/);
+  // 用 \\r?\\n 兼容 Windows 工作区（core.autocrlf=true）的 CRLF 检出，否则本地跑必红而 CI 绿
+  const m = src.match(/const workerBootstrap = `([\s\S]*?)`;\r?\n\r?\n  const worker = acquirePooledWorker/);
   assert.ok(m, 'workerBootstrap template must exist in scriptSandbox.ts');
   let posted: Record<string, unknown> | null = null;
   const mockSelf: { onmessage?: (ev: { data: unknown }) => Promise<void>; postMessage: (msg: Record<string, unknown>) => void } = {

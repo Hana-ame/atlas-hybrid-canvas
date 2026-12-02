@@ -18,13 +18,15 @@ export interface AuthRoutesDeps {
   noAuth: boolean;
   authSessionSecret: string;
   corsAllowedOrigins: Set<string>;
+  /** ATLAS_TRUST_PROXY：信任反向代理注入的 Remote-User / X-Forwarded-* 头 */
+  trustProxy: boolean;
   checkProxyRateLimit: (ip: string) => { ok: boolean; retryAfterSec?: number };
   getRealClientIp: (req: express.Request) => string;
   verifyTimingSafeKey: (expected: string, provided: string) => boolean;
 }
 
 export function registerAuthRoutes(deps: AuthRoutesDeps): void {
-  const { app, noAuth, authSessionSecret, corsAllowedOrigins, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey } = deps;
+  const { app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey } = deps;
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,

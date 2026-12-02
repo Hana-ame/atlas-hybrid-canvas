@@ -1,104 +1,9 @@
-import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from '../core/roomPath';
-import { isSafeImageUrl } from '../core/mediaHelper';
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from 'react';
-import {
-  ReactFlow,
-  MarkerType,
-  applyNodeChanges,
-  useReactFlow,
-  useStore,
-  useStoreApi,
-  type Connection,
-  type Edge,
-  type EdgeChange,
-  type Node,
-  type NodeChange,
-} from '@xyflow/react';
-import {
-  Download,
-  History,
-  KeyRound,
-  LayoutGrid,
-  Layers,
-  Link2,
-  Moon,
-  Plus,
-  Redo2,
-  RotateCcw,
-  Save,
-  Search,
-  Sun,
-  Undo2,
-  Upload,
-  Users,
-  Zap,
-import { computeSemanticPropagation, recomputeTargetSemanticInputs } from '../core/semanticFlow';
-import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from '../core/edgePath';
-import { NodeInspectorPanel, type ScriptConsoleEntry } from '../components/NodeInspectorPanel';
-import { auditBlueprintScripts, type ScriptAuditEntry } from '../core/scriptAudit';
-import { getReactiveTargetNodeIds } from '../core/edgeGraph';
+import { useCallback, useState } from 'react';
+import { areControlPointsEqual, sanitizeControlPoints } from '../core/edgePath';
+import { type BlueprintEdge, type EdgeControlPoint } from '../core/types';
+import type { CanvasEdgeOpsCtx } from './canvasCtx';
 
-// 弹窗与右侧属性面板按需分包，降低首屏主包体积
-// NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
-import type { RoomStatus } from '../core/roomClient';
-import { TEMPLATE_DRAG_MIME, TemplateDrawer } from '../components/TemplateDrawer';
-import { ConnectedFloatingToolbar, LOD_LABELS, ZoomBadge, toFiniteNum } from '../components/CanvasChrome';
-import { ChunkManager } from '../core/chunkManager';
-import { findNonOverlappingPosition, type RectBox } from '../core/placement';
-import { ChunkTileCache } from '../core/chunkTileCache';
-import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from '../core/viewportCulling';
-import {
-  applyNodePatchesToBase,
-  applyNodePatchesToOverlay,
-  applyOverlayToBase,
-  createEmptyOverlay,
-  flushLocalOverlaySave,
-  loadLocalOverlay,
-  pickLocalNodePatch,
-  resolveEffectiveAnnotations,
-  resolveEffectiveNodes,
-} from '../core/layeredStore';
-import {
-  runInIsolatedWorker,
-  validateDagConnection,
-  type EdgeSnapshot,
-  type PeerWidgetSnapshot,
-  type ScriptTriggerEvent,
-} from '../core/scriptSandbox';
-import { proxyHeaders, waitForAuthSessionReady } from '../core/apiClient';
-import { executeHttpButtonAction } from '../core/httpButton';
-import { defaultRoomWsUrl, hasBackend } from '../core/runtimeConfig';
-import { createSeedBlueprint, spawnStressChunks } from '../core/seedBlueprint';
-import {
-  BUILTIN_TEMPLATES,
-  loadCustomTemplates,
-  nodeToCustomTemplate,
-  saveCustomTemplates,
-} from '../core/widgetTemplates';
-import type {
-  BaseBlueprint,
-  BlueprintEdge,
-  EdgeControlPoint,
-  BlueprintNode,
-  BlueprintTemplate,
-  CanvasAnnotation,
-  EffectiveBlueprintNode,
-  LocalNodePatch,
-  LocalOverlayState,
-  LODLevel,
-  WidgetButtonSpec,
-} from '../core/types';
-
-export function useCanvasEdgeOps(ctx: Record<string, any>) {
+export function useCanvasEdgeOps(ctx: CanvasEdgeOpsCtx) {
   const { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId } = ctx;
   const handleUpdateEdgeControlPoints = useCallback(
     (edgeId: string, nextPoints: EdgeControlPoint[]) => {
@@ -219,5 +124,18 @@ export function useCanvasEdgeOps(ctx: Record<string, any>) {
     },
     [pushHistory]
   );
-  return { handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel, handleOpenEdgeSettings, handleUpdateEdge, handleDeleteEdgeById };
+  return {
+    handleUpdateEdgeControlPoints,
+    handleEditEdgeLabel,
+    handleCommitEdgeLabel,
+    handleCancelEditEdgeLabel,
+    handleOpenEdgeSettings,
+    handleUpdateEdge,
+    handleDeleteEdgeById,
+    // 连线选中态与标签编辑态由本 hook 持有，App 渲染面板时直接消费
+    selectedEdgeIds,
+    setSelectedEdgeIds,
+    editingEdgeLabelId,
+    setEditingEdgeLabelId,
+  };
 }
