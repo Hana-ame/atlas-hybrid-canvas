@@ -1,3 +1,4 @@
+import { PI_FRONTEND_WORKFLOW_TEMPLATES } from './piWorkflowTemplates';
 /**
  * @file widgetTemplates.ts
  * @description 内置 13+ 蓝图控件/注释模板库与 IndexedDB 自定义模板持久化管理。
@@ -1318,7 +1319,8 @@ on('imgToggleBtn', () => {
 
 export async function loadCustomTemplates(): Promise<BlueprintTemplate[]> {
   const saved = await idbGet<unknown>(CUSTOM_TEMPLATES_KEY);
-  if (!Array.isArray(saved)) return [];
+  if (!Array.isArray(saved)) return [  ...PI_FRONTEND_WORKFLOW_TEMPLATES,
+];
   return saved.filter((item): item is BlueprintTemplate => {
     if (!item || typeof item !== 'object') return false;
     const t = item as Partial<BlueprintTemplate>;
