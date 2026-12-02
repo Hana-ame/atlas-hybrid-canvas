@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { CanvasHost, type NativeCanvasPlugin } from '../src/core/canvasHost';
 import { cordisCanvasPlugin, type CordisPluginObject } from '../src/plugins/cordisPlugin';
 import { auditBlueprintScripts } from '../src/core/scriptAudit';
-import { applyAgentOps } from '../src/core/agentOps';
+import { applyAgentOperations } from '../src/core/agentOps';
 import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/canvas/EsmPluginBlock';
 import type { BaseBlueprint } from '../src/core/types';
 
@@ -235,14 +235,14 @@ test('Security locks: scriptAudit, agentOps, and EsmPluginBlock enforce plugin U
 
   const emptyBp: BaseBlueprint = { version: 1, updatedAt: new Date().toISOString(), nodes: {}, edges: {} };
   assert.equal(
-    applyAgentOps(emptyBp, [
-      { op: 'create_node', title: 'Bad', blocks: [{ type: 'plugin', id: 'p', pluginId: 'x', entryUrl: 'https://evil.example/x.js' }] },
+    applyAgentOperations(emptyBp, [
+      { op: 'create_widget', title: 'Bad', blocks: [{ type: 'plugin', id: 'p', pluginId: 'x', entryUrl: 'https://evil.example/x.js' }] },
     ]).ok,
     false
   );
   assert.equal(
-    applyAgentOps(emptyBp, [
-      { op: 'create_node', title: 'Good', blocks: [{ type: 'plugin', id: 'p', pluginId: 'x', baseUrl: '/pi/dsh/api', entryUrl: '/plugins/x.js' }] },
+    applyAgentOperations(emptyBp, [
+      { op: 'create_widget', title: 'Good', blocks: [{ type: 'plugin', id: 'p', pluginId: 'x', baseUrl: '/pi/dsh/api', entryUrl: '/plugins/x.js' }] },
     ]).ok,
     true
   );

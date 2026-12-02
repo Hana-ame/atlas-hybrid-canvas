@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookmarkPlus, Copy, Plus, RotateCcw, Terminal, Trash2, X } from 'lucide-react';
 import { validateScriptSafety, validateScriptSyntax } from '../core/scriptSandbox';
 import { shouldUseBackendProxy } from '../core/runtimeConfig';
-import type { EffectiveBlueprintNode, WidgetButtonSpec } from '../core/types';
+import type { EffectiveBlueprintNode, ScriptConsoleEntry, WidgetButtonSpec } from '../core/types';
 
 export type { ScriptConsoleEntry } from '../core/types';
 

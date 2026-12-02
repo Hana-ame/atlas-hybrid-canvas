@@ -188,6 +188,14 @@ function HybridCanvasWorkspace() {
   const [saveKeyError, setSaveKeyError] = useState<string | null>(null);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [isSavingBase, setIsSavingBase] = useState(false);
+  // roomName 必须在任何依赖它的 hook（useRoomVersionHistory 等）之前声明
+  const [roomName, setRoomName] = useState(() =>
+    typeof window !== 'undefined'
+      ? extractRoomPathFromBrowserLocation(window.location.pathname, import.meta.env.BASE_URL, window.location.search)
+      : DEFAULT_ROOM_PATH
+  );
+  const roomNameRef = useRef(roomName);
+  roomNameRef.current = roomName;
   const {
     roomHistory,
     historyLoading,
@@ -278,13 +286,6 @@ function HybridCanvasWorkspace() {
   // 4) 多人实时协同房间（WebSocket + CRDT）
   const [roomModalOpen, setRoomModalOpen] = useState(false);
   const [roomWsUrl, setRoomWsUrl] = useState(() => defaultRoomWsUrl());
-  const [roomName, setRoomName] = useState(() =>
-    typeof window !== 'undefined'
-      ? extractRoomPathFromBrowserLocation(window.location.pathname, import.meta.env.BASE_URL, window.location.search)
-      : DEFAULT_ROOM_PATH
-  );
-  const roomNameRef = useRef(roomName);
-  roomNameRef.current = roomName;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

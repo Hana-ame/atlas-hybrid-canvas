@@ -231,7 +231,8 @@ export class CordisContext {
     const child = new CordisContext(this.shared.host, pluginName, this);
     this.children.add(child);
     try {
-      const fn = isObj ? plug.apply : plug;
+      // 直接对 plug 做判别式收窄：`isObj` 这个布尔别名在联合类型上不足以让 TS 认定可调用
+      const fn: CordisPluginFn<TConfig> = typeof plug === 'function' ? plug : plug.apply;
       const maybeDisposer = fn(child, (config ?? {}) as TConfig);
       if (typeof maybeDisposer === 'function') {
         child.effect(maybeDisposer);

@@ -1,5 +1,4 @@
 /**
-import { emitCanvasEvent } from '../core/canvasHost';
  * @file PiAgentBlock.tsx
  * @description Atlas 画布上的 Pi Agent 摘要/抽象卡片（v111）：
  * - 画布职责定位为「多会话编排 + 状态摘要 + 停止条件设置」，不把厚重的完整对话流硬塞进小卡片；
@@ -7,6 +6,7 @@ import { emitCanvasEvent } from '../core/canvasHost';
  *   查看该会话完整历史对话、思考链、工具日志、会话树并享有全部控制权（同源自动共享 sessionStorage 中的 PI_ADMIN_KEY）。
  */
 
+import { emitCanvasEvent } from '../core/canvasHost';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
