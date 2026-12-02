@@ -1,0 +1,73 @@
+/**
+ * @file useCanvasShortcuts.ts
+ * @description 画布全局快捷键 Hook：
+ * - Ctrl/Cmd+K：全局搜索跳转
+ * - Ctrl/Cmd+Z / Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z：撤销 / 重做
+ * - Ctrl/Cmd+D：复制当前选中节点
+ * - F / 0：适配全部视图（非输入态）
+ * - Escape：取消选中并关闭浮层
+ */
+
+import { useEffect } from 'react';
+
+export interface CanvasShortcutsOptions {
+  onToggleSearch: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onDuplicateSelected?: () => void;
+  onFitView?: () => void;
+  onEscape?: () => void;
+}
+
+export function useCanvasShortcuts({
+  onToggleSearch,
+  onUndo,
+  onRedo,
+  onDuplicateSelected,
+  onFitView,
+  onEscape,
+}: CanvasShortcutsOptions): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (key === 'escape') {
+        onEscape?.();
+        return;
+      }
+
+      if (mod && key === 'k') {
+        e.preventDefault();
+        onToggleSearch();
+        return;
+      }
+
+      if (isEditing) return;
+
+      if (mod) {
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          onUndo();
+        } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          onRedo();
+        } else if (key === 'd' && onDuplicateSelected) {
+          e.preventDefault();
+          onDuplicateSelected();
+        }
+        return;
+      }
+
+      if ((key === 'f' || key === '0') && onFitView) {
+        e.preventDefault();
+        onFitView();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onToggleSearch, onUndo, onRedo, onDuplicateSelected, onFitView, onEscape]);
+}

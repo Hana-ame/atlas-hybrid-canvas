@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AG-UI Dojo — 官方演示 Demo 与实时事件流交互预览</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --surface-2: #F1F5F9;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --ink: #0F172A;
+      --ink-2: #475569;
+      --mute: #64748B;
+      --accent: #4F46E5;
+      --accent-soft: #EEF2FF;
+      --green: #059669;
+      --green-soft: #ECFDF5;
+      --amber: #D97706;
+      --amber-soft: #FFFBEB;
+      --rose: #E11D48;
+      --rose-soft: #FFF1F2;
+      --sky: #0284C7;
+      --sky-soft: #F0F9FF;
+    }
+
+    html.dark {
+      --bg: #0B0D13;
+      --surface: #13161E;
+      --surface-2: #181C26;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --ink: #F1F5F9;
+      --ink-2: #94A3B8;
+      --mute: #64748B;
+      --accent: #818CF8;
+      --accent-soft: rgba(129, 140, 248, 0.14);
+      --green: #34D399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #FBBF24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --rose: #FB7185;
+      --rose-soft: rgba(251, 113, 133, 0.14);
+      --sky: #38BDF8;
+      --sky-soft: rgba(56, 189, 248, 0.14);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 3-Column Dojo Shell */
+    .shell {
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr) 310px;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Left Sidebar */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .sb-head {
+      padding: 14px 14px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sb-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .sb-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 14.5px;
+      letter-spacing: -0.01em;
+    }
+
+    .logo-gem {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #4F46E5, #06B6D4);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .select-box {
+      width: 100%;
+      height: 32px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .demo-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .demo-item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      background: transparent;
+      border-radius: 9px;
+      padding: 9px 10px;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s;
+      color: var(--ink);
+    }
+
+    .demo-item:hover { background: var(--surface-2); }
+
+    .demo-item.active {
+      background: var(--accent-soft);
+      border-color: rgba(79, 70, 229, 0.35);
+    }
+
+    .demo-item-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .demo-item-desc {
+      font-size: 11px;
+      color: var(--ink-2);
+      line-height: 1.4;
+      margin-bottom: 5px;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--ink-2);
+      border: 1px solid var(--border);
+    }
+
+    .demo-item.active .tag {
+      background: var(--surface);
+      color: var(--accent);
+      border-color: rgba(79, 70, 229, 0.25);
+    }
+
+    /* Center Stage */
+    .stage {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg);
+    }
+
+    .stage-header {
+      height: 50px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .stage-h-title {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stage-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Split stage for Shared State, single chat for others */
+    .app-canvas {
+      flex: 1.05;
+      border-right: 1px solid var(--border);
+      padding: 18px;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--bg);
+    }
+
+    .app-canvas.visible { display: flex; }
+
+    .chat-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg);
+    }
+
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .msg {
+      max-width: 90%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.assistant { align-self: flex-start; align-items: flex-start; width: 100%; }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.58;
+    }
+
+    .msg.user .bubble {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg.assistant .bubble {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      border-bottom-left-radius: 4px;
+    }
+
+    /* Generative UI Cards inside Chat */
+    .gen-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 13px 14px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .gen-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .pill-green { background: var(--green-soft); color: var(--green); }
+    .pill-amber { background: var(--amber-soft); color: var(--amber); }
+    .pill-rose { background: var(--rose-soft); color: var(--rose); }
+    .pill-sky { background: var(--sky-soft); color: var(--sky); }
+
+    .step-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--surface-2);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .btn:hover:not(:disabled) { background: var(--surface-2); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+    .btn-danger { background: var(--rose-soft); border-color: var(--rose); color: var(--rose); }
+
+    /* Composer */
+    .composer-wrap {
+      padding: 12px 16px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .quick-prompts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .qp-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .qp-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .composer-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .composer-input {
+      flex: 1;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 13px;
+      outline: none;
+    }
+    .composer-input:focus { border-color: var(--accent); }
+
+    /* Right Panel: Live AG-UI Event Stream */
+    .events-panel {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .ev-head {
+      height: 50px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .ev-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ev-item {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 11px;
+    }
+
+    .ev-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .ev-type {
+      font-weight: 700;
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    .ev-payload {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: var(--ink-2);
+      font-size: 10.5px;
+      line-height: 1.4;
+    }
+
+    /* Haiku & A2UI cards */
+    .haiku-box {
+      padding: 16px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #1E1B4B, #0F766E);
+      color: #F8FAFC;
+      text-align: center;
+      line-height: 1.9;
+    }
+
+    .a2ui-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      width: 100%;
+    }
+
+    .a2ui-card {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    @media (max-width: 980px) {
+      .shell { grid-template-columns: 200px minmax(0, 1fr); }
+      .events-panel { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Left Sidebar (AG-UI Dojo Navigation) -->
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div class="sb-brand">
+          <div class="sb-title">
+            <span class="logo-gem">AG</span>
+            <span>AG-UI Dojo</span>
+          </div>
+          <button type="button" class="btn" id="btn-theme" style="height:26px;padding:0 8px;">☾</button>
+        </div>
+        <select class="select-box" id="sel-integration" title="切换后端 Agent 框架">
+          <option value="langgraph">LangGraph (FastAPI)</option>
+          <option value="mastra">Mastra (TypeScript)</option>
+          <option value="adk">Google ADK</option>
+          <option value="crewai">CrewAI</option>
+          <option value="openai">OpenAI Agents SDK</option>
+        </select>
+      </div>
+      <div class="demo-list" id="demo-list"></div>
+    </aside>
+
+    <!-- Center Interactive Demo Stage -->
+    <main class="stage">
+      <header class="stage-header">
+        <div class="stage-h-title">
+          <span id="stage-title">Human in the Loop</span>
+          <span class="pill pill-sky mono" id="stage-id">human_in_the_loop</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="mono" style="font-size:11px;color:var(--mute);" id="stage-fw">Runtime: LangGraph</span>
+          <button type="button" class="btn" id="btn-reset" style="height:26px;font-size:11.5px;">重置演示</button>
+        </div>
+      </header>
+
+      <div class="stage-body">
+        <!-- Left half of stage (used by Shared State collaborative editor) -->
+        <section class="app-canvas" id="app-canvas"></section>
+
+        <!-- Right/Main chat & Generative UI pane -->
+        <section class="chat-pane">
+          <div class="chat-messages" id="chat-messages"></div>
+          <div class="composer-wrap">
+            <div class="quick-prompts" id="quick-prompts"></div>
+            <div class="composer-row">
+              <input type="text" class="composer-input" id="chat-input" placeholder="输入指令或点击上方快捷演示触发 AG-UI 事件流…" />
+              <button type="button" class="btn btn-primary" id="btn-send">发送</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Right Live AG-UI SSE Protocol Trace -->
+    <aside class="events-panel">
+      <div class="ev-head">
+        <div style="font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;">
+          <span>AG-UI 事件流</span>
+          <span class="pill pill-green mono" id="ev-count">0</span>
+        </div>
+        <button type="button" class="btn" id="btn-clear-ev" style="height:24px;font-size:11px;padding:0 8px;">清空</button>
+      </div>
+      <div class="ev-list" id="ev-list"></div>
+    </aside>
+  </div>
+
+  <script>
+    (function () {
+      const DEMOS = [
+        {
+          id: 'human_in_the_loop',
+          name: 'Human in the Loop',
+          desc: 'Agent 先生成可执行步骤清单，暂停等待人工勾选确认/审批后再继续执行',
+          tags: ['HITL', 'Approval'],
+          prompts: ['帮我规划去火星的 4 步任务', '申请一笔 $180 订单退款（触发高危审批）'],
+        },
+        {
+          id: 'shared_state',
+          name: 'Shared State 双向协同',
+          desc: '左侧业务表单与右侧 Agent 共享同一份 JSON 状态，通过 STATE_DELTA 实时双向同步',
+          tags: ['STATE_SNAPSHOT', 'JSON Patch'],
+          prompts: ['把这份食谱改成高蛋白低碳水版本', '把份量调成 4 人份并增加黑胡椒'],
+        },
+        {
+          id: 'a2ui_fixed_schema',
+          name: 'A2UI 声明式卡片',
+          desc: 'Agent 下发 A2UI 声明式 JSON，前端 Catalog 渲染 FlightCard / HotelCard 并回传点击事件',
+          tags: ['A2UI', 'Catalog'],
+          prompts: ['帮我查明天飞东京的航班和酒店', '推荐两家涩谷附近的高分酒店'],
+        },
+        {
+          id: 'agentic_generative_ui',
+          name: 'Agentic Generative UI',
+          desc: '长耗时后台任务通过 STATE_DELTA 实时流式推送进度步骤卡片',
+          tags: ['Long Running', 'Progress'],
+          prompts: ['执行全仓库安全审计与依赖构建任务'],
+        },
+        {
+          id: 'tool_based_generative_ui',
+          name: 'Tool-Based Gen UI',
+          desc: 'Agent 调用前端注册工具，直接把结构化参数渲染成定制卡片（官方俳句 Demo）',
+          tags: ['Frontend Tool', 'Haiku'],
+          prompts: ['写一首关于深夜写代码的俳句', '写一首关于无限画布与数据流的俳句'],
+        },
+        {
+          id: 'agentic_chat',
+          name: 'Agentic Chat 前端工具',
+          desc: '基础流式对话 + Agent 直接调用前端 UI 工具（如切换背景主题色）',
+          tags: ['Streaming', 'Tools'],
+          prompts: ['把界面切换成深色模式', '把界面切回浅色模式'],
+        },
+      ];
+
+      const EVENT_COLORS = {
+        RUN_STARTED: { bg: 'var(--sky-soft)', fg: 'var(--sky)' },
+        RUN_FINISHED: { bg: 'var(--green-soft)', fg: 'var(--green)' },
+        TEXT_MESSAGE_START: { bg: 'var(--accent-soft)', fg: 'var(--accent)' },
+        TEXT_MESSAGE_CONTENT: { bg: 'var(--accent-soft)', fg: 'var(--accent)' },
+        TEXT_MESSAGE_END: { bg: 'var(--accent-soft)', fg: 'var(--accent)' },
+        TOOL_CALL_START: { bg: 'var(--amber-soft)', fg: 'var(--amber)' },
+        TOOL_CALL_ARGS: { bg: 'var(--amber-soft)', fg: 'var(--amber)' },
+        TOOL_CALL_END: { bg: 'var(--amber-soft)', fg: 'var(--amber)' },
+        STATE_SNAPSHOT: { bg: 'var(--green-soft)', fg: 'var(--green)' },
+        STATE_DELTA: { bg: 'var(--green-soft)', fg: 'var(--green)' },
+        CUSTOM: { bg: 'var(--rose-soft)', fg: 'var(--rose)' },
+      };
+
+      const state = {
+        activeDemo: 'human_in_the_loop',
+        framework: 'LangGraph (FastAPI)',
+        dark: false,
+        events: [],
+        recipe: {
+          title: '香煎三文鱼意面',
+          servings: 2,
+          diet: '常规',
+          ingredients: ['三文鱼 200g', '意面 160g', '蒜蓉 2 瓣', '橄榄油 1 勺'],
+        },
+      };
+
+      const demoListEl = document.getElementById('demo-list');
+      const chatMessagesEl = document.getElementById('chat-messages');
+      const quickPromptsEl = document.getElementById('quick-prompts');
+      const appCanvasEl = document.getElementById('app-canvas');
+      const evListEl = document.getElementById('ev-list');
+      const evCountEl = document.getElementById('ev-count');
+      const chatInput = document.getElementById('chat-input');
+
+      function pushEvent(type, payload) {
+        const now = new Date();
+        const ts = `${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+        state.events.push({ type, ts, payload });
+        evCountEl.textContent = String(state.events.length);
+
+        const col = EVENT_COLORS[type] || { bg: 'var(--surface)', fg: 'var(--ink)' };
+        const el = document.createElement('div');
+        el.className = 'ev-item';
+        el.innerHTML = `
+          <div class="ev-top">
+            <span class="ev-type mono" style="background:${col.bg};color:${col.fg};">${type}</span>
+            <span class="mono" style="color:var(--mute);font-size:10px;">${ts}</span>
+          </div>
+          <pre class="ev-payload mono">${JSON.stringify(payload, null, 0)}</pre>
+        `;
+        evListEl.appendChild(el);
+        evListEl.scrollTop = evListEl.scrollHeight;
+      }
+
+      function appendUserMsg(text) {
+        const div = document.createElement('div');
+        div.className = 'msg user';
+        div.innerHTML = `<div class="bubble">${escapeHtml(text)}</div>`;
+        chatMessagesEl.appendChild(div);
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+
+      function appendAssistantBubble(text) {
+        const div = document.createElement('div');
+        div.className = 'msg assistant';
+        const b = document.createElement('div');
+        b.className = 'bubble';
+        b.textContent = text;
+        div.appendChild(b);
+        chatMessagesEl.appendChild(div);
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+        return { wrap: div, bubble: b };
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function renderSidebar() {
+        demoListEl.innerHTML = '';
+        DEMOS.forEach((d) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `demo-item ${state.activeDemo === d.id ? 'active' : ''}`;
+          btn.innerHTML = `
+            <div class="demo-item-name"><span>${d.name}</span></div>
+            <div class="demo-item-desc">${d.desc}</div>
+            <div class="tag-row">${d.tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>
+          `;
+          btn.addEventListener('click', () => selectDemo(d.id));
+          demoListEl.appendChild(btn);
+        });
+      }
+
+      function renderSharedRecipeCanvas() {
+        const r = state.recipe;
+        appCanvasEl.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:14px;">左侧应用状态（Shared State）</strong>
+            <span class="pill pill-green mono">双向同步中</span>
+          </div>
+          <div class="gen-card" style="max-width:none;">
+            <div style="font-size:11.5px;color:var(--mute);">菜名（手动修改也会同步给 Agent）</div>
+            <input type="text" class="composer-input" id="rec-title" value="${escapeHtml(r.title)}" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <div style="font-size:11.5px;color:var(--mute);margin-bottom:4px;">份量</div>
+                <input type="number" class="composer-input mono" id="rec-servings" value="${r.servings}" min="1" max="12" />
+              </div>
+              <div>
+                <div style="font-size:11.5px;color:var(--mute);margin-bottom:4px;">饮食偏好</div>
+                <input type="text" class="composer-input" id="rec-diet" value="${escapeHtml(r.diet)}" />
+              </div>
+            </div>
+            <div style="font-size:11.5px;color:var(--mute);">食材清单</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${r.ingredients.map((ing) => `<span class="pill pill-sky">${escapeHtml(ing)}</span>`).join('')}
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:var(--mute);line-height:1.5;">
+            原版 <code>apps/dojo/.../shared_state</code> 的核心机制：用户改左侧表单或让右侧 Agent 修改，都会通过 <code>STATE_SNAPSHOT</code> / <code>STATE_DELTA</code> 保持两端严格一致。
+          </div>
+        `;
+        document.getElementById('rec-title').addEventListener('change', (e) => {
+          state.recipe.title = e.target.value;
+          pushEvent('STATE_DELTA', { delta: [{ op: 'replace', path: '/recipe/title', value: state.recipe.title }] });
+        });
+        document.getElementById('rec-servings').addEventListener('change', (e) => {
+          state.recipe.servings = Number(e.target.value) || 1;
+          pushEvent('STATE_DELTA', { delta: [{ op: 'replace', path: '/recipe/servings', value: state.recipe.servings }] });
+        });
+        document.getElementById('rec-diet').addEventListener('change', (e) => {
+          state.recipe.diet = e.target.value;
+          pushEvent('STATE_DELTA', { delta: [{ op: 'replace', path: '/recipe/diet', value: state.recipe.diet }] });
+        });
+      }
+
+      function selectDemo(id) {
+        state.activeDemo = id;
+        const d = DEMOS.find((x) => x.id === id);
+        document.getElementById('stage-title').textContent = d.name;
+        document.getElementById('stage-id').textContent = d.id;
+        renderSidebar();
+
+        chatMessagesEl.innerHTML = '';
+        appCanvasEl.classList.toggle('visible', id === 'shared_state');
+        if (id === 'shared_state') {
+          renderSharedRecipeCanvas();
+          pushEvent('STATE_SNAPSHOT', { snapshot: { recipe: state.recipe } });
+        }
+
+        quickPromptsEl.innerHTML = '';
+        d.prompts.forEach((p) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'qp-btn';
+          b.textContent = p;
+          b.addEventListener('click', () => runPrompt(p));
+          quickPromptsEl.appendChild(b);
+        });
+
+        appendAssistantBubble(`当前处于「${d.name}」演示：${d.desc}。点击下方快捷指令，右侧会实时打出真实 AG-UI 协议事件流。`);
+      }
+
+      function runPrompt(text) {
+        if (!text.trim()) return;
+        appendUserMsg(text);
+        const runId = 'run_' + Math.random().toString(36).slice(2, 7);
+        pushEvent('RUN_STARTED', { threadId: 'th_dojo_01', runId, demo: state.activeDemo });
+
+        if (state.activeDemo === 'human_in_the_loop') {
+          if (text.includes('退款')) {
+            pushEvent('TOOL_CALL_START', { toolCallId: 'tc_refund', toolCallName: 'issue_refund' });
+            pushEvent('TOOL_CALL_ARGS', { toolCallId: 'tc_refund', delta: '{"orderId":"ORD-9042","amount":180,"currency":"USD"}' });
+            const { wrap } = appendAssistantBubble('后端高危工具 `issue_refund` 已暂停，等待人工审批：');
+            const card = document.createElement('div');
+            card.className = 'gen-card';
+            card.innerHTML = `
+              <div class="gen-card-head"><span>审批请求 · issue_refund</span><span class="pill pill-amber">等待确认</span></div>
+              <div class="mono" style="font-size:11.5px;color:var(--ink-2);">订单 ORD-9042 · 退款金额 $180.00 USD</div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="btn btn-primary" data-act="ok" style="flex:1;">✓ 批准执行</button>
+                <button type="button" class="btn btn-danger" data-act="no" style="flex:1;">✕ 拒绝</button>
+              </div>
+            `;
+            card.querySelector('[data-act="ok"]').addEventListener('click', (e) => {
+              card.querySelectorAll('button').forEach((b) => (b.disabled = true));
+              card.querySelector('.pill').className = 'pill pill-green';
+              card.querySelector('.pill').textContent = '已批准';
+              pushEvent('TOOL_CALL_END', { toolCallId: 'tc_refund', approved: true, status: 'refunded' });
+              pushEvent('RUN_FINISHED', { runId });
+              appendAssistantBubble('退款已执行完成（订单 ORD-9042，$180 已原路退回）。');
+            });
+            card.querySelector('[data-act="no"]').addEventListener('click', () => {
+              card.querySelectorAll('button').forEach((b) => (b.disabled = true));
+              card.querySelector('.pill').className = 'pill pill-rose';
+              card.querySelector('.pill').textContent = '已拒绝';
+              pushEvent('TOOL_CALL_END', { toolCallId: 'tc_refund', approved: false });
+              pushEvent('RUN_FINISHED', { runId });
+              appendAssistantBubble('已取消退款工具调用。');
+            });
+            wrap.appendChild(card);
+            return;
+          }
+
+          const steps = ['检查发射窗口与轨道参数', '准备生命维持与物资清单', '执行地火转移轨道点火', '着陆并建立通信中继'];
+          pushEvent('TOOL_CALL_START', { toolCallId: 'tc_plan', toolCallName: 'generate_task_steps' });
+          pushEvent('TOOL_CALL_ARGS', { toolCallId: 'tc_plan', delta: JSON.stringify({ steps: steps.length }) });
+          const { wrap } = appendAssistantBubble('请勾选需要执行的步骤，确认后我再继续：');
+          const card = document.createElement('div');
+          card.className = 'gen-card';
+          card.innerHTML = `
+            <div class="gen-card-head"><span>任务规划确认（HITL）</span><span class="pill pill-amber">待确认</span></div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              ${steps.map((s, i) => `<label class="step-row" style="cursor:pointer;"><input type="checkbox" checked data-idx="${i}" /> <span>${s}</span></label>`).join('')}
+            </div>
+            <button type="button" class="btn btn-primary" style="width:100%;">确认并执行选中步骤</button>
+          `;
+          card.querySelector('button').addEventListener('click', (e) => {
+            const chosen = Array.from(card.querySelectorAll('input:checked')).map((el) => steps[Number(el.dataset.idx)]);
+            e.currentTarget.disabled = true;
+            card.querySelector('.pill').className = 'pill pill-green';
+            card.querySelector('.pill').textContent = `已确认 ${chosen.length} 步`;
+            pushEvent('TOOL_CALL_END', { toolCallId: 'tc_plan', confirmedSteps: chosen.length });
+            pushEvent('TEXT_MESSAGE_CONTENT', { delta: `已按你的确认执行 ${chosen.length} 项步骤。` });
+            pushEvent('RUN_FINISHED', { runId });
+            appendAssistantBubble(`已按你的勾选顺序完成 ${chosen.length} 项步骤：${chosen.join(' → ')}。`);
+          });
+          wrap.appendChild(card);
+          return;
+        }
+
+        if (state.activeDemo === 'shared_state') {
+          const isHighProtein = text.includes('高蛋白') || text.includes('低碳');
+          const patches = isHighProtein
+            ? [
+                { op: 'replace', path: '/recipe/title', value: '香煎三文鱼配西葫芦面（高蛋白低碳）' },
+                { op: 'replace', path: '/recipe/diet', value: '高蛋白 / 低碳水' },
+                { op: 'replace', path: '/recipe/ingredients', value: ['三文鱼 300g', '西葫芦丝 200g', '牛油果 1 个', '橄榄油 1 勺'] },
+              ]
+            : [
+                { op: 'replace', path: '/recipe/servings', value: 4 },
+                { op: 'add', path: '/recipe/ingredients/-', value: '现磨黑胡椒 1 茶匙' },
+              ];
+          pushEvent('STATE_DELTA', { delta: patches });
+          if (isHighProtein) {
+            state.recipe.title = '香煎三文鱼配西葫芦面（高蛋白低碳）';
+            state.recipe.diet = '高蛋白 / 低碳水';
+            state.recipe.ingredients = ['三文鱼 300g', '西葫芦丝 200g', '牛油果 1 个', '橄榄油 1 勺'];
+          } else {
+            state.recipe.servings = 4;
+            if (!state.recipe.ingredients.includes('现磨黑胡椒 1 茶匙')) state.recipe.ingredients.push('现磨黑胡椒 1 茶匙');
+          }
+          renderSharedRecipeCanvas();
+          pushEvent('TEXT_MESSAGE_CONTENT', { delta: '已通过 STATE_DELTA 实时更新左侧共享状态。' });
+          pushEvent('RUN_FINISHED', { runId });
+          appendAssistantBubble('已通过 AG-UI 的 `STATE_DELTA`（RFC 6902 JSON Patch）同步更新左侧共享食谱卡片，你也可以直接编辑左侧输入框反推给 Agent。');
+          return;
+        }
+
+        if (state.activeDemo === 'a2ui_fixed_schema') {
+          pushEvent('CUSTOM', { name: 'a2ui_surface', surfaceId: 'travel_cards_01', components: ['FlightCard', 'HotelCard'] });
+          const { wrap } = appendAssistantBubble('Agent 返回了 A2UI 声明式组件树，前端 Catalog 直接渲染出可交互卡片（来自 `apps/dojo/src/a2ui-catalog/renderers.tsx`）：');
+          const grid = document.createElement('div');
+          grid.className = 'a2ui-grid';
+          grid.innerHTML = `
+            <div class="a2ui-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="pill pill-sky mono">FlightCard</span>
+                <strong class="mono">$640</strong>
+              </div>
+              <div style="font-size:13px;font-weight:700;">SFO → HND · NH 107</div>
+              <div class="mono" style="font-size:11px;color:var(--mute);">11h 15m · 直飞 · 经济舱</div>
+              <button type="button" class="btn btn-primary" data-a2="select_flight">Select</button>
+            </div>
+            <div class="a2ui-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="pill pill-amber mono">HotelCard</span>
+                <strong class="mono">$245/晚</strong>
+              </div>
+              <div style="font-size:13px;font-weight:700;">TRUNK(HOTEL) 涩谷</div>
+              <div class="mono" style="font-size:11px;color:var(--mute);">★★★★★ 4.8 · 含早餐</div>
+              <button type="button" class="btn btn-primary" data-a2="book_hotel">Book</button>
+            </div>
+          `;
+          grid.querySelectorAll('button[data-a2]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const act = btn.dataset.a2;
+              btn.textContent = act === 'select_flight' ? 'Selected ✓' : 'Booked ✓';
+              btn.disabled = true;
+              pushEvent('CUSTOM', { name: 'a2ui_user_action', action: act, status: 'confirmed' });
+            });
+          });
+          wrap.appendChild(grid);
+          pushEvent('RUN_FINISHED', { runId });
+          return;
+        }
+
+        if (state.activeDemo === 'agentic_generative_ui') {
+          const steps = ['拉取代码依赖与锁文件', '运行 233 个单元测试', '执行 CSP 与沙箱安全变异扫描', '生成构建产物并校验体积'];
+          const { wrap } = appendAssistantBubble('正在通过 `STATE_DELTA` 流式更新后台长任务进度：');
+          const card = document.createElement('div');
+          card.className = 'gen-card';
+          card.innerHTML = `
+            <div class="gen-card-head"><span>后台构建流水线</span><span class="pill pill-sky mono">0 / 4</span></div>
+            <div class="steps-box" style="display:flex;flex-direction:column;gap:6px;">
+              ${steps.map((s, i) => `<div class="step-row" data-st="${i}"><span class="mono">○</span><span>${s}</span></div>`).join('')}
+            </div>
+          `;
+          wrap.appendChild(card);
+          let cur = 0;
+          const timer = setInterval(() => {
+            const row = card.querySelector(`[data-st="${cur}"]`);
+            if (row) {
+              row.querySelector('.mono').textContent = '✓';
+              row.querySelector('.mono').style.color = 'var(--green)';
+            }
+            pushEvent('STATE_DELTA', { delta: [{ op: 'replace', path: `/steps/${cur}/status`, value: 'completed' }] });
+            cur++;
+            card.querySelector('.pill').textContent = `${cur} / ${steps.length}`;
+            if (cur >= steps.length) {
+              clearInterval(timer);
+              card.querySelector('.pill').className = 'pill pill-green mono';
+              pushEvent('RUN_FINISHED', { runId });
+            }
+          }, 520);
+          return;
+        }
+
+        if (state.activeDemo === 'tool_based_generative_ui') {
+          pushEvent('TOOL_CALL_START', { toolCallId: 'tc_haiku', toolCallName: 'generate_haiku' });
+          pushEvent('TOOL_CALL_ARGS', { toolCallId: 'tc_haiku', delta: '{"jp":["深夜の画面","流れる光と線","静かなる知"],"en":["Screens glow past midnight","Streams of light weave quiet nodes","Graphs awake in peace"]}' });
+          const { wrap } = appendAssistantBubble('前端工具 `generate_haiku` 已接管渲染，生成定制俳句卡片：');
+          const card = document.createElement('div');
+          card.className = 'gen-card';
+          card.innerHTML = `
+            <div class="haiku-box">
+              <div style="font-size:15px;font-weight:700;">深夜の画面 · 流れる光と線 · 静かなる知</div>
+              <div style="font-size:12px;opacity:0.86;margin-top:6px;">Screens glow past midnight<br/>Streams of light weave quiet nodes<br/>Graphs awake in peace</div>
+            </div>
+          `;
+          wrap.appendChild(card);
+          pushEvent('TOOL_CALL_END', { toolCallId: 'tc_haiku' });
+          pushEvent('RUN_FINISHED', { runId });
+          return;
+        }
+
+        // Default: agentic_chat frontend tool call
+        const wantDark = text.includes('深色') || text.includes('暗');
+        pushEvent('TOOL_CALL_START', { toolCallId: 'tc_theme', toolCallName: 'set_theme_mode' });
+        pushEvent('TOOL_CALL_ARGS', { toolCallId: 'tc_theme', delta: JSON.stringify({ dark: wantDark }) });
+        state.dark = wantDark;
+        document.documentElement.classList.toggle('dark', state.dark);
+        document.getElementById('btn-theme').textContent = state.dark ? '☀' : '☾';
+        pushEvent('TOOL_CALL_END', { toolCallId: 'tc_theme', ok: true });
+        pushEvent('TEXT_MESSAGE_CONTENT', { delta: `已调用前端工具将界面切换为${wantDark ? '深色' : '浅色'}模式。` });
+        pushEvent('RUN_FINISHED', { runId });
+        appendAssistantBubble(`已通过 AG-UI 前端工具调用 \`set_theme_mode({ dark: ${wantDark} })\` 完成界面切换。`);
+      }
+
+      document.getElementById('btn-send').addEventListener('click', () => {
+        const val = chatInput.value;
+        chatInput.value = '';
+        runPrompt(val);
+      });
+      chatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const val = chatInput.value;
+          chatInput.value = '';
+          runPrompt(val);
+        }
+      });
+      document.getElementById('btn-theme').addEventListener('click', () => {
+        state.dark = !state.dark;
+        document.documentElement.classList.toggle('dark', state.dark);
+        document.getElementById('btn-theme').textContent = state.dark ? '☀' : '☾';
+      });
+      document.getElementById('sel-integration').addEventListener('change', (e) => {
+        state.framework = e.target.options[e.target.selectedIndex].text;
+        document.getElementById('stage-fw').textContent = `Runtime: ${state.framework}`;
+      });
+      document.getElementById('btn-reset').addEventListener('click', () => selectDemo(state.activeDemo));
+      document.getElementById('btn-clear-ev').addEventListener('click', () => {
+        state.events = [];
+        evListEl.innerHTML = '';
+        evCountEl.textContent = '0';
+      });
+
+      selectDemo('human_in_the_loop');
+      // Auto-trigger first demo slightly so Canvas preview opens rich & immediately clear
+      setTimeout(() => runPrompt('帮我规划去火星的 4 步任务'), 180);
+    })();
+  </script>
+</body>
+</html>

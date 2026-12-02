@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowDeck vs Atlas：画布质量深度代码对比</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /*
+     * Utilitarian / Deep Research · Engineering & developer tools
+     * answer-first compact hero + quantitative contrast strip
+     * verdict -> 6-dim scorecard svg -> flowdeck pros (asymmetric split) -> flowdeck cons (2-col strip) -> code-level table -> architecture svg + atlas pros/cons -> full-bleed roadmap band -> pull quote
+     * Plus Jakarta Sans + Noto Sans SC (headline & body) · JetBrains Mono (data, ticks, code identifiers)
+     * Crisp Gallery White (#FFFFFF) + Cool Slate Ink (#0F172A) + Cobalt (#2563EB / #1E40AF) for FlowDeck + Teal (#0D9488 / #115E59) for Atlas
+     * 0px image radius · quantitative contrast strip emphasis · paired horizontal rating chart + architecture pipeline svg
+     */
+
+    :root {
+      --paper: #FFFFFF;
+      --ink: #0F172A;
+      --ink2: #334155;
+      --mute: #475569;
+      --hair: #CBD5E1;
+      --accent: #2563EB;
+      --accent-text: #1E40AF;
+      --accent-2: #0D9488;
+      --accent-2-text: #115E59;
+      --band-bg: #F1F5F9;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 16px;
+      line-height: 1.72;
+      letter-spacing: 0;
+    }
+
+    .page {
+      padding: 64px clamp(24px, 9.5vw, 112px) 92px;
+      max-width: 100%;
+    }
+
+    .grid-12 {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: 24px;
+    }
+
+    .sec {
+      margin-top: 68px;
+    }
+
+    .sec-rule {
+      border-top: 1px solid var(--hair);
+      padding-top: 32px;
+    }
+
+    .measure {
+      max-width: 68ch;
+    }
+
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(36px, 4.4vw, 52px);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+
+    .deck {
+      margin: 0 0 36px;
+      font-size: 18px;
+      line-height: 1.65;
+      color: var(--ink2);
+      max-width: 66ch;
+    }
+
+    h2 {
+      margin: 0 0 18px;
+      font-size: clamp(24px, 2.4vw, 30px);
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+
+    h3 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--ink);
+    }
+
+    p {
+      margin: 0 0 16px;
+      color: var(--ink2);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-size: 13.5px;
+      color: var(--ink);
+      background: #F1F5F9;
+      padding: 1px 5px;
+    }
+
+    .fd-label {
+      color: var(--accent-text);
+      font-weight: 700;
+    }
+
+    .at-label {
+      color: var(--accent-2-text);
+      font-weight: 700;
+    }
+
+    /* Hero quantitative contrast strip (open hairlines, 0 cards) */
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 24px;
+      border-top: 2px solid var(--ink);
+      border-bottom: 1px solid var(--hair);
+      padding: 24px 0;
+    }
+
+    .metric-cell {
+      min-width: 0;
+    }
+
+    .metric-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: clamp(24px, 2.5vw, 32px);
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      margin-bottom: 6px;
+    }
+
+    .metric-num .fd { color: var(--accent-text); }
+    .metric-num .sep { color: var(--mute); font-weight: 400; font-size: 20px; margin: 0 4px; }
+    .metric-num .at { color: var(--accent-2-text); }
+
+    .metric-desc {
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--mute);
+    }
+
+    /* Figures & inline SVG */
+    figure {
+      margin: 0;
+      width: 100%;
+    }
+
+    .fig-title {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--ink);
+      margin: 0 0 14px;
+      max-width: 64ch;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--mute);
+    }
+
+    svg.viz {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+
+    /* Asymmetric split (cols 1-4 / 5-12) */
+    .split-left {
+      grid-column: 1 / span 4;
+    }
+
+    .split-right {
+      grid-column: 5 / span 8;
+    }
+
+    /* Open 2-column strip */
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 32px 40px;
+    }
+
+    .strip-item {
+      border-top: 1px solid var(--hair);
+      padding-top: 18px;
+    }
+
+    .strip-item.fd-top {
+      border-top: 2px solid var(--accent);
+    }
+
+    .strip-item.at-top {
+      border-top: 2px solid var(--accent-2);
+    }
+
+    .severity {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-text);
+      margin-right: 6px;
+    }
+
+    .severity-at {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-2-text);
+      margin-right: 6px;
+    }
+
+    /* Open table (no zebra, no box borders) */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    thead th {
+      font-family: 'JetBrains Mono', 'Noto Sans SC', monospace;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-align: left;
+      color: var(--ink);
+      padding: 12px 14px 12px 0;
+      border-top: 2px solid var(--ink);
+      border-bottom: 1px solid var(--ink);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 14px 16px 14px 0;
+      border-bottom: 1px solid var(--hair);
+      vertical-align: top;
+      color: var(--ink2);
+    }
+
+    tbody td:first-child {
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      width: 15%;
+    }
+
+    tbody td:last-child {
+      padding-right: 0;
+    }
+
+    .num-nowrap {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    /* Ordered list with clean positioning */
+    ol.clean-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      counter-reset: item;
+    }
+
+    ol.clean-list li {
+      position: relative;
+      padding-left: 34px;
+      margin-bottom: 16px;
+      color: var(--ink2);
+    }
+
+    ol.clean-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    ol.clean-list li::before {
+      counter-increment: item;
+      content: "0" counter(item);
+      position: absolute;
+      left: 0;
+      top: 2px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-2-text);
+    }
+
+    /* Single full-bleed band (max 1) */
+    .full-bleed {
+      margin-top: 68px;
+      margin-left: calc(-1 * clamp(24px, 9.5vw, 112px));
+      margin-right: calc(-1 * clamp(24px, 9.5vw, 112px));
+      padding: 52px clamp(24px, 9.5vw, 112px);
+      background: var(--band-bg);
+      border-top: 1px solid var(--hair);
+      border-bottom: 1px solid var(--hair);
+    }
+
+    /* Pull quote */
+    blockquote.pull {
+      margin: 64px 0 0;
+      padding: 24px 0 24px 28px;
+      border-left: 3px solid var(--ink);
+      font-size: clamp(22px, 2.4vw, 28px);
+      font-weight: 600;
+      line-height: 1.42;
+      color: var(--ink);
+      max-width: 44ch;
+    }
+
+    .pull-sub {
+      margin-top: 12px;
+      font-size: 14.5px;
+      font-weight: 400;
+      color: var(--mute);
+    }
+
+    .legend-inline {
+      display: flex;
+      gap: 24px;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 13.5px;
+      color: var(--ink2);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 6px;
+      vertical-align: -1px;
+    }
+
+    .dot-fd { background: var(--accent); }
+    .dot-at { background: var(--accent-2); }
+
+    @media (max-width: 880px) {
+      .metrics-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .split-left, .split-right {
+        grid-column: 1 / -1;
+      }
+      .split-left {
+        margin-bottom: 20px;
+      }
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <!-- Hero: Answer-first -->
+    <header>
+      <h1>FlowDeck 赢在画布质感，Atlas 赢在工程底座</h1>
+      <p class="deck">
+        逐文件审读 <span class="fd-label">FlowDeck 织流</span>（5,714 行纯前端自研画布）与 <span class="at-label">Atlas Hybrid Canvas</span>（v113，24,590 行前端 + 服务端及 <code>atlas-workshop</code> / <code>s3proxy</code> / <code>pi-runner</code> / <code>git-gateway</code> 五服务生态）后，结论很清晰：你的直觉在<strong>视觉完成度、信息架构和初上手流畅感</strong>上完全正确，但在<strong>大规模渲染、状态持久化和生产工程厚度</strong>上，两者的优劣几乎完全倒挂。
+      </p>
+
+      <div class="metrics-strip">
+        <div class="metric-cell">
+          <div class="metric-num"><span class="fd">5.7k</span><span class="sep">/</span><span class="at">24.6k</span></div>
+          <div class="metric-desc">前端源码行数（FlowDeck 轻量聚焦 vs Atlas 全栈工作台）</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-num"><span class="fd">0</span><span class="sep">/</span><span class="at">3 环</span></div>
+          <div class="metric-desc">视口裁剪与 LOD（FlowDeck 全量 DOM vs Atlas 分块瓦片 + 0 DOM 全景）</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-num"><span class="fd">9</span><span class="sep">/</span><span class="at">233</span></div>
+          <div class="metric-desc">自动化测试用例数（单文件纯图单测 vs 38 组单元/集成/安全回归）</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-num"><span class="fd">1,101</span><span class="sep">/</span><span class="at">3,277</span></div>
+          <div class="metric-desc">主容器 <code>App.tsx</code> 行数（两者均存在不同程度的上帝组件膨胀）</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Visual 1: Paired Horizontal Bar Comparison -->
+    <section class="sec">
+      <figure>
+        <div class="fig-title">两者的能力分布呈镜像倒挂：FlowDeck 领先于视觉与交互直觉，Atlas 领先于规模化与工程底座</div>
+        <div class="legend-inline">
+          <span><span class="dot dot-fd"></span>FlowDeck 织流（纯自研 DOM + SVG）</span>
+          <span><span class="dot dot-at"></span>Atlas Hybrid Canvas（React Flow v12 + Canvas 2D 瓦片）</span>
+        </div>
+        <svg class="viz" viewBox="0 0 700 386" width="100%" role="img" aria-label="FlowDeck 与 Atlas 六维度画布质量评分对比">
+          <!-- Vertical gridlines for 0, 2, 4, 6, 8, 10 (x: 190 to 630, width 440, 44 per unit) -->
+          <g stroke="#CBD5E1" stroke-width="1">
+            <line x1="190" y1="16" x2="190" y2="344" stroke="#0F172A" stroke-width="1.2" />
+            <line x1="278" y1="16" x2="278" y2="344" stroke-dasharray="3 3" />
+            <line x1="366" y1="16" x2="366" y2="344" stroke-dasharray="3 3" />
+            <line x1="454" y1="16" x2="454" y2="344" stroke-dasharray="3 3" />
+            <line x1="542" y1="16" x2="542" y2="344" stroke-dasharray="3 3" />
+            <line x1="630" y1="16" x2="630" y2="344" stroke-dasharray="3 3" />
+          </g>
+
+          <!-- X-axis ticks -->
+          <g font-family="JetBrains Mono, monospace" font-size="13" fill="#475569" text-anchor="middle">
+            <text x="190" y="366">0</text>
+            <text x="278" y="366">2</text>
+            <text x="366" y="366">4</text>
+            <text x="454" y="366">6</text>
+            <text x="542" y="366">8</text>
+            <text x="630" y="366">10</text>
+          </g>
+
+          <!-- Row 1: 视觉与设计系统 (FD 9.0, AT 4.0) -->
+          <g transform="translate(0, 24)">
+            <text x="176" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">视觉与设计系统</text>
+            <rect x="190" y="4" width="396" height="15" fill="#2563EB" />
+            <text x="594" y="16" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1E40AF">9.0</text>
+            <rect x="190" y="23" width="176" height="15" fill="#0D9488" />
+            <text x="374" y="35" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#115E59">4.0</text>
+          </g>
+
+          <!-- Row 2: 信息架构与专注度 (FD 8.5, AT 3.5) -->
+          <g transform="translate(0, 78)">
+            <text x="176" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">信息架构与专注度</text>
+            <rect x="190" y="4" width="374" height="15" fill="#2563EB" />
+            <text x="572" y="16" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1E40AF">8.5</text>
+            <rect x="190" y="23" width="154" height="15" fill="#0D9488" />
+            <text x="352" y="35" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#115E59">3.5</text>
+          </g>
+
+          <!-- Row 3: 交互手感与快捷键 (FD 6.5, AT 5.5) -->
+          <g transform="translate(0, 132)">
+            <text x="176" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">交互手感与快捷操作</text>
+            <rect x="190" y="4" width="286" height="15" fill="#2563EB" />
+            <text x="484" y="16" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1E40AF">6.5</text>
+            <rect x="190" y="23" width="242" height="15" fill="#0D9488" />
+            <text x="440" y="35" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#115E59">5.5</text>
+          </g>
+
+          <!-- Row 4: 图计算与运行态能力 (FD 6.5, AT 8.0) -->
+          <g transform="translate(0, 186)">
+            <text x="176" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">图计算与运行态能力</text>
+            <rect x="190" y="4" width="286" height="15" fill="#2563EB" />
+            <text x="484" y="16" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1E40AF">6.5</text>
+            <rect x="190" y="23" width="352" height="15" fill="#0D9488" />
+            <text x="550" y="35" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#115E59">8.0</text>
+          </g>
+
+          <!-- Row 5: 大规模渲染与扩展性 (FD 3.0, AT 9.0) -->
+          <g transform="translate(0, 240)">
+            <text x="176" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">大规模渲染与扩展性</text>
+            <rect x="190" y="4" width="132" height="15" fill="#2563EB" />
+            <text x="330" y="16" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1E40AF">3.0</text>
+            <rect x="190" y="23" width="396" height="15" fill="#0D9488" />
+            <text x="594" y="35" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#115E59">9.0</text>
+          </g>
+
+          <!-- Row 6: 持久化协同与安全工程 (FD 3.5, AT 9.5) -->
+          <g transform="translate(0, 294)">
+            <text x="176" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">持久化协同与安全工程</text>
+            <rect x="190" y="4" width="154" height="15" fill="#2563EB" />
+            <text x="352" y="16" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1E40AF">3.5</text>
+            <rect x="190" y="23" width="418" height="15" fill="#0D9488" />
+            <text x="616" y="35" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#115E59">9.5</text>
+          </g>
+        </svg>
+        <figcaption>基于两套仓库源码审查的 10 分制工程评估（高分代表该维度完成度更高）。两者在交互手感上均未达工业满血水平，各有显著短板。</figcaption>
+      </figure>
+    </section>
+
+    <!-- Section 1: Why FlowDeck Feels So Much Better (Asymmetric Split) -->
+    <section class="sec sec-rule grid-12">
+      <div class="split-left">
+        <h2>FlowDeck 好在哪里：为什么你一眼就觉得它远胜 Atlas</h2>
+        <p>FlowDeck 的优势不是“换了套暗色皮肤”，而是从设计系统、信息密度到端口语义都围绕<strong>工作流创作体验</strong>做了高度克制的一体化设计。</p>
+      </div>
+      <div class="split-right measure">
+        <h3>原生 Studio Dark 设计系统，而非补丁式换肤</h3>
+        <p>
+          FlowDeck 在 <code>src/index.css</code> 中建立了原生的暗色层级色阶（<code>#0F1117</code> / <code>#13161E</code> / <code>#181C26</code> / <code>#1D2230</code>），搭配 <code>Plus Jakarta Sans</code>、<code>Noto Sans SC</code> 与 <code>JetBrains Mono</code>，并在滑块数值、坐标和耗时上统一启用 <code>tabular-nums</code> 防抖。背景点阵网格（<code>App.tsx:906-911</code>）随视口缩放动态下限钳位（<code>Math.max(12, 24 * zoom)</code>），彻底避免缩小时的摩尔纹。
+        </p>
+
+        <h3>高辨识度的节点卡片与四层护套贝塞尔连线</h3>
+        <p>
+          在 <code>NodeCard.tsx</code> 中，节点用边框、阴影和 <code>z-index</code> 清晰区分默认态、选中态、执行态（天蓝外发光）与旁路态；6 种强类型端口（<code>IMAGE</code> / <code>TEXT</code> / <code>NUMBER</code> / <code>COLOR</code> / <code>DATA</code> / <code>ANY</code>）直接具名排布在卡片主体，用“空心未连、实心已连”即时反馈状态，拖拽时兼容端口放大发光。<code>ConnectionsLayer.tsx:67-145</code> 为每条边叠加四层 SVG <code>&lt;path&gt;</code>：14px 透明热区、深色外描边护套（解决交叉连线混叠）、主色贝塞尔曲线以及执行态白色流光虚线（并适配 <code>prefers-reduced-motion</code>）。
+        </p>
+
+        <h3>极度克制的信息架构与现代画布标配</h3>
+        <p>
+          <code>TopBar.tsx</code> 只留品牌、预设切换与运行三区，缩放和自动排版收敛在左下角紧凑胶囊（<code>CanvasToolbar.tsx</code>）。同时补齐了用户对现代节点画布的直觉期待：双击或右键空白处呼出即时检索的 <code>QuickAddMenu</code>、右下角 <code>Minimap</code>、一键自动排版、单入端口拉线自动覆盖旧边（ComfyUI 范式）以及拖拽 4px 网格量化。
+        </p>
+      </div>
+    </section>
+
+    <!-- Section 2: Where FlowDeck Fails (Open 2-Column Strip) -->
+    <section class="sec sec-rule">
+      <h2>FlowDeck 不好在哪里：光鲜表象下的工程硬伤与规模天花板</h2>
+      <p class="measure" style="margin-bottom: 28px;">
+        只要把节点规模拉高到几十个以上、换用笔记本触控板操作，或者直接执行 <code>vite build</code> 上线，FlowDeck 纯手搓架构的欠账就会立刻暴露。
+      </p>
+
+      <div class="two-col">
+        <div class="strip-item fd-top">
+          <h3><span class="severity">P0</span>生产构建内置示例图全部 404</h3>
+          <p><code>src/data/nodeRegistry.ts:14, 20, 26</code> 将内置图片硬编码为 <code>'/src/assets/images/...'</code> 字符串，既未使用 ES <code>import</code> 也未放入 <code>public/</code>。<code>vite dev</code> 下看似正常，一旦 <code>vite build</code> 打包，所有内置图像流水线均加载失败。</p>
+        </div>
+
+        <div class="strip-item fd-top">
+          <h3><span class="severity">性能炸弹</span>零 React.memo + 拖拽每帧同步写盘</h3>
+          <p>全仓组件无一使用 <code>React.memo</code>，平移/缩放触发整棵 <code>App</code> 树全量重渲染。更致命的是，拖拽单节点时每帧都会执行两次 <code>querySelectorAll('[data-port-anchor]')</code> + <code>getBoundingClientRect()</code> 强制重排，同时 <code>App.tsx:128-134</code> 对 <code>[graph]</code> <strong>无防抖同步执行 <code>JSON.stringify</code> 写入 <code>localStorage</code></strong>——一旦含 Base64 上传图，拖拽直接卡死主线程。</p>
+        </div>
+
+        <div class="strip-item fd-top">
+          <h3><span class="severity">手感硬伤</span>触控板双指滚动变成失控缩放</h3>
+          <p><code>App.tsx:593-612</code> 的 <code>onWheel</code> 忽略 <code>e.ctrlKey</code> 与滚轮幅度，所有滚动一律按 <code>1.09 / 0.92</code> 固定倍率缩放，且未用原生 <code>{ passive: false }</code>。同时工具栏放大/缩小未补偿视口中心（画面向左上角漂移），全站缺少框选/多选、端口磁吸与 <code>Space</code> 平移。</p>
+        </div>
+
+        <div class="strip-item fd-top">
+          <h3><span class="severity">语义漏洞</span>参数编辑不入撤销栈，且全图重算</h3>
+          <p>所有滑块、文本、颜色和重命名都走 <code>updateGraphSilent</code>（<code>App.tsx:397-417</code>），调完参数按 <code>Ctrl+Z</code> 会直接撤掉上一步连线。<code>canvasProcessor.ts:432-496</code> 缺乏脏标记缓存，微调末端字号也会串行重算整条图像管线并反复生成 Base64 DataURL；且无视口裁剪，超过 80–100 节点即明显劣化。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Table 1: Code-Level Comparison Matrix -->
+    <section class="sec sec-rule">
+      <h2>关键机制逐项代码对照</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>对比维度</th>
+              <th>FlowDeck 织流</th>
+              <th>Atlas Hybrid Canvas（v113）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>渲染管线</td>
+              <td>单一 <code>translate3d + scale</code> 层包裹全量 DOM 与 SVG；无视口裁剪、无 LOD</td>
+              <td>React Flow v12 DOM + <code>ChunkUnderlayCanvas</code> 同步 Canvas 2D；512px 分块 LRU 160 块瓦片池 + 6ms 帧预算 + <code>macro &lt; 32%</code> 零 DOM</td>
+            </tr>
+            <tr>
+              <td>连线路由</td>
+              <td>4 层 SVG 护套贝塞尔 + 流光动效；但锚点靠 DOM 反推，反向连线穿节点</td>
+              <td><code>ControllableEdge</code> 支持 12 个手动控制点 Catmull-Rom 样条、18px 热区、4px 防抖状态机与 28px 标签避让；但无自动避障，且 <code>macro</code> 态样式跳变</td>
+            </tr>
+            <tr>
+              <td>节点形态</td>
+              <td>轻量参数卡片 + 具名彩色端口 + 实时预览；复杂设置统一进右侧 <code>InspectorPanel</code></td>
+              <td>单一 <code>WidgetNode</code> 容器通过注册表塞入 500–960 行级重型微应用（PDF / Pi Agent / Git 看板），遍布 <code>nowheel</code> / <code>nodrag</code> 割裂画布</td>
+            </tr>
+            <tr>
+              <td>缩放与拖拽</td>
+              <td>鼠标中心滚轮缩放、拖拽 4px 网格量化；触控板体验崩坏、无多选、无端口磁吸</td>
+              <td><code>SmartNodeResizer</code> 四角等比/四边自由拉伸 + 伪元素扩大热区；拖拽态锁对象防闪烁；但快捷键仅 3 组（无 Space 平移/复制粘贴）</td>
+            </tr>
+            <tr>
+              <td>撤销与历史</td>
+              <td>内存 40 步快照；节点拖拽收尾单次入栈，但<strong>参数与名称修改完全不入栈</strong></td>
+              <td>L1 热内存 8 步 + L2 IndexedDB 50 步分级栈；但编辑标题/正文<strong>每次击键全量 <code>structuredClone</code></strong> 入栈，大画布易卡顿冲栈</td>
+            </tr>
+            <tr>
+              <td>存储协同安全</td>
+              <td>仅单图 <code>localStorage</code> + JSON 导入导出（缺完整性校验）；无 ErrorBoundary、无协同、无云端</td>
+              <td><code>Base + Overlay</code> 分层存储 + IndexedDB/<code>s3proxy</code> + 字段级 LWW CRDT/WS 协同 + 17 API 置空 Blob Worker 沙箱 + MCP Server + 233 单测</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Visual 2: Architecture Pipeline & Bottleneck SVG -->
+    <section class="sec sec-rule">
+      <figure>
+        <div class="fig-title">渲染与状态管线决定了上限：FlowDeck 卡在单层全量重绘，Atlas 建了双层分块却卡在 30 依赖胶水层</div>
+        <svg class="viz" viewBox="0 0 700 326" width="100%" role="img" aria-label="FlowDeck 与 Atlas 的状态与渲染管线架构对比">
+          <defs>
+            <marker id="arr-fd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB" />
+            </marker>
+            <marker id="arr-at" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488" />
+            </marker>
+            <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+            </marker>
+          </defs>
+
+          <!-- Lane 1: FlowDeck -->
+          <text x="0" y="22" font-size="14" font-weight="700" fill="#1E40AF">FlowDeck 织流（单层全量管线）</text>
+          <line x1="0" y1="32" x2="700" y2="32" stroke="#CBD5E1" stroke-width="1" />
+
+          <!-- Boxes FlowDeck -->
+          <rect x="0" y="48" width="142" height="62" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="71" y="74" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0F172A">App.tsx 单态</text>
+          <text x="71" y="94" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#475569">graph + viewport</text>
+
+          <line x1="142" y1="79" x2="176" y2="79" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arr-fd)" />
+
+          <rect x="180" y="48" width="160" height="62" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5" stroke-dasharray="4 3" />
+          <text x="260" y="74" text-anchor="middle" font-size="13.5" font-weight="600" fill="#991B1B">全树重渲染风暴</text>
+          <text x="260" y="94" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#7F1D1D">0 memo · 2x reflow</text>
+
+          <line x1="340" y1="79" x2="374" y2="79" stroke="#B91C1C" stroke-width="1.5" marker-end="url(#arr-warn)" />
+
+          <rect x="378" y="48" width="150" height="62" fill="#F8FAFC" stroke="#64748B" stroke-width="1.2" />
+          <text x="453" y="74" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0F172A">全量 DOM + SVG</text>
+          <text x="453" y="94" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#475569">无裁剪 · 无 LOD</text>
+
+          <line x1="528" y1="79" x2="554" y2="79" stroke="#B91C1C" stroke-width="1.5" marker-end="url(#arr-warn)" />
+
+          <rect x="558" y="48" width="142" height="62" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5" />
+          <text x="629" y="74" text-anchor="middle" font-size="13.5" font-weight="600" fill="#991B1B">每帧同步写盘</text>
+          <text x="629" y="94" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#7F1D1D">localStorage</text>
+
+          <!-- Lane 2: Atlas -->
+          <text x="0" y="156" font-size="14" font-weight="700" fill="#115E59">Atlas Hybrid Canvas（双层混合管线）</text>
+          <line x1="0" y1="166" x2="700" y2="166" stroke="#CBD5E1" stroke-width="1" />
+
+          <!-- State box -->
+          <rect x="0" y="198" width="146" height="74" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5" />
+          <text x="73" y="226" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0F172A">Base + Overlay</text>
+          <text x="73" y="246" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#475569">CRDT · IDB · S3</text>
+
+          <!-- Branch up to DOM -->
+          <path d="M 146 220 L 180 220 L 180 202 L 204 202" fill="none" stroke="#B91C1C" stroke-width="1.5" marker-end="url(#arr-warn)" />
+          <!-- Branch down to Canvas2D -->
+          <path d="M 146 250 L 180 250 L 180 278 L 204 278" fill="none" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arr-at)" />
+
+          <!-- Top branch: ReactFlow bottleneck -->
+          <rect x="208" y="176" width="214" height="54" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5" stroke-dasharray="4 3" />
+          <text x="315" y="199" text-anchor="middle" font-size="13.5" font-weight="600" fill="#991B1B">App.tsx 30 依赖同步层</text>
+          <text x="315" y="218" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#7F1D1D">内联回调击穿 WidgetNode memo</text>
+
+          <line x1="422" y1="203" x2="458" y2="203" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arr-at)" />
+
+          <rect x="462" y="176" width="238" height="54" fill="#F8FAFC" stroke="#0D9488" stroke-width="1.2" />
+          <text x="581" y="199" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0F172A">近/中景 React Flow DOM</text>
+          <text x="581" y="218" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#475569">三环裁剪 · 重型微应用割裂</text>
+
+          <!-- Bottom branch: Canvas2D tiles -->
+          <rect x="208" y="250" width="214" height="54" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5" />
+          <text x="315" y="273" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0F172A">ChunkManager + LRU 瓦片</text>
+          <text x="315" y="292" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#475569">512px 分区 · 6ms 帧预算</text>
+
+          <line x1="422" y1="277" x2="458" y2="277" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arr-at)" />
+
+          <rect x="462" y="250" width="238" height="54" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5" />
+          <text x="581" y="273" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0F172A">Canvas 2D 底图与全景层</text>
+          <text x="581" y="292" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#475569">直连 store 零 React 重绘</text>
+        </svg>
+        <figcaption>红色虚线框标示两套系统当前最核心的前端性能/复杂度瓶颈点。</figcaption>
+      </figure>
+    </section>
+
+    <!-- Section 3: Atlas Pros and Cons (2-Column Strip) -->
+    <section class="sec sec-rule">
+      <h2>重新审视 Atlas：好在哪里，又为什么把好底子做成了粗糙手感</h2>
+      <p class="measure" style="margin-bottom: 28px;">
+        Atlas 的底层工程投入远高于普通画布项目，甚至已经具备企业级大空间工作台的骨架；但 113 个版本持续堆叠功能与安全补丁，却长期忽视视觉系统与交互边界，最终造成了“工程极重、手感偏糙”的反差。
+      </p>
+
+      <div class="two-col">
+        <div class="strip-item at-top">
+          <h3><span class="severity-at">Atlas 强项</span>千级节点混合管线与精细底层控件</h3>
+          <p><code>ChunkUnderlayCanvas.tsx</code> 绕过 React 渲染周期直接订阅 React Flow <code>transform</code>；配合迟滞三档 LOD（<code>macro &lt; 32%</code> 时 0 DOM）、三环方向前瞻裁剪与 6ms 单帧瓦片烘焙预算，可承载数千节点并配备 <code>benchmark.ts</code> 压测。<code>SmartNodeResizer</code> 的四角等比/四边自由拉伸与伪元素热区、<code>ControllableEdge</code> 的 4px 防抖拖拽状态机与中文 IME 守卫、<code>placement.ts</code> 的螺旋寻空位防重叠都写得非常扎实。</p>
+        </div>
+
+        <div class="strip-item at-top">
+          <h3><span class="severity-at">Atlas 强项</span>生产级协同、存储与安全底座</h3>
+          <p>通过 <code>layeredStore.ts</code> 解耦权威底座与个人运行态，联动 IndexedDB 与 <code>s3proxy</code> 去重存储；<code>crdt.ts</code> 实现字段级 LWW 合并；<code>scriptSandbox.ts</code> 在一次性 Blob Worker 内不可写置空 17 个危险 API；内置 stdio MCP Server、<code>piMuxStream.ts</code> 多路复用 SSE（绕开 HTTP/1.1 6 连接限制）以及 38 组测试文件共 233 个用例。</p>
+        </div>
+
+        <div class="strip-item fd-top">
+          <h3><span class="severity">Atlas 硬伤</span>视觉失焦与重型微应用破坏画布连续性</h3>
+          <p><code>index.css:141-462</code> 用 320 行 <code>html.dark ... !important</code> 强行覆盖白底样式，缺乏统一设计语言。顶栏 <code>App.tsx:2680-2928</code> 塞入 16+ 个控件并直接暴露 <code>压测大地图</code>、<code>总节点/DOM/瓦片</code>、<code>保存（需 Key）</code>。端口只是无名 12px 圆点；卡片内嵌 500–960 行级重型块（<code>PiAgentBlock</code>、<code>PdfViewerBlock</code> 等）并遍布 <code>nowheel</code> / <code>nodrag</code>，滚轮缩放随时被卡片劫持。</p>
+        </div>
+
+        <div class="strip-item fd-top">
+          <h3><span class="severity">Atlas 硬伤</span>3,277 行上帝组件与高频交互欠账</h3>
+          <p><code>App.tsx</code> 胶合了四重状态，同步 <code>rfNodes</code> 的 <code>useEffect</code> 挂了 30 个依赖并传入内联回调，直接击穿 <code>WidgetNode</code> 的 <code>memo</code>。快捷键仅 3 组（无 <code>Space</code> 平移、无复制粘贴、无 <code>Esc</code>）；编辑标题/正文每次击键全量 <code>structuredClone</code> 入 Undo 栈；改背景注释必须去顶栏切模式；<code>macro</code> 全景态未裁剪边且忽略 <code>straight</code>/<code>step</code> 样式导致缩远跳变。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-Bleed Band: Actionable Roadmap -->
+    <section class="full-bleed">
+      <h2>如果目标是做出“既精致顺手、又能扛大场面”的画布</h2>
+      <p class="measure" style="margin-bottom: 24px;">
+        两条技术路线的改造成本截然不同：<strong>在 Atlas 的底座上重做设计系统与画布交互，远比把 FlowDeck 补齐到千级节点、CRDT 协同与安全沙箱便宜。</strong>
+      </p>
+
+      <div class="two-col">
+        <div>
+          <h3>路线 A：保留 Atlas 底座，吸收 FlowDeck 体验（推荐）</h3>
+          <ol class="clean-list">
+            <li><strong>重构视觉与顶栏信息架构</strong>：删掉 320 行 <code>!important</code> 暗黑补丁，改用原生语义 CSS Token；把压测、DOM 计数器、鉴权等开发者控件收进诊断面板，顶栏收敛到 3–4 个核心动作。</li>
+            <li><strong>拆解 3,277 行 <code>App.tsx</code> 并修复 Memo 击穿</strong>：用 Zustand 拆分画布态与运行态，去掉 30 依赖 <code>useEffect</code> 里的内联回调，同时为文本编辑 Undo 补齐 500ms 防抖与按字段增量快照。</li>
+            <li><strong>补齐现代画布交互与卡片瘦身</strong>：引入 <code>Minimap</code>、画布右键 <code>QuickAddMenu</code>、<code>Space</code> 平移与复制粘贴快捷键；将重型控件进一步收口为轻量预览卡片 + 右侧抽屉/外链，减少 <code>nowheel</code> 抢占；补齐具名彩色端口与 <code>macro</code> 边样式一致化。</li>
+          </ol>
+        </div>
+
+        <div>
+          <h3>路线 B：沿用 FlowDeck，补齐核心工程短板</h3>
+          <ol class="clean-list">
+            <li><strong>立刻修 P0/P1 阻断问题</strong>：把 <code>nodeRegistry.ts</code> 内置图改为 ES <code>import</code>；将 <code>localStorage</code> 写入防抖至 500ms 并剥离拖拽帧；去掉 <code>TopBar</code> Logo 无确认清空画布的误触。</li>
+            <li><strong>打破重渲染与计算瓶颈</strong>：拆分 Zustand Store 隔离 <code>viewport</code> 与 <code>graph</code>，全量组件加 <code>React.memo</code>，用数学公式取代每帧全量 DOM <code>getBoundingClientRect()</code>；图像引擎引入脏标记增量缓存与 <code>ImageBitmap</code> / <code>Blob URL</code>。</li>
+            <li><strong>补齐画布交互手感</strong>：用原生 <code>{ passive: false }</code> 区分触控板双指平移与 <code>ctrlKey</code> 捏合缩放；补齐参数防抖 Undo、框选多选、端口磁吸与视口裁剪。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pull Quote -->
+    <blockquote class="pull">
+      FlowDeck 做出了“让人想立刻上手创作”的画布表层，Atlas 造出了“能扛住千节点、多端协同与 Agent 沙箱”的画布地基——真正高质量的画布，必须同时拥有前者克制的交互美学与后者扎实的渲染和状态底座。
+      <div class="pull-sub">基于 FlowDeck（5,714 行）与 Atlas Hybrid Canvas v113（24,590 行）源码静态审计</div>
+    </blockquote>
+  </main>
+</body>
+</html>
