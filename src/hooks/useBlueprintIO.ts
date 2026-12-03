@@ -1,23 +1,18 @@
 /**
  * @file useBlueprintIO.ts
- * @description 蓝图 JSON 导出、外部导入（含脚本安全审计门禁）与 Chunk 深链复制 Hook。
+ * @description 蓝图 JSON 导出、外部本地/远端 `?blueprint=` 导入（统一经脚本安全审计门禁）与 Chunk 深链复制 Hook。
  */
 
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { applyOverlayToBase, createEmptyOverlay } from '../core/layeredStore';
+import {
+  fetchRemoteBlueprint,
+  normalizeBlueprintPayload,
+  parseRemoteBlueprintQuery,
+} from '../core/remoteBlueprint';
 import { auditBlueprintScripts } from '../core/scriptAudit';
-import type { BaseBlueprint, BlueprintNode, LocalOverlayState } from '../core/types';
-import type { ScriptConsoleEntry } from '../core/types';
+import type { BaseBlueprint, LocalOverlayState, ScriptConsoleEntry } from '../core/types';
 import type { TrustModalState } from './useRoomCollaboration';
-
-function toFiniteNum(raw: unknown): number | null {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  if (typeof raw === 'string' && raw.trim() !== '') {
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
 
 export interface UseBlueprintIOOptions {
   selfCid: string;
@@ -33,6 +28,10 @@ export interface UseBlueprintIOOptions {
   setUntrustedScriptKeys: Dispatch<SetStateAction<Set<string>>>;
   setTrustModalState: Dispatch<SetStateAction<TrustModalState>>;
   renderedScriptsRef: MutableRefObject<Set<string>>;
+  /** 是否在挂载时自动检测 `?blueprint=https://...` 参数（默认 true） */
+  enableRemoteQueryAutoLoad?: boolean;
+  /** 可选覆盖远端蓝图允许域名白名单 */
+  allowedRemoteBlueprintHosts?: readonly string[];
 }
 
 export function useBlueprintIO({
@@ -49,7 +48,42 @@ export function useBlueprintIO({
   setUntrustedScriptKeys,
   setTrustModalState,
   renderedScriptsRef,
+  enableRemoteQueryAutoLoad = true,
+  allowedRemoteBlueprintHosts,
 }: UseBlueprintIOOptions) {
+  const hasAutoLoadedRemoteRef = useRef(false);
+
+  const applyImportedBlueprint = useCallback(
+    (normalized: BaseBlueprint, sourceLabel: string) => {
+      pushHistory();
+      const entries = auditBlueprintScripts(normalized);
+      renderedScriptsRef.current.clear();
+      setScriptLogsByNode({});
+      setBase(normalized);
+      setOverlay(createEmptyOverlay());
+      setChunkSyncTick((t) => t + 1);
+      if (entries.length > 0) {
+        setUntrustedScriptKeys(new Set(entries.map((e) => e.key)));
+        setTrustModalState({ open: true, sourceLabel, entries });
+        setStatusLog(`已导入「${sourceLabel}」，检测到 ${entries.length} 条外部脚本已默认锁定等待审阅`);
+      } else {
+        setUntrustedScriptKeys(new Set());
+        setStatusLog(`已安全导入蓝图「${sourceLabel}」`);
+      }
+    },
+    [
+      pushHistory,
+      renderedScriptsRef,
+      setBase,
+      setChunkSyncTick,
+      setOverlay,
+      setScriptLogsByNode,
+      setStatusLog,
+      setTrustModalState,
+      setUntrustedScriptKeys,
+    ]
+  );
+
   const handleCopyChunkLink = useCallback(async () => {
     const { transform, width, height } = rfStore.getState();
     const [tx, ty, zoom] = transform;
@@ -90,82 +124,51 @@ export function useBlueprintIO({
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result || '')) as BaseBlueprint;
-          if (
-            !parsed ||
-            typeof parsed !== 'object' ||
-            !parsed.nodes ||
-            typeof parsed.nodes !== 'object' ||
-            Array.isArray(parsed.nodes)
-          ) {
-            setStatusLog('导入失败：JSON 缺少有效的 nodes 对象');
+          const parsed: unknown = JSON.parse(String(reader.result || ''));
+          const normalized = normalizeBlueprintPayload(parsed);
+          if (!normalized.ok) {
+            setStatusLog(`导入失败：${normalized.reason}`);
             return;
           }
-          const safeNodes: Record<string, BlueprintNode> = {};
-          for (const [nid, rawNode] of Object.entries(parsed.nodes as Record<string, Partial<BlueprintNode>>)) {
-            if (!rawNode || typeof rawNode !== 'object') continue;
-            safeNodes[nid] = {
-              ...rawNode,
-              id: typeof rawNode.id === 'string' && rawNode.id ? rawNode.id : nid,
-              x: toFiniteNum(rawNode.x) ?? 0,
-              y: toFiniteNum(rawNode.y) ?? 0,
-              width: Math.max(180, toFiniteNum(rawNode.width) ?? 280),
-              height: Math.max(100, toFiniteNum(rawNode.height) ?? 180),
-              title: typeof rawNode.title === 'string' ? rawNode.title : '未命名控件',
-              body: typeof rawNode.body === 'string' ? rawNode.body : '',
-              color: typeof rawNode.color === 'string' ? rawNode.color : '#2563EB',
-              defaultVars:
-                rawNode.defaultVars && typeof rawNode.defaultVars === 'object' ? rawNode.defaultVars : {},
-              rev: Number.isFinite(Number(rawNode.rev)) ? Number(rawNode.rev) : 1,
-              cid: typeof rawNode.cid === 'string' ? rawNode.cid : 'imported',
-            };
-          }
-          pushHistory();
-          const normalized: BaseBlueprint = {
-            version: Number(parsed.version) || 1,
-            chunkSize: Number(parsed.chunkSize) || 512,
-            nodes: safeNodes,
-            annotations:
-              parsed.annotations && typeof parsed.annotations === 'object' && !Array.isArray(parsed.annotations)
-                ? parsed.annotations
-                : {},
-            edges:
-              parsed.edges && typeof parsed.edges === 'object' && !Array.isArray(parsed.edges)
-                ? parsed.edges
-                : {},
-          };
-          const entries = auditBlueprintScripts(normalized);
-          renderedScriptsRef.current.clear();
-          setScriptLogsByNode({});
-          setBase(normalized);
-          setOverlay(createEmptyOverlay());
-          setChunkSyncTick((t) => t + 1);
-          if (entries.length > 0) {
-            setUntrustedScriptKeys(new Set(entries.map((e) => e.key)));
-            setTrustModalState({ open: true, sourceLabel: file.name, entries });
-            setStatusLog(`已导入「${file.name}」，检测到 ${entries.length} 条外部脚本已默认锁定等待审阅`);
-          } else {
-            setUntrustedScriptKeys(new Set());
-            setStatusLog(`已安全导入蓝图「${file.name}」`);
-          }
+          applyImportedBlueprint(normalized.blueprint, file.name);
         } catch {
           setStatusLog('导入失败：文件不是合法的 JSON 格式');
         }
       };
       reader.readAsText(file);
     },
-    [
-      pushHistory,
-      renderedScriptsRef,
-      setBase,
-      setChunkSyncTick,
-      setOverlay,
-      setScriptLogsByNode,
-      setStatusLog,
-      setTrustModalState,
-      setUntrustedScriptKeys,
-    ]
+    [applyImportedBlueprint, setStatusLog]
   );
 
-  return { handleCopyChunkLink, handleExportJSON, handleImportJSONFile };
+  const handleImportBlueprintFromUrl = useCallback(
+    async (rawUrl: string, overrideAllowedHosts?: readonly string[]): Promise<boolean> => {
+      setStatusLog(`正在拉取远端蓝图：${rawUrl}`);
+      const res = await fetchRemoteBlueprint(rawUrl, {
+        allowedHosts: overrideAllowedHosts ?? allowedRemoteBlueprintHosts,
+      });
+      if (!res.ok) {
+        setStatusLog(`远端蓝图加载失败：${res.reason}`);
+        return false;
+      }
+      applyImportedBlueprint(res.blueprint, res.sourceLabel);
+      return true;
+    },
+    [allowedRemoteBlueprintHosts, applyImportedBlueprint, setStatusLog]
+  );
+
+  useEffect(() => {
+    if (!enableRemoteQueryAutoLoad || hasAutoLoadedRemoteRef.current) return;
+    if (typeof window === 'undefined' || !window.location) return;
+    const remoteUrl = parseRemoteBlueprintQuery(window.location.search);
+    if (!remoteUrl) return;
+    hasAutoLoadedRemoteRef.current = true;
+    void handleImportBlueprintFromUrl(remoteUrl);
+  }, [enableRemoteQueryAutoLoad, handleImportBlueprintFromUrl]);
+
+  return {
+    handleCopyChunkLink,
+    handleExportJSON,
+    handleImportJSONFile,
+    handleImportBlueprintFromUrl,
+  };
 }

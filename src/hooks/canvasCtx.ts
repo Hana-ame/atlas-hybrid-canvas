@@ -111,3 +111,12 @@ export interface CanvasEdgeOpsCtx {
   setStatusLog: Dispatch<SetStateAction<string>>;
   setWidgetHistoryNodeId: Dispatch<SetStateAction<string | null>>;
 }
+
+/** useCanvasEdgeConnections 需要脚本校验/传播、插头清理以及连线选中/标签编辑态 setter */
+export interface CanvasEdgeConnectionsCtx extends CanvasNodeOpsCtx {
+  buildEdgeSnapshots: BuildEdgeSnapshots;
+  buildPeerSnapshots: BuildPeerSnapshots;
+  handleRemoveDanglingPlug: (plugId: string, edgeId: string) => void;
+  setEditingEdgeLabelId: Dispatch<SetStateAction<string | null>>;
+  setSelectedEdgeIds: Dispatch<SetStateAction<Set<string>>>;
+}
