@@ -55,8 +55,7 @@
 | `GET` | `/api/proxy/binary` | **带 Auth** | 限流 + 防 SSRF（需 `ENABLE_THIRD_PARTY_PROXY=true`） | 远程二进制代理（上限 50 MB，默认关闭返回 `403`） |
 | `POST` | `/api/storage/upload` | **带 Auth**（未设 secret 时匿名） | `atlas_session`（若开启） | 上传文件到 `s3proxy` 对象存储 |
 | `POST` | `/api/storage/fetch-url` | **带 Auth** | `STORAGE_FETCH_KEY`（需 `ENABLE_THIRD_PARTY_PROXY=true`） | 从远程 URL 拉取并转存到 S3（默认关闭返回 `403`） |
-| `POST` | `/api/pdf/upload`、`/api/pdf/unpack`、`/api/pdf/unpack-upload` | **带 Auth**（未设 secret 时匿名） | `atlas_session`（`unpack` 另受 SSRF 校验） | 上传或拉取 PDF（上限 50 MB）并拆页为 PNG |
-| `GET` | `/api/pdf/:id`、`/api/pdf/:id/meta`、`/api/pdf/:id/page/:page` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 读取原始 PDF、页数元数据或按 `?dpi=` 渲染 PNG |
+| `*` | `/api/pdf/*` | **已退役** | — | v116 起统一返回 `410 Gone`，PDF 拆页已迁至浏览器端 `unpackPdfBytesInBrowser()` |
 | `POST` | `/api/blueprint/publish`、`/api/rooms/<roomPath>/blueprint/publish` | **Admin** | `X-Blueprint-Save-Key`（+ 会话） | 发布房间权威底座蓝图并广播同步 |
 
 ## 核心特性
@@ -67,7 +66,7 @@
 4. **声明式流式 UI 与隔离脚本沙箱**：在一次性 Blob Web Worker（5 秒强杀 + 危险全局拦截）中通过 `vars.contents` 渲染文本、按钮、输入框与水平布局，支持 `widgets.create/connect/remove/get/vars`、`emit`、`broadcast` 与背景注释动态修改。
 5. **可控连线与画布内联标签编辑**：支持最多 12 个控制点（Centripetal Catmull-Rom，α = 0.5），近景 SVG 与全景 Canvas 共用同一几何实现；双击连线或标签原地编辑，兼容中文输入法。
 6. **权威底座、Agent Ops 与内置 MCP**：支持多房间隔离、单节点历史过滤与管理员回档；提供 `/api/agent/schema` 自省、`/api/ops` 原子批量写（含 `expectedRevision` 乐观锁与 `dryRun`）以及独立构建的 **stdio MCP Server**（`dist-server/mcp-server.mjs`）。
-7. **PDF 拆页、S3 存储与防 SSRF 代理**：内置 `pdftoppm` PDF 逐页光栅化；支持对接 `s3proxy` 提供 `/api/storage/*` 对象上传与访问；第三方出站代理（`/api/proxy`、`/api/proxy/binary`、`/api/storage/fetch-url`）默认关闭（`ENABLE_THIRD_PARTY_PROXY=false`），开启后执行 DNS 固定与私网/元数据 IP 拦截。
+7. **浏览器端 PDF 拆页、S3 存储与防 SSRF 代理**：PDF 逐页光栅化已在前端 `unpackPdfBytesInBrowser()` 完成（服务端 `/api/pdf/*` 已退役返回 `410 Gone`，不再依赖 `pdftoppm`）；支持对接 `s3proxy` 提供 `/api/storage/*` 对象上传与访问；第三方出站代理（`/api/proxy`、`/api/proxy/binary`、`/api/storage/fetch-url`）默认关闭（`ENABLE_THIRD_PARTY_PROXY=false`），开启后执行 DNS 固定与私网/元数据 IP 拦截。
 
 ## 快速开始
 
