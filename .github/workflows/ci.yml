@@ -50,6 +50,12 @@ jobs:
       - name: Run unit & roomServer tests
         run: npm test
 
+      # npm test 的 tests/*.test.ts 已包含这份文件，这里单独起一步是为了在
+      # Actions 里留下一条可见的 "Audit lock" 记录：delete rev 钳制与流式下载
+      # 这两条对外契约一旦被重构改回去，在时间线上能一眼定位。
+      - name: Audit lock tests (clamped delete rev & streaming storage)
+        run: npx tsx --test tests/auditLocks.test.ts
+
       - name: Build frontend
         run: npm run build
 
