@@ -553,3 +553,33 @@ test('roomServer: delete_node/delete_edge 客户端自报超大 rev 被上界钳
   const recovered = await a.waitFor((m: any) => m.t === 'upsert_node' && m.node?.title === 'recovered');
   assert.equal(recovered.node.rev, 2000);
 });
+
+test('roomServer: delete 广播帧携带服务端钳制后的 rev 与 cid，不原样回传客户端伪造值', async (t) => {
+  const { port, close } = await startRoomServer();
+  t.after(close);
+
+  const a = await connect(port, 'delete-broadcast-rev', 'cid-bad');
+  const b = await connect(port, 'delete-broadcast-rev', 'cid-b');
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+
+  a.send({ t: 'upsert_node', node: { id: 'n-del', rev: 5, cid: 'cid-bad', title: 'victim' } });
+  await b.waitFor((m: any) => m.t === 'upsert_node' && m.node?.id === 'n-del');
+
+  // 恶意客户端伪造一个几乎不可能被超越的未来 rev 与陌生 cid
+  a.send({ t: 'delete_node', id: 'n-del', rev: 999999999, cid: 'cid-forged' });
+
+  const frame = await b.waitFor((m: any) => m.t === 'delete_node' && m.id === 'n-del');
+  assert.equal(
+    frame.rev,
+    6,
+    '广播帧必须是服务端钳制后的 rev（baseRev 5 + 1），而不是客户端自报的 999999999'
+  );
+  assert.equal(frame.cid, 'cid-bad', '广播帧的 cid 应取握手期登记的身份，而不是帧体里伪造的值');
+
+  // 发送方依旧收不到自己的 delete 回显
+  const echoed = await a.collect(120);
+  assert.equal(echoed.some((m) => m.t === 'delete_node'), false, '发送方不应收到自己的 delete 回显');
+});
