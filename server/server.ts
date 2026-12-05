@@ -172,7 +172,7 @@ async function startServer() {
   // 原来的 base64 会把 15MB 膨胀成 20.00MB，正好撞上 express.json 的 limit，
   // 导致文件在进入路由前就被 413 掉。这里用 express.raw 精确接住 PDF 字节，
   // 体积按原始大小算，上限就是文件真实大小，不再有编码膨胀这层耦合。
-  // json 的 limit 也回落到常规的 1mb——它现在只承载 blueprint 这类小 JSON。
+  // json 的 limit 设为 10mb，足以承载大型协同画布 blueprint JSON。
   app.use('/api/storage/upload', express.raw({ type: '*/*', limit: PDF_UPLOAD_MAX_BYTES }));
   app.use(express.json({ limit: '10mb' }));
 

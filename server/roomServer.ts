@@ -168,7 +168,7 @@ class RoomState {
     return true;
   }
 
-  remove(kind: Collection, id: string, meta?: { rev?: number; cid?: string }): boolean {
+  remove(kind: Collection, id: string, meta?: { rev?: number; cid?: string }): { removed: boolean; rev: number; cid: string } {
     const bucket = this.data[kind];
     const tombs = this.tombstones[kind];
     const existing = bucket.get(id);
@@ -187,7 +187,8 @@ class RoomState {
       if (oldestId === undefined) break;
       tombs.delete(oldestId);
     }
-    return bucket.delete(id);
+    const removed = bucket.delete(id);
+    return { removed, rev: nextTomb.rev, cid: nextTomb.cid };
   }
 
   pruneTombstones(now = Date.now(), ttlMs = TOMBSTONE_TTL_MS): void {
@@ -448,9 +449,10 @@ export function attachRoomServer(
         // 服务端钳制 delete rev：RoomState.remove() 内部用 max(existing.rev, tombstone.rev)
         // 并限制 MAX_DELETE_REV_DELTA，恶意客户端伪造未来 rev 也无法压制后续合法写入。
         const delCid = typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : room.members.get(socket)?.cid;
-        state.remove(kind, id, { rev: typeof msg.rev === 'number' ? msg.rev : undefined, cid: delCid });
+        const clamped = state.remove(kind, id, { rev: typeof msg.rev === 'number' ? msg.rev : undefined, cid: delCid });
         schedulePersistRoom(room.name);
-        broadcast(room, msg, socket);
+        // 广播服务端钳制后的 rev/cid，防止恶意客户端伪造极大 rev 毒化在线对端本地 CRDT 墓碑
+        broadcast(room, { ...msg, rev: clamped.rev, cid: clamped.cid }, socket);
         return;
       }
       case 'hello':
@@ -599,6 +601,15 @@ export function attachRoomServer(
     const trustProxy =
       String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
       process.env.ATLAS_TRUST_PROXY === '1';
+    const rawSocketIp = String(req.socket.remoteAddress || '').trim();
+    const normSocketIp = rawSocketIp.startsWith('::ffff:') ? rawSocketIp.slice(7) : rawSocketIp;
+    const isTrustedPeer =
+      normSocketIp === '127.0.0.1' ||
+      normSocketIp === '::1' ||
+      normSocketIp.startsWith('127.') ||
+      normSocketIp.startsWith('10.') ||
+      normSocketIp.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(normSocketIp);
     const rawXff = Array.isArray(req.headers['x-forwarded-for'])
       ? req.headers['x-forwarded-for'].join(',')
       : String(req.headers['x-forwarded-for'] || '');
@@ -606,8 +617,8 @@ export function attachRoomServer(
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const fwd = trustProxy && xffParts.length > 0 ? xffParts[xffParts.length - 1] : '';
-    const clientIp = fwd || req.socket.remoteAddress || 'unknown';
+    const fwd = trustProxy && isTrustedPeer && xffParts.length > 0 ? xffParts[xffParts.length - 1] : '';
+    const clientIp = fwd || rawSocketIp || 'unknown';
     wss.handleUpgrade(req, socket, head, (ws) => {
       const room = join(roomName, ws, cid);
       if (!room) {

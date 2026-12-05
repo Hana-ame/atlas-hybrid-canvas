@@ -338,6 +338,47 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
         res.status(416).json({ ok: false, error: '仅支持标准单区间 Range 请求' });
         return;
       }
+      const sendCommonHeaders = (headers: Record<string, string>) => {
+        const isAdminWebPath = key.startsWith('uploads/web/');
+        const safe = resolveSafeDeliveryHeaders(headers['content-type'], isAdminWebPath);
+        res.setHeader('Content-Type', safe.contentType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', safe.disposition);
+        if (isAdminWebPath) {
+          res.setHeader('Content-Security-Policy', UPLOADS_WEB_CSP);
+        }
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (headers['content-length']) res.setHeader('Content-Length', headers['content-length']);
+        if (headers['content-range']) res.setHeader('Content-Range', headers['content-range']);
+        if (headers['etag']) res.setHeader('ETag', headers['etag']);
+        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+      };
+
+      if (typeof s3Client.getObjectStream === 'function') {
+        const streamed = await s3Client.getObjectStream(key, safeRange);
+        if (streamed.status === 404) {
+          streamed.abort();
+          res.status(404).json({ ok: false, error: '文件不存在' });
+          return;
+        }
+        if (streamed.status >= 400) {
+          streamed.abort();
+          res.status(streamed.status).end();
+          return;
+        }
+        sendCommonHeaders(streamed.headers);
+        res.status(streamed.status);
+        res.on('close', () => {
+          if (!res.writableEnded) streamed.abort();
+        });
+        streamed.stream.on('error', () => {
+          if (!res.headersSent) res.status(502).json({ ok: false, error: '读取 S3 存储失败' });
+          else res.destroy();
+        });
+        streamed.stream.pipe(res);
+        return;
+      }
+
       const obj = await s3Client.getObject(key, safeRange);
       if (obj.status === 404) {
         res.status(404).json({ ok: false, error: '文件不存在' });
@@ -347,18 +388,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
         res.status(obj.status).end();
         return;
       }
-      const isAdminWebPath = key.startsWith('uploads/web/');
-      const safe = resolveSafeDeliveryHeaders(obj.headers['content-type'], isAdminWebPath);
-      res.setHeader('Content-Type', safe.contentType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Disposition', safe.disposition);
-      if (isAdminWebPath) {
-        res.setHeader('Content-Security-Policy', UPLOADS_WEB_CSP);
-      }
-      res.setHeader('Accept-Ranges', 'bytes');
-      if (obj.headers['content-range']) res.setHeader('Content-Range', obj.headers['content-range']);
-      if (obj.headers['etag']) res.setHeader('ETag', obj.headers['etag']);
-      res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+      sendCommonHeaders(obj.headers);
       res.status(obj.status).send(obj.body);
     } catch (err) {
       console.error('[atlas] S3 getObject failed:', err);
