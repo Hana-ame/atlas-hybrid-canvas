@@ -18,6 +18,7 @@ import type { RoomBlueprintStore } from './fileStore';
 import { extractRoomPathFromWsPathname } from '../src/core/roomPath';
 import { mergeRecordFieldsLWW } from '../src/core/crdt';
 import { extractWsSubprotocolToken, parseCookieValue } from './authSession';
+import { isTrustedProxyPeer, normalizeIp, parseTrustedProxies } from './trustedProxy';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame';
 
 /**
@@ -448,7 +449,9 @@ export function attachRoomServer(
         }
         // 服务端钳制 delete rev：RoomState.remove() 内部用 max(existing.rev, tombstone.rev)
         // 并限制 MAX_DELETE_REV_DELTA，恶意客户端伪造未来 rev 也无法压制后续合法写入。
-        const delCid = typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : room.members.get(socket)?.cid;
+        // cid 同样以握手期登记的身份为准：帧体里的 cid 可被伪造，用它会给别人"栽赃"
+        // 墓碑归属，让对端把这次删除算到另一个客户端头上。
+        const delCid = room.members.get(socket)?.cid || (typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : undefined);
         const clamped = state.remove(kind, id, { rev: typeof msg.rev === 'number' ? msg.rev : undefined, cid: delCid });
         schedulePersistRoom(room.name);
         // 广播服务端钳制后的 rev/cid，防止恶意客户端伪造极大 rev 毒化在线对端本地 CRDT 墓碑
@@ -602,14 +605,11 @@ export function attachRoomServer(
       String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
       process.env.ATLAS_TRUST_PROXY === '1';
     const rawSocketIp = String(req.socket.remoteAddress || '').trim();
-    const normSocketIp = rawSocketIp.startsWith('::ffff:') ? rawSocketIp.slice(7) : rawSocketIp;
-    const isTrustedPeer =
-      normSocketIp === '127.0.0.1' ||
-      normSocketIp === '::1' ||
-      normSocketIp.startsWith('127.') ||
-      normSocketIp.startsWith('10.') ||
-      normSocketIp.startsWith('192.168.') ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(normSocketIp);
+    // 只信任环回对端与 ATLAS_TRUSTED_PROXIES 显式列出的 CIDR（与 pi-runner
+    // 的 PI_TRUSTED_PROXIES 同一策略）。不能默认信任 10/192.168/172.16 段：
+    // 容器网段里的任意进程都能伪造 X-Forwarded-For 绕过按 IP 的限流。
+    const trustedProxies = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
+    const isTrustedPeer = isTrustedProxyPeer(rawSocketIp, trustedProxies);
     const rawXff = Array.isArray(req.headers['x-forwarded-for'])
       ? req.headers['x-forwarded-for'].join(',')
       : String(req.headers['x-forwarded-for'] || '');
@@ -617,8 +617,8 @@ export function attachRoomServer(
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const fwd = trustProxy && isTrustedPeer && xffParts.length > 0 ? xffParts[xffParts.length - 1] : '';
-    const clientIp = fwd || rawSocketIp || 'unknown';
+    const fwd = trustProxy && isTrustedPeer && xffParts.length > 0 ? normalizeIp(xffParts[xffParts.length - 1]) : '';
+    const clientIp = fwd || normalizeIp(rawSocketIp) || 'unknown';
     wss.handleUpgrade(req, socket, head, (ws) => {
       const room = join(roomName, ws, cid);
       if (!room) {

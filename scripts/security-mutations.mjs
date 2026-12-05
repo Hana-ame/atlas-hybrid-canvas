@@ -136,19 +136,23 @@ for (let i = 0; i < selected.length; i += 1) {
   console.log(`[${i + 1}/${selected.length}] ${m.id} — ${m.security}`);
 
   if (!SNAPSHOTS.has(CSP_FILE)) SNAPSHOTS.set(CSP_FILE, readFileSync(CSP_FILE, 'utf-8'));
-  const original = SNAPSHOTS.get(CSP_FILE);
+  const rawCsp = SNAPSHOTS.get(CSP_FILE);
+  // Windows checkout 是 CRLF，变异体的 find 片段是 LF：不归一化则永远"跳过"。
+  const cspEol = rawCsp.includes('\r\n') ? '\r\n' : '\n';
+  const original = rawCsp.replace(/\r\n/g, '\n');
 
   if (!original.includes(m.find)) {
     console.log('  ⚠️  跳过：find 未命中（代码已变，需重新校准）');
     continue;
   }
-  writeFileSync(CSP_FILE, original.replace(m.find, m.replace), 'utf-8');
+  const mutatedCsp = original.replace(m.find, m.replace);
+  writeFileSync(CSP_FILE, cspEol === '\n' ? mutatedCsp : mutatedCsp.replace(/\n/g, cspEol), 'utf-8');
 
   let res;
   try {
     res = runTests();
   } finally {
-    writeFileSync(CSP_FILE, original, 'utf-8');
+    writeFileSync(CSP_FILE, rawCsp, 'utf-8');
   }
 
   if (res.status !== 0) {
