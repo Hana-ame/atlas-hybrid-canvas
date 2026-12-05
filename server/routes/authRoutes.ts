@@ -103,5 +103,4 @@ export function registerAuthRoutes(deps: AuthRoutesDeps): void {
     res.json({ ok: true, token, expiresInSec: ttlSec, mode: 'signed' });
   });
 
-  let lastRateSweepAt = Date.now();
 }

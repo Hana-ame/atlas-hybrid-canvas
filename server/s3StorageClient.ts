@@ -27,6 +27,13 @@ export interface S3GetResult {
   body: Buffer;
 }
 
+export interface S3StreamResult {
+  status: number;
+  headers: Record<string, string>;
+  stream: http.IncomingMessage;
+  abort: () => void;
+}
+
 const SAFE_SINGLE_RANGE_RE = /^bytes=(\d+-\d*|\d*-\d+)$/;
 
 export function sanitizeSingleRangeHeader(raw: string | undefined): string | undefined {
@@ -259,6 +266,67 @@ export class S3StorageClient {
     const extra: Record<string, string> = {};
     if (safeRange) extra['range'] = safeRange;
     return this.request('GET', key, {}, extra);
+  }
+
+  async getObjectStream(key: string, range?: string): Promise<S3StreamResult> {
+    await this.ensureBucket();
+    const safeRange = sanitizeSingleRangeHeader(range);
+    const extraHeaders: Record<string, string> = {};
+    if (safeRange) extraHeaders['range'] = safeRange;
+
+    const cleanKey = key.replace(/^\/+/, '');
+    const canonicalUri = cleanKey
+      ? `/${encodeS3Path(this.bucket)}/${encodeS3Path(cleanKey)}`
+      : `/${encodeS3Path(this.bucket)}`;
+    const payloadHash = sha256Hex(Buffer.alloc(0));
+    const signed = this.signHeaders('GET', canonicalUri, '', extraHeaders, payloadHash);
+    const isHttps = this.endpointUrl.protocol === 'https:';
+    const port = this.endpointUrl.port ? Number(this.endpointUrl.port) : isHttps ? 443 : 80;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (err: Error | null, res?: S3StreamResult) => {
+        if (settled) return;
+        settled = true;
+        if (err) reject(err);
+        else resolve(res!);
+      };
+      const reqFn = isHttps ? https.request : http.request;
+      const req = reqFn(
+        {
+          hostname: this.endpointUrl.hostname,
+          port,
+          method: 'GET',
+          path: canonicalUri,
+          headers: signed,
+          timeout: this.timeoutMs,
+        },
+        (res) => {
+          const declaredLen = Number(res.headers['content-length'] || 0);
+          if (Number.isFinite(declaredLen) && declaredLen > this.maxResponseBytes) {
+            res.destroy();
+            done(new Error('S3 object exceeds max response bytes'));
+            return;
+          }
+          const headers: Record<string, string> = {};
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (v !== undefined) headers[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v;
+          }
+          done(null, {
+            status: res.statusCode ?? 502,
+            headers,
+            stream: res,
+            abort: () => {
+              res.destroy();
+              req.destroy();
+            },
+          });
+        }
+      );
+      req.on('timeout', () => req.destroy(new Error('S3 request timeout')));
+      req.on('error', (err) => done(err));
+      req.end();
+    });
   }
 
   async deleteObject(key: string): Promise<boolean> {
