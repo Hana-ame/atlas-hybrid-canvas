@@ -118,10 +118,31 @@ async function startServer() {
     String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
     process.env.ATLAS_TRUST_PROXY === '1';
   const trustedProxies = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
+  if (trustProxy && trustedProxies.length === 0) {
+    // 这是最容易踩的坑：开了信任却没给白名单 → 没有任何对端被授权，所有客户端
+    // 塌缩成代理 IP 一个 key。表现为限流变全局（30 次/分钟全站共享），且口令渐进
+    // 锁定会一个人连错就把所有人锁住。静默降级比直接报错更难查，所以必须说出来。
+    console.warn(
+      '[Atlas] ATLAS_TRUST_PROXY=true 但 ATLAS_TRUSTED_PROXIES 为空：没有对端被授权，' +
+        '所有客户端将塌缩为代理 IP 这一个限流 key。host 模式请配置 ' +
+        'ATLAS_TRUSTED_PROXIES=127.0.0.1/32,::1（IPv6 只能写精确地址，不支持前缀长度）。'
+    );
+  }
+  // 只告警一次：漏配白名单时每个请求都会走到这里，逐次打印会把日志刷爆
+  let untrustedPeerWarned = false;
   const isTrustedProxyRequest = (req: express.Request): boolean => {
     if (!trustProxy) return false;
     const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
-    return isTrustedProxyPeer(rawSocketIp, trustedProxies);
+    const trusted = isTrustedProxyPeer(rawSocketIp, trustedProxies);
+    if (!trusted && !untrustedPeerWarned) {
+      untrustedPeerWarned = true;
+      console.warn(
+        `[Atlas] ATLAS_TRUST_PROXY=true，但对端 ${rawSocketIp || 'unknown'} 不在 ` +
+          'ATLAS_TRUSTED_PROXIES 内：该请求及后续同类请求都按代理 IP 计限流。' +
+          '若这就是你的 nginx，请把它的地址加进白名单。'
+      );
+    }
+    return trusted;
   };
   const corsAllowedOrigins = new Set(
     String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')

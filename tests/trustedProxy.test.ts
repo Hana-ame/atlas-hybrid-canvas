@@ -102,6 +102,29 @@ test('trustedProxy: resolveClientIp 只在对端可信时读头，CF 头优先�
     }),
     '198.51.100.2'
   );
+  // XFF 最右一跳同样必须是合法字面量：否则 abc / 带端口各自成为一个限流桶，
+  // 轮换垃圾值就能绕过限流
+  assert.equal(
+    resolveClientIp({ socketIp: '172.18.0.5', trusted: true, headers: { 'x-forwarded-for': 'garbage' } }),
+    '172.18.0.5'
+  );
+  assert.equal(
+    resolveClientIp({
+      socketIp: '172.18.0.5',
+      trusted: true,
+      headers: { 'x-forwarded-for': '1.1.1.1, 203.0.113.7:443' },
+    }),
+    '172.18.0.5'
+  );
+  // 最右一跳是合法 IPv6 时仍然采信
+  assert.equal(
+    resolveClientIp({
+      socketIp: '172.18.0.5',
+      trusted: true,
+      headers: { 'x-forwarded-for': '1.1.1.1, 2001:db8::1' },
+    }),
+    '2001:db8::1'
+  );
   // 什么头都没有 → socket IP
   assert.equal(resolveClientIp({ socketIp: '172.18.0.5', trusted: true, headers: {} }), '172.18.0.5');
 });

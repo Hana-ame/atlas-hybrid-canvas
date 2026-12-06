@@ -27,6 +27,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      # 版本文件 + 审查文件的机械门禁。AGENTS.md 要求每版两份都在，
+      # v116–v122 连续七次发布都没执行过 —— 光写文档约束不住，所以放这里。
+      # 放在装依赖之前：缺文件是排版级错误，没必要先花两分钟 npm ci。
+      - name: Changelog & review presence
+        run: node scripts/check-changelog.mjs
+
       # tests/pdfUnpack.test.ts 走 pdftoppm / mutool 真实渲染，runner 镜像不自带
       - name: Install PDF tooling
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils

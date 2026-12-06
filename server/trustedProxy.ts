@@ -43,7 +43,12 @@ export function parseIpLiteral(value: unknown): string | null {
   return normalizeIp(bare);
 }
 
-/** 读 `CF-Connecting-IP`；重复头（数组）视为不可信。 */
+/**
+ * 读 `CF-Connecting-IP`。
+ *
+ * 重复头（数组）时该头不可采信，返回 null —— 调用方会继续尝试 XFF 回退，
+ * 而不是把整条请求判为不可信。两者语义不同，这里的返回值只表示"这个头的值不可用"。
+ */
 export function readClientIpHeader(headers: Record<string, unknown> | undefined): string | null {
   if (!headers) return null;
   return parseIpLiteral(headers[CLIENT_IP_HEADER]);
@@ -54,7 +59,9 @@ export function readClientIpHeader(headers: Record<string, unknown> | undefined)
  *
  * 1. 对端不可信 → 一律 socket IP，转发头连读都不读；
  * 2. 对端可信 → 优先 `CF-Connecting-IP`（nginx 用 `$remote_addr` 覆写的单值头）；
- * 3. 兼容尚未升级的 nginx：退回 X-Forwarded-For 的最右一跳。
+ * 3. 兼容尚未升级的 nginx：退回 X-Forwarded-For 的最右一跳，且**同样要求是合法
+ *    IP 字面量** —— 否则 `abc`、`1.2.3.4:5678` 这类垃圾值会各自成为一个限流桶，
+ *    轮换垃圾值即可绕过限流。
  *
  * 单值头优先的原因是它没有"第几跳"的歧义，也不需要 split/join —— XFF 的
  * 右起索引在多层代理下极易算错，而这里一旦算错就是限流绕过。
@@ -75,7 +82,8 @@ export function resolveClientIp(options: {
     .map((part) => part.trim())
     .filter(Boolean);
   if (hops.length > 0) {
-    return normalizeIp(hops[hops.length - 1]) || 'unknown';
+    // 与 CF 头走同一个严格解析器：垃圾值不得成为限流 key
+    return parseIpLiteral(hops[hops.length - 1]) ?? peer;
   }
   return peer;
 }
