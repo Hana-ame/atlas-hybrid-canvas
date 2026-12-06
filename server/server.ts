@@ -39,7 +39,13 @@ import {
   type HttpFetcher,
 } from '../src/core/apiCore';
 import { resolveCspConfig } from './contentSecurityPolicy';
-import { isTrustedProxyPeer, normalizeIp, parseTrustedProxies, resolveClientIp } from './trustedProxy';
+import {
+  auditTrustedProxies,
+  isTrustedProxyPeer,
+  normalizeIp,
+  parseTrustedProxies,
+  resolveClientIp,
+} from './trustedProxy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,15 +123,31 @@ async function startServer() {
   const trustProxy =
     String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
     process.env.ATLAS_TRUST_PROXY === '1';
-  const trustedProxies = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
+  const parsedTrusted = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
+  const proxyAudit = auditTrustedProxies(parsedTrusted);
+  // 非法条目在运行期会被静默跳过（ipMatchesCidr 返回 false），所以必须在启动时说，
+  // 否则「白名单里写了 nginx 地址却不生效」只能靠抓包或翻限流日志才能发现。
+  for (const bad of proxyAudit.invalid) {
+    console.warn(`[Atlas] ATLAS_TRUSTED_PROXIES 条目「${bad.rule}」不会生效：${bad.reason}`);
+  }
+  for (const wide of proxyAudit.open) {
+    console.warn(
+      `[Atlas] ATLAS_TRUSTED_PROXIES 条目「${wide}」匹配所有对端：任何客户端都能伪造 ` +
+        'CF-Connecting-IP 自选限流 key，口令渐进锁定同时失效。仅调试时这样配。'
+    );
+  }
+  const trustedProxies = proxyAudit.valid;
   if (trustProxy && trustedProxies.length === 0) {
     // 这是最容易踩的坑：开了信任却没给白名单 → 没有任何对端被授权，所有客户端
     // 塌缩成代理 IP 一个 key。表现为限流变全局（30 次/分钟全站共享），且口令渐进
     // 锁定会一个人连错就把所有人锁住。静默降级比直接报错更难查，所以必须说出来。
+    const why = proxyAudit.invalid.length > 0
+      ? `（${proxyAudit.invalid.length} 条条目语法非法，见上）`
+      : '为空';
     console.warn(
-      '[Atlas] ATLAS_TRUST_PROXY=true 但 ATLAS_TRUSTED_PROXIES 为空：没有对端被授权，' +
+      `[Atlas] ATLAS_TRUST_PROXY=true 但 ATLAS_TRUSTED_PROXIES ${why}：没有对端被授权，` +
         '所有客户端将塌缩为代理 IP 这一个限流 key。host 模式请配置 ' +
-        'ATLAS_TRUSTED_PROXIES=127.0.0.1/32,::1（IPv6 只能写精确地址，不支持前缀长度）。'
+        'ATLAS_TRUSTED_PROXIES=127.0.0.1/32,::1。'
     );
   }
   // 只告警一次：漏配白名单时每个请求都会走到这里，逐次打印会把日志刷爆

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  auditTrustedProxies,
   ipMatchesCidr,
   isLoopbackIp,
   isTrustedProxyPeer,
@@ -77,6 +78,48 @@ test('trustedProxy: IPv4-mapped 的任意写法都折叠到同一条 IPv4 规则
   // 不是 mapped 的 IPv6 不得被折叠成 IPv4
   assert.equal(ipMatchesCidr('::2:0:0', '0.0.0.2'), false);
   assert.equal(ipMatchesCidr('64:ff9b::1.2.3.4', '1.2.3.4'), false);
+});
+
+test('trustedProxy: auditTrustedProxies 挑出非法条目与「信任所有对端」的条目', () => {
+  const audit = auditTrustedProxies([
+    '172.16.0.0/12',
+    ' 2001:db8::/32 ',
+    '127.0.0.1',
+    'localhost', // 域名不是 IP 字面量
+    '1.2.3.4/64', // IPv4 写了 IPv6 的前缀长度
+    'fd00::/129', // 前缀越界
+    '1.2.3.256/24', // 非法八位组
+    '::ffff:1.2.3.4/128', // 折叠成 v4 后 /128 越界
+    '10.0.0.0/8x', // 前缀不是数字
+    '0.0.0.0/0',
+    '::/0',
+    '   ',
+  ]);
+  assert.deepEqual(audit.valid, ['172.16.0.0/12', '2001:db8::/32', '127.0.0.1', '0.0.0.0/0', '::/0']);
+  assert.deepEqual(audit.open, ['0.0.0.0/0', '::/0']);
+  assert.deepEqual(
+    audit.invalid.map((i) => i.rule),
+    ['localhost', '1.2.3.4/64', 'fd00::/129', '1.2.3.256/24', '::ffff:1.2.3.4/128', '10.0.0.0/8x']
+  );
+  // 原因要能直接照着改：说清是族不对、越界，还是写法有问题
+  assert.match(audit.invalid[0].reason, /不是 IP 字面量/);
+  assert.match(audit.invalid[1].reason, /IPv4.*\/32/s);
+  assert.match(audit.invalid[2].reason, /\/128/);
+  assert.match(audit.invalid[3].reason, /不是 IP 字面量/);
+  assert.match(audit.invalid[4].reason, /mapped|点分/);
+  assert.match(audit.invalid[5].reason, /前缀/);
+});
+
+test('trustedProxy: 校验与匹配同源 —— audit 判合法的规则不会「永不命中」', () => {
+  // 这三条是历史上真实踩过的写法：mapped 带 /128、IPv4 写 IPv6 前缀、域名
+  assert.deepEqual(auditTrustedProxies(['::ffff:1.2.3.4']).invalid, []);
+  assert.equal(ipMatchesCidr('1.2.3.4', '::ffff:1.2.3.4'), true);
+  assert.deepEqual(auditTrustedProxies(['10.0.0.0/8']).invalid, []);
+  assert.equal(ipMatchesCidr('10.1.2.3', '10.0.0.0/8'), true);
+  // 非法规则在匹配侧同样显式拒绝，而不是碰巧返回 false
+  assert.equal(ipMatchesCidr('2001:db8::1', 'fd00::/129'), false);
+  assert.equal(ipMatchesCidr('1.2.3.4', '1.2.3.0/64'), false);
+  assert.equal(ipMatchesCidr('1.2.3.4', 'localhost'), false);
 });
 
 test('trustedProxy: 未配置白名单时谁都不信，环回也不额外放水', () => {
