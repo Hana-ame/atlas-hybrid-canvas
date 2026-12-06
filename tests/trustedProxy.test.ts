@@ -6,6 +6,8 @@ import {
   isTrustedProxyPeer,
   normalizeIp,
   parseTrustedProxies,
+  readClientIpHeader,
+  resolveClientIp,
 } from '../server/trustedProxy.ts';
 
 test('trustedProxy: normalizeIp 剥离 IPv4-mapped 前缀与 IPv6 zone id', () => {
@@ -34,24 +36,72 @@ test('trustedProxy: ipMatchesCidr 支持单 IP、CIDR 与非法输入拒绝', ()
   assert.equal(ipMatchesCidr('not-an-ip', '10.0.0.0/8'), false);
 });
 
-test('trustedProxy: 未配置白名单时只有环回可信，容器网段不再隐式可信', () => {
+test('trustedProxy: 未配置白名单时谁都不信，环回也不额外放水', () => {
   const none = parseTrustedProxies(undefined);
   assert.deepEqual(none, []);
-  assert.equal(isTrustedProxyPeer('127.0.0.1', none), true);
-  assert.equal(isTrustedProxyPeer('::1', none), true);
-  // 这三个正是容器网段：默认信任它们等于让同网段任意进程伪造 XFF
+  // 本机任意进程都能连 8787 并伪造 CF-Connecting-IP，与远端攻击者能力相同
+  assert.equal(isTrustedProxyPeer('127.0.0.1', none), false);
+  assert.equal(isTrustedProxyPeer('::1', none), false);
+  // 这三个正是容器网段：默认信任它们等于让同网段任意进程伪造转发头
   assert.equal(isTrustedProxyPeer('10.0.0.7', none), false);
   assert.equal(isTrustedProxyPeer('192.168.1.7', none), false);
   assert.equal(isTrustedProxyPeer('172.18.0.7', none), false);
 });
 
-test('trustedProxy: 显式 CIDR 白名单只放行命中项', () => {
+test('trustedProxy: 显式 CIDR 白名单只放行命中项，环回需要显式授权', () => {
   const list = parseTrustedProxies(' 172.16.0.0/12 , 203.0.113.9 ,, ');
   assert.deepEqual(list, ['172.16.0.0/12', '203.0.113.9']);
   assert.equal(isTrustedProxyPeer('172.18.0.7', list), true);
   assert.equal(isTrustedProxyPeer('203.0.113.9', list), true);
   assert.equal(isTrustedProxyPeer('203.0.113.10', list), false);
   assert.equal(isTrustedProxyPeer('198.51.100.1', list), false);
-  // 环回白名单关闭也仍然可信，避免本机探活被当成公网来源
-  assert.equal(isTrustedProxyPeer('127.0.0.1', list), true);
+  // 环回不在白名单里就不算可信；host 模式部署必须自己写进去
+  assert.equal(isTrustedProxyPeer('127.0.0.1', list), false);
+  const withLoopback = parseTrustedProxies('127.0.0.1/32,::1');
+  assert.equal(isTrustedProxyPeer('127.0.0.1', withLoopback), true);
+  assert.equal(isTrustedProxyPeer('::1', withLoopback), true);
+  assert.equal(isTrustedProxyPeer('127.5.0.1', withLoopback), false);
+});
+
+test('trustedProxy: readClientIpHeader 只接受单个 IP 字面量', () => {
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': '203.0.113.7' }), '203.0.113.7');
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': '  ::ffff:203.0.113.7 ' }), '203.0.113.7');
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': '[2001:db8::1]' }), '2001:db8::1');
+  // 逗号多值 / 域名 / 带端口 / 重复头，一律不接受
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': '203.0.113.7, 10.0.0.1' }), null);
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': 'evil.example.com' }), null);
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': '203.0.113.7:443' }), null);
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': ['203.0.113.7', '10.0.0.1'] }), null);
+  assert.equal(readClientIpHeader({ 'cf-connecting-ip': '' }), null);
+  assert.equal(readClientIpHeader({}), null);
+  assert.equal(readClientIpHeader(undefined), null);
+});
+
+test('trustedProxy: resolveClientIp 只在对端可信时读头，CF 头优先于 XFF', () => {
+  // 对端不可信：连读都不读，直接 socket IP
+  assert.equal(
+    resolveClientIp({ socketIp: '198.51.100.7', trusted: false, headers: { 'cf-connecting-ip': '203.0.113.9' } }),
+    '198.51.100.7'
+  );
+  assert.equal(resolveClientIp({ socketIp: '::ffff:127.0.0.1', trusted: false }), '127.0.0.1');
+  // 对端可信：单值 CF 头赢过 XFF 链
+  assert.equal(
+    resolveClientIp({
+      socketIp: '172.18.0.5',
+      trusted: true,
+      headers: { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '1.1.1.1, 198.51.100.2' },
+    }),
+    '203.0.113.9'
+  );
+  // CF 头非法 → 退回 XFF 最右一跳
+  assert.equal(
+    resolveClientIp({
+      socketIp: '172.18.0.5',
+      trusted: true,
+      headers: { 'cf-connecting-ip': 'garbage', 'x-forwarded-for': '1.1.1.1, 198.51.100.2' },
+    }),
+    '198.51.100.2'
+  );
+  // 什么头都没有 → socket IP
+  assert.equal(resolveClientIp({ socketIp: '172.18.0.5', trusted: true, headers: {} }), '172.18.0.5');
 });

@@ -39,7 +39,7 @@ import {
   type HttpFetcher,
 } from '../src/core/apiCore';
 import { resolveCspConfig } from './contentSecurityPolicy';
-import { isTrustedProxyPeer, normalizeIp, parseTrustedProxies } from './trustedProxy';
+import { isTrustedProxyPeer, normalizeIp, parseTrustedProxies, resolveClientIp } from './trustedProxy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -168,22 +168,12 @@ async function startServer() {
     next();
   });
 
-  const getRealClientIp = (req: express.Request): string => {
-    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
-    if (isTrustedProxyRequest(req)) {
-      const rawXff = Array.isArray(req.headers['x-forwarded-for'])
-        ? req.headers['x-forwarded-for'].join(',')
-        : String(req.headers['x-forwarded-for'] || '');
-      const xffParts = rawXff
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean);
-      if (xffParts.length > 0) {
-        return normalizeIp(xffParts[xffParts.length - 1]) || 'unknown';
-      }
-    }
-    return normalizeIp(rawSocketIp) || 'unknown';
-  };
+  const getRealClientIp = (req: express.Request): string =>
+    resolveClientIp({
+      socketIp: String(req.socket?.remoteAddress || ''),
+      trusted: isTrustedProxyRequest(req),
+      headers: req.headers as Record<string, unknown>,
+    });
   app.disable('x-powered-by');
   // PDF 上传改成直接传二进制（Content-Type: application/pdf），不再走 base64 JSON。
   // 原来的 base64 会把 15MB 膨胀成 20.00MB，正好撞上 express.json 的 limit，
