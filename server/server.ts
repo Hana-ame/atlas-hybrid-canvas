@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,7 @@ import {
   type HttpFetcher,
 } from '../src/core/apiCore';
 import { resolveCspConfig } from './contentSecurityPolicy';
+import { isTrustedProxyPeer, normalizeIp, parseTrustedProxies } from './trustedProxy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -115,9 +117,12 @@ async function startServer() {
   const trustProxy =
     String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
     process.env.ATLAS_TRUST_PROXY === '1';
-  if (trustProxy) {
-    app.set('trust proxy', 1);
-  }
+  const trustedProxies = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
+  const isTrustedProxyRequest = (req: express.Request): boolean => {
+    if (!trustProxy) return false;
+    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
+    return isTrustedProxyPeer(rawSocketIp, trustedProxies);
+  };
   const corsAllowedOrigins = new Set(
     String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')
       .split(',')
@@ -164,8 +169,20 @@ async function startServer() {
   });
 
   const getRealClientIp = (req: express.Request): string => {
-    const remote = req.socket.remoteAddress || '';
-    return req.ip || remote || 'unknown';
+    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
+    if (isTrustedProxyRequest(req)) {
+      const rawXff = Array.isArray(req.headers['x-forwarded-for'])
+        ? req.headers['x-forwarded-for'].join(',')
+        : String(req.headers['x-forwarded-for'] || '');
+      const xffParts = rawXff
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (xffParts.length > 0) {
+        return normalizeIp(xffParts[xffParts.length - 1]) || 'unknown';
+      }
+    }
+    return normalizeIp(rawSocketIp) || 'unknown';
   };
   app.disable('x-powered-by');
   // PDF 上传改成直接传二进制（Content-Type: application/pdf），不再走 base64 JSON。
@@ -345,7 +362,7 @@ async function startServer() {
           method: opts.method,
           headers: reqHeaders,
           lookup: pinnedLookup as unknown as typeof import('node:dns').lookup,
-          ...(isHttps ? { servername: lookupHost } : {}),
+          ...(isHttps && net.isIP(lookupHost) === 0 ? { servername: lookupHost } : {}),
         },
         (res) => {
           const contentLen = Number(res.headers['content-length'] || 0);
@@ -669,7 +686,7 @@ async function startServer() {
   };
 
   const verifySaveKey = (providedKey: string): boolean => Boolean(blueprintSaveKey && verifyTimingSafeKey(blueprintSaveKey, providedKey));
-  registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
+  registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, isTrustedProxyRequest, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
   registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, blueprintSaveKey, verifyTimingSafeKey, getRealClientIp });
   registerAgentRoutes({ app, noAuth, getRoomServer: () => roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey, checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, verifyTimingSafeKey, verifySaveKey, verifyProxyClientToken, extractRequestProxyToken, requireClientAuth });
   for (const routePath of [

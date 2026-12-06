@@ -56,6 +56,11 @@ jobs:
       - name: Audit lock tests (clamped delete rev & streaming storage)
         run: npx tsx --test tests/auditLocks.test.ts
 
+      # 会话鉴权的两条对外契约：口令渐进锁定（4 次失败 → 429 + Retry-After）与
+      # "只信任可信代理注入的身份头"。单独起一步同样是为了在 Actions 时间线上可见。
+      - name: Audit lock tests (session lockout & trusted-proxy header gating)
+        run: npx tsx --test tests/sessionAuthGuard.test.ts
+
       - name: Build frontend
         run: npm run build
 
