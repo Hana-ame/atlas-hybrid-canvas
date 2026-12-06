@@ -14,6 +14,12 @@ test('trustedProxy: normalizeIp 剥离 IPv4-mapped 前缀与 IPv6 zone id', () =
   assert.equal(normalizeIp('::ffff:10.1.2.3'), '10.1.2.3');
   assert.equal(normalizeIp('fe80::1%eth0'), 'fe80::1');
   assert.equal(normalizeIp('  192.168.1.5  '), '192.168.1.5');
+  // 十六进制形态的 IPv4-mapped 同样是「某个 IPv4」，不能只切 7 个字符
+  assert.equal(normalizeIp('::ffff:7f00:1'), '127.0.0.1');
+  assert.equal(normalizeIp('::FFFF:AC12:5'), '172.18.0.5');
+  assert.equal(normalizeIp('::ffff:0:1'), '0.0.0.1');
+  // 不是 IPv4-mapped 的 IPv6 原样保留
+  assert.equal(normalizeIp('::2:0:0'), '::2:0:0');
 });
 
 test('trustedProxy: isLoopbackIp 只认 127/8 与 ::1', () => {
@@ -34,6 +40,43 @@ test('trustedProxy: ipMatchesCidr 支持单 IP、CIDR 与非法输入拒绝', ()
   assert.equal(ipMatchesCidr('1.2.3.4', '0.0.0.0/0'), true);
   assert.equal(ipMatchesCidr('1.2.3.4', '10.0.0.0/33'), false);
   assert.equal(ipMatchesCidr('not-an-ip', '10.0.0.0/8'), false);
+});
+
+test('trustedProxy: ipMatchesCidr 支持 IPv6 CIDR（128-bit）', () => {
+  // /64 是容器与主机最常见的一档。32 位掩码在这里必然算错：要么丢掉高 96 位，
+  // 要么把整个前缀当成「精确匹配」，两种都会让白名单静默失效。
+  assert.equal(ipMatchesCidr('2001:db8:1:2::5', '2001:db8:1:2::/64'), true);
+  assert.equal(ipMatchesCidr('2001:db8:1:3::5', '2001:db8:1:2::/64'), false);
+  // 压缩写法与完整写法必须等价
+  assert.equal(ipMatchesCidr('2001:0db8:0000:0000:0000:0000:0000:0005', '2001:db8::/32'), true);
+  assert.equal(ipMatchesCidr('2001:db8::1', '0:0:0:0:0:0:0:1'), false);
+  assert.equal(ipMatchesCidr('::1', '0:0:0:0:0:0:0:1'), true);
+  // 非 8 对齐的前缀：ULA /7、link-local /10 都横跨多个 /64
+  assert.equal(ipMatchesCidr('fc00::1', 'fc00::/7'), true);
+  assert.equal(ipMatchesCidr('fd12:3456::1', 'fc00::/7'), true);
+  assert.equal(ipMatchesCidr('fe80::1', 'fe80::/10'), true);
+  assert.equal(ipMatchesCidr('fec0::1', 'fc00::/7'), false);
+  // /128 与 /0 两端
+  assert.equal(ipMatchesCidr('2001:db8::1', '2001:db8::1/128'), true);
+  assert.equal(ipMatchesCidr('2001:db8::1', '2001:db8::2/128'), false);
+  assert.equal(ipMatchesCidr('2001:db8::1', '::/0'), true);
+  // 地址族不相通：v4 规则不放行 v6，v6 规则不放行 v4
+  assert.equal(ipMatchesCidr('2001:db8::1', '0.0.0.0/0'), false);
+  assert.equal(ipMatchesCidr('1.2.3.4', '::/0'), false);
+  // 前缀越界与跨族前缀按非法配置拒绝，不当成 /32
+  assert.equal(ipMatchesCidr('2001:db8::1', '2001:db8::/129'), false);
+  assert.equal(ipMatchesCidr('1.2.3.4', '1.2.3.0/64'), false);
+  assert.equal(ipMatchesCidr('2001:db8::1', '1.2.3.0/24'), false);
+});
+
+test('trustedProxy: IPv4-mapped 的任意写法都折叠到同一条 IPv4 规则', () => {
+  assert.equal(ipMatchesCidr('::ffff:127.0.0.1', '127.0.0.1/32'), true);
+  assert.equal(ipMatchesCidr('::ffff:7f00:1', '127.0.0.1'), true);
+  assert.equal(ipMatchesCidr('::FFFF:7f00:1', '127.0.0.1/32'), true);
+  assert.equal(ipMatchesCidr('::ffff:ac12:5', '172.16.0.0/12'), true);
+  // 不是 mapped 的 IPv6 不得被折叠成 IPv4
+  assert.equal(ipMatchesCidr('::2:0:0', '0.0.0.2'), false);
+  assert.equal(ipMatchesCidr('64:ff9b::1.2.3.4', '1.2.3.4'), false);
 });
 
 test('trustedProxy: 未配置白名单时谁都不信，环回也不额外放水', () => {
@@ -61,6 +104,12 @@ test('trustedProxy: 显式 CIDR 白名单只放行命中项，环回需要显式
   assert.equal(isTrustedProxyPeer('127.0.0.1', withLoopback), true);
   assert.equal(isTrustedProxyPeer('::1', withLoopback), true);
   assert.equal(isTrustedProxyPeer('127.5.0.1', withLoopback), false);
+  // IPv6 白名单同样按 128 位前缀生效（旧实现里 prefix > 32 直接 false，等于永不命中）
+  const withV6 = parseTrustedProxies('fd00::/8,2001:db8:1:2::/64');
+  assert.equal(isTrustedProxyPeer('fd00::5', withV6), true);
+  assert.equal(isTrustedProxyPeer('2001:db8:1:2::9', withV6), true);
+  assert.equal(isTrustedProxyPeer('2001:db8:1:3::9', withV6), false);
+  assert.equal(isTrustedProxyPeer('172.18.0.7', withV6), false);
 });
 
 test('trustedProxy: readClientIpHeader 只接受单个 IP 字面量', () => {
