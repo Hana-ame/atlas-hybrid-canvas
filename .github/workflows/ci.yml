@@ -33,6 +33,18 @@ jobs:
       - name: Changelog & review presence
         run: node scripts/check-changelog.mjs
 
+      - name: Forbid any changelog.md file (case-insensitive)
+        run: |
+          found=$(find . -path './.git' -prune -o -path './node_modules' -prune -o -iname 'changelog.md' -print)
+          if [ -n "$found" ]; then
+            echo "::error::Forbidden changelog.md file(s) found (move into changelog/<version>.md):"
+            echo "$found"
+            exit 1
+          fi
+
+      - name: Gate/feature boundary check
+        run: node scripts/check-gate-boundary.mjs
+
       # tests/pdfUnpack.test.ts 走 pdftoppm / mutool 真实渲染，runner 镜像不自带
       - name: Install PDF tooling
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils

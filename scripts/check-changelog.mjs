@@ -71,12 +71,23 @@ for (const f of reviewFiles) {
   }
 }
 
-// AGENTS.md：changelog/ 之外不得写变更日志，也不建索引
-for (const stray of ['CHANGELOG.md', 'CHANGES.md', 'HISTORY.md', 'changelog/README.md']) {
+// AGENTS.md：仓库任意位置不得出现任何名为 changelog.md（忽略大小写）的文件，也不建索引
+for (const stray of ['CHANGES.md', 'HISTORY.md', 'changelog/README.md']) {
   if (fs.existsSync(path.join(root, stray))) {
     problems.push(`changelog/ 之外不允许有变更日志或索引：${stray}`);
   }
 }
+function walkForChangelogMd(dir) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === 'dist' || ent.name === 'dist-server') continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkForChangelogMd(full);
+    else if (ent.name.toLowerCase() === 'changelog.md') {
+      problems.push(`禁止出现任何名为 changelog.md 的文件（忽略大小写）：${path.relative(root, full)}`);
+    }
+  }
+}
+walkForChangelogMd(root);
 
 if (problems.length > 0) {
   for (const p of problems) console.error(`✗ ${p}`);

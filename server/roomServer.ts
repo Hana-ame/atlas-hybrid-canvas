@@ -17,8 +17,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { RoomBlueprintStore } from './fileStore';
 import { extractRoomPathFromWsPathname } from '../src/core/roomPath';
 import { mergeRecordFieldsLWW } from '../src/core/crdt';
-import { extractWsSubprotocolToken, parseCookieValue } from './authSession';
-import { isTrustedProxyPeer, parseTrustedProxies, resolveClientIp } from './trustedProxy';
+import { createDefaultWsUpgradeAuthorizer } from './gate';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame';
 
 /**
@@ -92,7 +91,6 @@ interface Room {
 const MAX_ROOMS = 64;
 const MAX_MEMBERS_PER_ROOM = 32;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024; // 协同房间单帧 4MB，够放下整份 blueprint
-const MAX_DELETE_REV_DELTA = 1000; // 限制客户端自报 delete rev 上界，防止极大 rev 墓碑长期压制
 const MAX_RECORDS_PER_COLLECTION = 5000; // 每个集合最多 5000 条，超出拒绝写入
 const MAX_STRING_FIELD = 512 * 1024; // 单字段（正文/脚本）上限
 const HEARTBEAT_MS = 30_000;
@@ -263,7 +261,8 @@ export function attachRoomServer(
   rpcHandler?: RpcHandler,
   _persistDir?: string,
   verifyToken?: (token: string) => boolean,
-  getRoomStore?: (roomName: string) => RoomBlueprintStore
+  getRoomStore?: (roomName: string) => RoomBlueprintStore,
+  authorizeWsUpgrade?: (req: IncomingMessage) => { ok: true; clientIp: string } | { ok: false; status: 401 | 403 }
 ): RoomServerHandle {
   const rooms = new Map<string, Room>();
   const states = new Map<string, RoomState>();
@@ -559,39 +558,15 @@ export function attachRoomServer(
       return;
     }
 
-    // P1-1: 浏览器 WebSocket 握手必须校验 Origin（与 Host 同源或命中 ATLAS_CORS_ALLOWED_ORIGINS 白名单）
-    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
-    const origin = String(rawOrigin || '').trim();
-    if (origin) {
-      const host = String(req.headers.host || '').trim();
-      const allowedOrigins = new Set(
-        String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      );
-      const isSameOrigin = Boolean(host && (origin === `http://${host}` || origin === `https://${host}`));
-      const isAllowedCors = allowedOrigins.has(origin);
-      if (!isSameOrigin && !isAllowedCors) {
-        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        socket.destroy();
-        return;
-      }
+    const wsGate = authorizeWsUpgrade ?? createDefaultWsUpgradeAuthorizer({ verifyToken });
+    const decision = wsGate(req);
+    if (!decision.ok) {
+      const line = decision.status === 403 ? 'HTTP/1.1 403 Forbidden' : 'HTTP/1.1 401 Unauthorized';
+      socket.write(`${line}\r\nConnection: close\r\n\r\n`);
+      socket.destroy();
+      return;
     }
-
-    if (verifyToken) {
-      const headerToken = Array.isArray(req.headers['x-proxy-token'])
-        ? req.headers['x-proxy-token'][0]
-        : req.headers['x-proxy-token'];
-      const cookieToken = parseCookieValue(req.headers.cookie, 'atlas_session');
-      const subprotocolToken = extractWsSubprotocolToken(req.headers['sec-websocket-protocol']);
-      const providedToken = String(headerToken || cookieToken || subprotocolToken || '').trim();
-      if (!verifyToken(providedToken)) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-        socket.destroy();
-        return;
-      }
-    }
+    const clientIp = decision.clientIp;
 
     const roomName = (parsedRoom.roomPath || '').trim();
     const cid = (url.searchParams.get('cid') || '').trim();
@@ -605,21 +580,6 @@ export function attachRoomServer(
       socket.destroy();
       return;
     }
-
-    const trustProxy =
-      String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
-      process.env.ATLAS_TRUST_PROXY === '1';
-    const rawSocketIp = String(req.socket.remoteAddress || '').trim();
-    // 与 HTTP 路由共用同一套解析器（trustedProxy.resolveClientIp）：
-    // 仅当对端命中 ATLAS_TRUSTED_PROXIES 时才读取 CF-Connecting-IP（回退严格校验后的 XFF），
-    // 环回不再隐式可信，垃圾值一律退回 socket IP。
-    const trustedProxies = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
-    const isTrustedPeer = isTrustedProxyPeer(rawSocketIp, trustedProxies);
-    const clientIp = resolveClientIp({
-      socketIp: rawSocketIp,
-      trusted: trustProxy && isTrustedPeer,
-      headers: req.headers as Record<string, unknown>,
-    });
     wss.handleUpgrade(req, socket, head, (ws) => {
       const room = join(roomName, ws, cid);
       if (!room) {

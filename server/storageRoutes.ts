@@ -116,11 +116,9 @@ export interface StorageRoutesDeps {
   enableThirdPartyProxy: boolean;    // 默认 false
   noAuth?: boolean;                  // 显式无门禁模式，默认 false
   maxUploadBytes: number;            // 默认 50MB
-  checkRateLimit: (ip: string) => { ok: boolean; retryAfterSec?: number };
-  getRealClientIp: (req: express.Request) => string;
-  verifyClientAuth: (req: express.Request) => boolean;
-  verifyAdminAuth: (req: express.Request) => boolean;
-  verifyDownloadKey: (req: express.Request) => { ok: boolean; status: number; error?: string };
+  requireUploadAuth: express.RequestHandler;
+  requireFetchAuth: express.RequestHandler;
+  requireReadAuth: express.RequestHandler;
   fetchRemoteBinary?: (rawUrl: string) => Promise<
     | { ok: true; status: number; headers: Record<string, string>; buffer: Buffer }
     | { ok: false; status: number; error: string }
@@ -141,11 +139,9 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     enableThirdPartyProxy,
     noAuth = false,
     maxUploadBytes,
-    checkRateLimit,
-    getRealClientIp,
-    verifyClientAuth,
-    verifyAdminAuth,
-    verifyDownloadKey,
+    requireUploadAuth,
+    requireFetchAuth,
+    requireReadAuth,
     fetchRemoteBinary,
   } = deps;
 
@@ -189,31 +185,18 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   });
 
   // 3) 画布统一文件上传接口（图片 / 视频 / PDF / 附件 -> s3-proxy）
-  app.post('/api/storage/upload', asyncHandler(async (req, res) => {
+  const requireS3Enabled: express.RequestHandler = (_req, res, next) => {
     if (!enableS3Storage || !s3Client) {
       res.status(503).json({ ok: false, error: 'S3 文件存储未启用（ATLAS_ENABLE_S3=false）' });
       return;
     }
-    const rl = checkRateLimit(getRealClientIp(req));
-    if (!rl.ok) {
-      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
-      res.status(429).json({ ok: false, error: '上传过于频繁，请稍后重试' });
-      return;
-    }
-    if (!verifyClientAuth(req)) {
-      res.status(401).json({ ok: false, error: '未授权上传' });
-      return;
-    }
+    next();
+  };
+
+  app.post('/api/storage/upload', requireS3Enabled, requireUploadAuth, asyncHandler(async (req, res) => {
 
     const rawMime = String(req.header('content-type') || '').split(';')[0].trim().toLowerCase();
     const adminSpec = ADMIN_ONLY_UPLOAD_MIMES.get(rawMime);
-    if (adminSpec && !verifyAdminAuth(req)) {
-      res.status(403).json({
-        ok: false,
-        error: `上传 ${rawMime} 需要管理员权限（请提供 X-Storage-Admin-Key 或 X-Blueprint-Save-Key）`,
-      });
-      return;
-    }
     const spec = adminSpec ?? ALLOWED_UPLOAD_MIMES.get(rawMime);
     if (!spec) {
       res.status(415).json({
@@ -262,7 +245,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   }));
 
   // 4) 远程 URL 下载保存到 S3（需同时开启第三方代理开关 + 拥有下载权限密钥）
-  app.post('/api/storage/fetch-url', asyncHandler(async (req, res) => {
+  const requireFetchProxyEnabled: express.RequestHandler = (_req, res, next) => {
     if (!enableS3Storage || !s3Client) {
       res.status(503).json({ ok: false, error: 'S3 文件存储未启用' });
       return;
@@ -274,17 +257,10 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
       });
       return;
     }
-    const perm = verifyDownloadKey(req);
-    if (!perm.ok) {
-      res.status(perm.status).json({ ok: false, error: perm.error || '无下载权限' });
-      return;
-    }
-    const rl = checkRateLimit(getRealClientIp(req));
-    if (!rl.ok) {
-      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
-      res.status(429).json({ ok: false, error: '请求过于频繁' });
-      return;
-    }
+    next();
+  };
+
+  app.post('/api/storage/fetch-url', requireFetchProxyEnabled, requireFetchAuth, asyncHandler(async (req, res) => {
 
     const rawUrl = String((req.body as { url?: unknown })?.url || '').trim();
     const fetched = await fetchRemoteBinary(rawUrl);
@@ -317,15 +293,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   }));
 
   // 5) 统一文件读取（带鉴权 + Range 断点续传 + nosniff，供 <img> / <video> / PDF 使用）
-  app.get('/api/storage/files/*', asyncHandler(async (req, res) => {
-    if (!enableS3Storage || !s3Client) {
-      res.status(503).json({ ok: false, error: 'S3 文件存储未启用' });
-      return;
-    }
-    if (!verifyClientAuth(req)) {
-      res.status(401).json({ ok: false, error: '未授权访问存储文件' });
-      return;
-    }
+  app.get('/api/storage/files/*', requireS3Enabled, requireReadAuth, asyncHandler(async (req, res) => {
     const key = String((req.params as Record<string, string>)[0] || '').replace(/^\/+/, '');
     if (!key || key.includes('..') || !/^(uploads|downloads)\/[a-z]+\/[a-f0-9]+\.[a-z0-9]+$/.test(key)) {
       res.status(400).json({ ok: false, error: '非法存储对象路径' });

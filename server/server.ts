@@ -1,4 +1,4 @@
-import { registerAuthRoutes } from './routes/authRoutes';
+import { registerAuthRoutes } from './gate/authRoutes';
 import { registerRoomRoutes } from './routes/roomRoutes';
 import { registerAgentRoutes } from './routes/agentRoutes';
 import 'dotenv/config';
@@ -24,13 +24,7 @@ import { S3StorageClient } from './s3StorageClient';
 import { parseEnvBool, registerStorageAndProxyGates } from './storageRoutes';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath';
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps';
-import {
-  isExplicitNoAuth,
-  issueSignedSessionToken,
-  parseCookieValue,
-  validateStartupSecrets,
-  verifySignedSessionToken,
-} from './authSession';
+import { createAtlasGate, loadAtlasGateConfig } from './gate';
 import {
   handleApiRequest,
   type ApiDeps,
@@ -39,13 +33,6 @@ import {
   type HttpFetcher,
 } from '../src/core/apiCore';
 import { resolveCspConfig } from './contentSecurityPolicy';
-import {
-  auditTrustedProxies,
-  isTrustedProxyPeer,
-  normalizeIp,
-  parseTrustedProxies,
-  resolveClientIp,
-} from './trustedProxy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,65 +94,43 @@ function makeRpcHandler(): RpcHandler {
 }
 
 async function startServer() {
-  const noAuth = isExplicitNoAuth(process.env);
   const enableS3Storage = parseEnvBool(process.env.ATLAS_ENABLE_S3, true);
   const enableThirdPartyProxy = parseEnvBool(process.env.ATLAS_ENABLE_PROXY, false);
 
-  const { warnings: startupWarnings } = validateStartupSecrets(process.env, {
-    noAuth,
+  const { config: gateConfig, warnings: startupWarnings } = loadAtlasGateConfig(process.env, {
     enableS3: enableS3Storage,
   });
   for (const warnMsg of startupWarnings) {
     console.warn(warnMsg);
   }
+  const gate = createAtlasGate(gateConfig);
+  const {
+    noAuth,
+    trustProxy,
+    authSessionSecret,
+    blueprintSaveKey,
+    agentApiKey,
+    proxyApiKey,
+    proxyRateLimitPerMin,
+  } = gateConfig;
+  const {
+    isTrustedProxyRequest,
+    getRealClientIp,
+    checkRateLimit: checkProxyRateLimit,
+    verifyTimingSafeKey,
+    extractRequestProxyToken,
+    verifyProxyClientToken,
+    verifySaveKey,
+    verifyAdminAuth,
+    verifyDownloadKey,
+    requireClientAuth,
+    requireProxyAdminAuth,
+    requireAgentAuth,
+    requireRollbackAuth,
+    requireSessionOrAgentKey,
+  } = gate;
 
   const app = express();
-  const trustProxy =
-    String(process.env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' ||
-    process.env.ATLAS_TRUST_PROXY === '1';
-  const parsedTrusted = parseTrustedProxies(process.env.ATLAS_TRUSTED_PROXIES);
-  const proxyAudit = auditTrustedProxies(parsedTrusted);
-  // 非法条目在运行期会被静默跳过（ipMatchesCidr 返回 false），所以必须在启动时说，
-  // 否则「白名单里写了 nginx 地址却不生效」只能靠抓包或翻限流日志才能发现。
-  for (const bad of proxyAudit.invalid) {
-    console.warn(`[Atlas] ATLAS_TRUSTED_PROXIES 条目「${bad.rule}」不会生效：${bad.reason}`);
-  }
-  for (const wide of proxyAudit.open) {
-    console.warn(
-      `[Atlas] ATLAS_TRUSTED_PROXIES 条目「${wide}」匹配所有对端：任何客户端都能伪造 ` +
-        'CF-Connecting-IP 自选限流 key，口令渐进锁定同时失效。仅调试时这样配。'
-    );
-  }
-  const trustedProxies = proxyAudit.valid;
-  if (trustProxy && trustedProxies.length === 0) {
-    // 这是最容易踩的坑：开了信任却没给白名单 → 没有任何对端被授权，所有客户端
-    // 塌缩成代理 IP 一个 key。表现为限流变全局（30 次/分钟全站共享），且口令渐进
-    // 锁定会一个人连错就把所有人锁住。静默降级比直接报错更难查，所以必须说出来。
-    const why = proxyAudit.invalid.length > 0
-      ? `（${proxyAudit.invalid.length} 条条目语法非法，见上）`
-      : '为空';
-    console.warn(
-      `[Atlas] ATLAS_TRUST_PROXY=true 但 ATLAS_TRUSTED_PROXIES ${why}：没有对端被授权，` +
-        '所有客户端将塌缩为代理 IP 这一个限流 key。host 模式请配置 ' +
-        'ATLAS_TRUSTED_PROXIES=127.0.0.1/32,::1。'
-    );
-  }
-  // 只告警一次：漏配白名单时每个请求都会走到这里，逐次打印会把日志刷爆
-  let untrustedPeerWarned = false;
-  const isTrustedProxyRequest = (req: express.Request): boolean => {
-    if (!trustProxy) return false;
-    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
-    const trusted = isTrustedProxyPeer(rawSocketIp, trustedProxies);
-    if (!trusted && !untrustedPeerWarned) {
-      untrustedPeerWarned = true;
-      console.warn(
-        `[Atlas] ATLAS_TRUST_PROXY=true，但对端 ${rawSocketIp || 'unknown'} 不在 ` +
-          'ATLAS_TRUSTED_PROXIES 内：该请求及后续同类请求都按代理 IP 计限流。' +
-          '若这就是你的 nginx，请把它的地址加进白名单。'
-      );
-    }
-    return trusted;
-  };
   const corsAllowedOrigins = new Set(
     String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')
       .split(',')
@@ -211,12 +176,6 @@ async function startServer() {
     next();
   });
 
-  const getRealClientIp = (req: express.Request): string =>
-    resolveClientIp({
-      socketIp: String(req.socket?.remoteAddress || ''),
-      trusted: isTrustedProxyRequest(req),
-      headers: req.headers as Record<string, unknown>,
-    });
   app.disable('x-powered-by');
   // PDF 上传改成直接传二进制（Content-Type: application/pdf），不再走 base64 JSON。
   // 原来的 base64 会把 15MB 膨胀成 20.00MB，正好撞上 express.json 的 limit，
@@ -231,77 +190,12 @@ async function startServer() {
   // 所以这里通过闭包读模块级变量，等 listen 之后再赋值。
 
 
-  const blueprintSaveKey = (process.env.ATLAS_SAVE_KEY || '').trim();
-  // 外部 AI Agent 操作接口专用密钥（不再回退 ATLAS_SAVE_KEY）
-  const agentApiKey = (process.env.ATLAS_AGENT_API_KEY || '').trim();
   const upstreamBaseUrl = (process.env.ATLAS_PROXY_UPSTREAM || '').trim();
   const rawAllowedHosts =
     process.env.ATLAS_PROXY_ALLOWED_HOSTS === undefined
       ? 'api.github.com'
       : process.env.ATLAS_PROXY_ALLOWED_HOSTS;
   const allowedHosts = parseAllowedHosts(rawAllowedHosts);
-  const proxyApiKey = (process.env.ATLAS_PROXY_API_KEY || '').trim();
-  // 出站代理管理密钥（与匿名会话令牌解耦，防止匿名会话借用 ATLAS_PROXY_API_KEY）
-  const proxyAccessKey = (process.env.ATLAS_PROXY_ACCESS_KEY || '').trim();
-  // 防自动化会话签名密钥（仅留 Node 侧读取，前端零静态密钥）
-  const authSessionSecret = (process.env.ATLAS_SESSION_SECRET || '').trim();
-  const proxyRateLimitPerMin = Math.max(1, Number(process.env.ATLAS_PROXY_RATE_LIMIT_PER_MIN || 30));
-  const proxyRateHits = new Map<string, number[]>();
-  // 上次清理过期 IP 桶的时间戳（0 表示从未清理过，首次调用即扫一遍）
-  let lastRateSweepAt = 0;
-
-  const verifyProxyClientToken = (provided: string): boolean => {
-    if (noAuth) return true;
-    if (!authSessionSecret) return true;
-    if (!provided) return false;
-    return verifySignedSessionToken(authSessionSecret, provided).valid;
-  };
-
-  const verifyTimingSafeKey = (expected: string, provided: string): boolean => {
-    if (!expected || !provided) return false;
-    const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
-    const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
-    return crypto.timingSafeEqual(a, b);
-  };
-
-  // 服务健康检查探针（供 Docker/K8s/反向代理做存活与就绪检测）
-  const extractRequestProxyToken = (req: express.Request): string => {
-    const fromHeader = String(req.header('x-proxy-token') || '').trim();
-    if (fromHeader) return fromHeader;
-    const fromCookie = parseCookieValue(req.header('cookie'), 'atlas_session').trim();
-    if (fromCookie) return fromCookie;
-    return '';
-  };
-
-  // 签发短时效 HMAC-SHA256 会话令牌，并下发 HttpOnly Cookie 供 <img> 与 /ws 使用
-  const MAX_RATE_ENTRIES = 10_000;
-  const checkProxyRateLimit = (ip: string): { ok: boolean; retryAfterSec?: number } => {
-    const now = Date.now();
-    const windowMs = 60_000;
-    // 仅按时间间隔（满 5 分钟）或触及容量硬上限时做全表清理，并执行 FIFO 驱逐防 O(N^2) 与 OOM
-    if (now - lastRateSweepAt > 300_000 || proxyRateHits.size >= MAX_RATE_ENTRIES) {
-      lastRateSweepAt = now;
-      for (const [key, timestamps] of proxyRateHits) {
-        const fresh = timestamps.filter((ts) => now - ts < windowMs);
-        if (fresh.length === 0) proxyRateHits.delete(key);
-        else proxyRateHits.set(key, fresh);
-      }
-      while (proxyRateHits.size >= MAX_RATE_ENTRIES) {
-        const oldestKey = proxyRateHits.keys().next().value;
-        if (oldestKey === undefined) break;
-        proxyRateHits.delete(oldestKey);
-      }
-    }
-    const list = (proxyRateHits.get(ip) ?? []).filter((ts) => now - ts < windowMs);
-    if (list.length >= proxyRateLimitPerMin) {
-      const oldest = list[0];
-      proxyRateHits.set(ip, list);
-      return { ok: false, retryAfterSec: Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000)) };
-    }
-    list.push(now);
-    proxyRateHits.set(ip, list);
-    return { ok: true };
-  };
   const proxyApiKeyHeader = (process.env.ATLAS_PROXY_API_KEY_HEADER || 'Authorization').trim() || 'Authorization';
   const proxyApiKeyPrefix =
     process.env.ATLAS_PROXY_API_KEY_PREFIX !== undefined
@@ -497,7 +391,7 @@ async function startServer() {
       allowedHosts,
       upstreamBaseUrl,
       hasUpstreamSecret: Boolean(proxyApiKey),
-      saveKey: noAuth ? blueprintSaveKey || '__atlas_no_auth__' : blueprintSaveKey,
+      saveKey: gate.resolveApiCoreSaveKey(),
       rateLimitPerMin: proxyRateLimitPerMin,
     },
     // 复用已有的 checkProxyRateLimit（带定期清理），只做接口适配，不另起一份实现。
@@ -513,9 +407,7 @@ async function startServer() {
       if (typeof v === 'string') headers[k] = v;
       else if (Array.isArray(v)) headers[k] = v.join(', ');
     }
-    if (noAuth && !headers['x-blueprint-save-key']) {
-      headers['x-blueprint-save-key'] = blueprintSaveKey || '__atlas_no_auth__';
-    }
+    gate.applyNoAuthHeaders(headers);
     let body = new Uint8Array(0);
     // express.json / express.raw 已经把体解析好了；这里统一还原成字节，
     // 让 apiCore 只面对一种输入形态。
@@ -548,16 +440,6 @@ async function startServer() {
    *    必须提供匹配 ATLAS_PROXY_ACCESS_KEY 或 ATLAS_SAVE_KEY 的管理密钥；
    * 3) 否则在启用 ATLAS_SESSION_SECRET 时校验签名会话令牌（X-Proxy-Token 或 HttpOnly Cookie）。
    */
-  const storageFetchKey = (process.env.ATLAS_STORAGE_FETCH_KEY || blueprintSaveKey || '').trim();
-  const storageAdminKey = (process.env.ATLAS_STORAGE_ADMIN_KEY || blueprintSaveKey || '').trim();
-  const verifyAdminAuth = (req: express.Request): boolean => {
-    if (noAuth) return true;
-    if (!storageAdminKey) return false;
-    const provided = String(
-      req.header('x-storage-admin-key') || req.header('x-blueprint-save-key') || ''
-    ).trim();
-    return verifyTimingSafeKey(storageAdminKey, provided);
-  };
   const s3Client = enableS3Storage
     ? new S3StorageClient({
         endpoint: (process.env.ATLAS_S3_ENDPOINT || 'http://127.0.0.1:9000').trim(),
@@ -576,23 +458,9 @@ async function startServer() {
     enableThirdPartyProxy,
     noAuth,
     maxUploadBytes: PDF_UPLOAD_MAX_BYTES,
-    checkRateLimit: checkProxyRateLimit,
-    getRealClientIp,
-    verifyClientAuth: (req) => verifyProxyClientToken(extractRequestProxyToken(req)),
-    verifyAdminAuth,
-    verifyDownloadKey: (req) => {
-      if (noAuth) return { ok: true, status: 200 };
-      if (!storageFetchKey) {
-        return { ok: false, status: 403, error: '未配置 ATLAS_STORAGE_FETCH_KEY 或 ATLAS_SAVE_KEY，已禁用远程下载保存' };
-      }
-      const provided = String(
-        req.header('x-storage-fetch-key') || req.header('x-blueprint-save-key') || ''
-      ).trim();
-      if (!verifyTimingSafeKey(storageFetchKey, provided)) {
-        return { ok: false, status: 401, error: '无下载权限：缺少或错误的 X-Storage-Fetch-Key' };
-      }
-      return { ok: true, status: 200 };
-    },
+    requireUploadAuth: gate.requireStorageUploadAuth,
+    requireFetchAuth: gate.requireStorageFetchAuth,
+    requireReadAuth: gate.requireStorageReadAuth,
     fetchRemoteBinary: async (rawUrl) => {
       const target = validateProxyTargetUrl(rawUrl, { upstreamBaseUrl, allowedHosts });
       if (!target.ok) return { ok: false, status: target.status, error: target.error };
@@ -611,54 +479,6 @@ async function startServer() {
       return { ok: true, status: out.status, headers: out.headers, buffer: out.buffer };
     },
   });
-
-  const requireProxyAdminAuth: express.RequestHandler = (req, res, next) => {
-    if (noAuth) {
-      next();
-      return;
-    }
-    const providedAccessKey = String(
-      req.header('x-proxy-access-key') || req.header('x-blueprint-save-key') || ''
-    ).trim();
-    if (proxyAccessKey) {
-      if (!verifyTimingSafeKey(proxyAccessKey, providedAccessKey)) {
-        res.status(401).json({
-          ok: false,
-          error: '代理调用未授权：缺少或错误的 X-Proxy-Access-Key',
-        });
-        return;
-      }
-      next();
-      return;
-    }
-    if (proxyApiKey) {
-      if (!blueprintSaveKey) {
-        res.status(403).json({
-          ok: false,
-          error: '服务端已配置 ATLAS_PROXY_API_KEY，但未配置 ATLAS_PROXY_ACCESS_KEY 或 ATLAS_SAVE_KEY，已拒绝匿名代理调用',
-        });
-        return;
-      }
-      if (!verifyTimingSafeKey(blueprintSaveKey, providedAccessKey)) {
-        res.status(401).json({
-          ok: false,
-          error: '该代理挂载了上游密钥 ATLAS_PROXY_API_KEY，需要携带 X-Proxy-Access-Key 或 X-Blueprint-Save-Key',
-        });
-        return;
-      }
-      next();
-      return;
-    }
-    const provided = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(provided)) {
-      res.status(401).json({
-        ok: false,
-        error: '代理调用未授权：缺少或无效的会话令牌',
-      });
-      return;
-    }
-    next();
-  };
 
   app.use('/api/proxy', (req, res, next) => {
     if (req.path === '/status') {
@@ -715,19 +535,9 @@ async function startServer() {
     }
   };
 
-  const requireClientAuth: express.RequestHandler = (req, res, next) => {
-    const provided = extractRequestProxyToken(req);
-    if (!verifyProxyClientToken(provided)) {
-      res.status(401).json({ ok: false, error: '未授权访问：缺少或无效的会话凭证' });
-      return;
-    }
-    next();
-  };
-
-  const verifySaveKey = (providedKey: string): boolean => Boolean(blueprintSaveKey && verifyTimingSafeKey(blueprintSaveKey, providedKey));
   registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, isTrustedProxyRequest, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
-  registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, blueprintSaveKey, verifyTimingSafeKey, getRealClientIp });
-  registerAgentRoutes({ app, noAuth, getRoomServer: () => roomServer, roomBlueprintRegistry, agentApiKey, blueprintSaveKey, checkProxyRateLimit, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, verifyTimingSafeKey, verifySaveKey, verifyProxyClientToken, extractRequestProxyToken, requireClientAuth });
+  registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, getRealClientIp });
+  registerAgentRoutes({ app, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey });
   for (const routePath of [
     '/api/blueprint',
     '/api/blueprint/publish',
@@ -890,7 +700,7 @@ async function startServer() {
   });
 
   // 房间服务与 Express 共用同一个 HTTP server 与端口，靠 upgrade 事件按 /ws 分流。
-  roomServer = attachRoomServer(httpServer, '/ws', makeRpcHandler(), DATA_DIR, verifyProxyClientToken, (rp) => roomBlueprintRegistry.getStore(rp));
+  roomServer = attachRoomServer(httpServer, '/ws', makeRpcHandler(), DATA_DIR, verifyProxyClientToken, (rp) => roomBlueprintRegistry.getStore(rp), gate.authorizeWsUpgrade);
 
   const shutdown = () => {
     void roomServer!.close().finally(() => {

@@ -31,8 +31,6 @@ export interface RoomRoutesDeps {
   runSerializedForRoom: <T>(roomPath: string, fn: () => Promise<T>) => Promise<T>;
   writeApiResult: (res: express.Response, result: ApiResult) => void;
   roomBlueprintRegistry: RoomBlueprintStoreRegistry;
-  blueprintSaveKey: string;
-  verifyTimingSafeKey: (expected: string, provided: string) => boolean;
   getRealClientIp: (req: express.Request) => string;
 }
 
@@ -41,7 +39,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     app, DATA_DIR, getRoomServer, requireClientAuth, verifyAdminAuth,
     asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps,
     runSerializedForRoom, writeApiResult, roomBlueprintRegistry,
-    blueprintSaveKey, verifyTimingSafeKey, getRealClientIp,
+    getRealClientIp,
   } = deps;
   app.get('/api/room/stats', requireClientAuth, (_req, res) => {
     const roomServer = getRoomServer();
@@ -120,13 +118,6 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
       writeApiResult(res, result);
     });
   }));
-
-  const verifySaveKey = (providedKey: string): boolean => {
-    if (!blueprintSaveKey || !providedKey) return false;
-    const a = Buffer.from(providedKey, 'utf8');
-    const b = Buffer.from(blueprintSaveKey, 'utf8');
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  };
 
   app.get(/^\/api\/rooms\/(.+)\/history$/, requireClientAuth, asyncHandler(async (req, res) => {
     const roomPath = safeDecodeRoomParam(String((req.params as Record<string, string>)[0] || ''));
