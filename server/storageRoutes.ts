@@ -184,7 +184,23 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     });
   });
 
-  // 3) 画布统一文件上传接口（图片 / 视频 / PDF / 附件 -> s3-proxy）
+  /**
+   * Express 中间件无法把「已判空」的类型收窄传给后续 handler，所以 handler
+   * 里再取一次。这不是重复检查的浪费：若中间件被误删或调换顺序，这里会抛一个
+   * 明确的错，而不是在后面某个 .putObject 上炸成 TypeError。
+   */
+  const useS3Client = (): S3StorageClient => {
+    if (!s3Client) throw new Error('storageRoutes: s3Client 在 requireS3Enabled 之后必须非空');
+    return s3Client;
+  };
+  const useFetchRemoteBinary = (): NonNullable<StorageRoutesDeps['fetchRemoteBinary']> => {
+    if (!fetchRemoteBinary) {
+      throw new Error('storageRoutes: fetchRemoteBinary 在 requireFetchProxyEnabled 之后必须存在');
+    }
+    return fetchRemoteBinary;
+  };
+
+  // 3) 画布统一文件上传接口（图片 / 视频 / PDF / 附件 -> s3-proxy），另被 /api/storage/files/* 复用
   const requireS3Enabled: express.RequestHandler = (_req, res, next) => {
     if (!enableS3Storage || !s3Client) {
       res.status(503).json({ ok: false, error: 'S3 文件存储未启用（ATLAS_ENABLE_S3=false）' });
@@ -194,6 +210,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   };
 
   app.post('/api/storage/upload', requireS3Enabled, requireUploadAuth, asyncHandler(async (req, res) => {
+    const s3 = useS3Client();
 
     const rawMime = String(req.header('content-type') || '').split(';')[0].trim().toLowerCase();
     const adminSpec = ADMIN_ONLY_UPLOAD_MIMES.get(rawMime);
@@ -222,7 +239,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     const id = crypto.randomBytes(12).toString('hex');
     const key = `uploads/${spec.category}/${id}.${spec.ext}`;
     try {
-      const putResult = await s3Client.putObject(key, buf, rawMime, {
+      const putResult = await s3.putObject(key, buf, rawMime, {
         ifMatch: req.header('if-match') || undefined,
         ifNoneMatch: req.header('if-none-match') || undefined,
       });
@@ -261,9 +278,11 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
   };
 
   app.post('/api/storage/fetch-url', requireFetchProxyEnabled, requireFetchAuth, asyncHandler(async (req, res) => {
+    const s3 = useS3Client();
+    const fetchBinary = useFetchRemoteBinary();
 
     const rawUrl = String((req.body as { url?: unknown })?.url || '').trim();
-    const fetched = await fetchRemoteBinary(rawUrl);
+    const fetched = await fetchBinary(rawUrl);
     if (!fetched.ok) {
       res.status(fetched.status).json({ ok: false, error: fetched.error });
       return;
@@ -276,7 +295,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
     const id = crypto.randomBytes(12).toString('hex');
     const key = `downloads/${spec.category}/${id}.${spec.ext}`;
     try {
-      await s3Client.putObject(key, fetched.buffer, finalMime);
+      await s3.putObject(key, fetched.buffer, finalMime);
     } catch (err) {
       console.error('[atlas] S3 putObject (fetch-url) failed:', err);
       res.status(502).json({ ok: false, error: '写入 S3 存储失败' });
@@ -294,6 +313,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
 
   // 5) 统一文件读取（带鉴权 + Range 断点续传 + nosniff，供 <img> / <video> / PDF 使用）
   app.get('/api/storage/files/*', requireS3Enabled, requireReadAuth, asyncHandler(async (req, res) => {
+    const s3 = useS3Client();
     const key = String((req.params as Record<string, string>)[0] || '').replace(/^\/+/, '');
     if (!key || key.includes('..') || !/^(uploads|downloads)\/[a-z]+\/[a-f0-9]+\.[a-z0-9]+$/.test(key)) {
       res.status(400).json({ ok: false, error: '非法存储对象路径' });
@@ -322,8 +342,8 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
         res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
       };
 
-      if (typeof s3Client.getObjectStream === 'function') {
-        const streamed = await s3Client.getObjectStream(key, safeRange);
+      if (typeof s3.getObjectStream === 'function') {
+        const streamed = await s3.getObjectStream(key, safeRange);
         if (streamed.status === 404) {
           streamed.abort();
           res.status(404).json({ ok: false, error: '文件不存在' });
@@ -347,7 +367,7 @@ export function registerStorageAndProxyGates(deps: StorageRoutesDeps): void {
         return;
       }
 
-      const obj = await s3Client.getObject(key, safeRange);
+      const obj = await s3.getObject(key, safeRange);
       if (obj.status === 404) {
         res.status(404).json({ ok: false, error: '文件不存在' });
         return;
