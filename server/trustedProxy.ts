@@ -35,10 +35,12 @@ export function normalizeIp(raw: string): string {
     const lo = parseInt(mapped[2], 16);
     return `${hi >>> 8}.${hi & 0xff}.${lo >>> 8}.${lo & 0xff}`;
   }
-  if (bare.startsWith('::ffff:')) {
-    const rest = bare.slice(7);
+  const lower = bare.toLowerCase();
+  if (lower.startsWith('::ffff:')) {
+    const rest = lower.slice(7);
     if (net.isIP(rest) === 4) return rest;
   }
+  if (net.isIP(lower) === 6) return lower;
   return bare;
 }
 
@@ -126,7 +128,7 @@ function ipv4ToUint32(ip: string): number | null {
   if (parts.length !== 4) return null;
   let acc = 0;
   for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
     const n = Number(part);
     if (n > 255) return null;
     acc = (acc << 8) + n;

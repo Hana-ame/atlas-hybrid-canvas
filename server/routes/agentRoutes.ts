@@ -202,6 +202,12 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
   }));
 
   const handleRollbackRequest = async (roomPath: string, req: express.Request, res: express.Response) => {
+    const rl = checkProxyRateLimit(getRealClientIp(req));
+    if (!rl.ok) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
+      res.status(429).json({ ok: false, error: `回档请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
+      return;
+    }
     if (!noAuth) {
       const saveKey = String(req.header('x-blueprint-save-key') || '').trim();
       const agentKeyHeader = String(req.header('x-agent-api-key') || '').trim();

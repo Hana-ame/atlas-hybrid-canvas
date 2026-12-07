@@ -197,7 +197,7 @@ export function registerAuthRoutes(deps: AuthRoutesDeps): void {
     const ttlSec = 3600;
     const token = issueSignedSessionToken(authSessionSecret, sub, ttlSec);
     const isHttps = req.secure || (isTrustedPeer && String(req.header('x-forwarded-proto') || '').toLowerCase() === 'https');
-    const sameSite = isAllowedCorsOrigin && isHttps ? 'SameSite=None' : 'SameSite=Strict';
+    const sameSite = !isSameOrigin && isAllowedCorsOrigin && isHttps ? 'SameSite=None' : 'SameSite=Strict';
     const cookieParts = [
       `atlas_session=${encodeURIComponent(token)}`,
       'HttpOnly',

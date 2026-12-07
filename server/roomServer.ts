@@ -127,9 +127,14 @@ function isVersionedRecord(value: unknown): value is VersionedRecord {
   if (typeof rec.id !== 'string' || rec.id.length === 0 || rec.id.length > 200) return false;
   if (typeof rec.rev !== 'number' || !Number.isFinite(rec.rev)) return false;
   if (typeof rec.cid !== 'string' || rec.cid.length > 200) return false;
-  // 单字段体积上限：防止一个畸形消息塞进几百 MB 正文把进程撑爆。
+  // 整条记录序列化体积上限：同时约束顶层与 rec.data 等嵌套字段，防止绕过单字段体积检查。
   for (const v of Object.values(rec)) {
     if (typeof v === 'string' && v.length > MAX_STRING_FIELD) return false;
+  }
+  try {
+    if (Buffer.byteLength(JSON.stringify(rec), 'utf8') > MAX_STRING_FIELD) return false;
+  } catch {
+    return false;
   }
   return true;
 }

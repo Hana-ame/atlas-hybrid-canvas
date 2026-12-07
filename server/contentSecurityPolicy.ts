@@ -23,6 +23,10 @@ export interface CspOptions {
   mode?: 'enforce' | 'report' | 'off';
   /** Extra connect-src sources (e.g. https://api.example.com). */
   connectSrc?: readonly string[];
+  /** Extra img-src sources for direct raw-URL media (e.g. https://s3.example.com). */
+  imgSrc?: readonly string[];
+  /** Extra media-src sources for direct raw-URL media (e.g. https://s3.example.com). */
+  mediaSrc?: readonly string[];
   /** Frame ancestors allowed to embed the canvas. Default `'self'`. */
   frameAncestors?: readonly string[];
   /** Where to POST violation reports (only with report mode). */
@@ -49,6 +53,7 @@ export function normalizeConnectSrc(raw: readonly string[] | undefined): string[
     const value = String(entry || '').trim();
     if (!value) continue;
     if (value === '*' || value.startsWith('*:')) continue;
+    if (/[;\r\n]/.test(value)) continue;
     if (value.length > 2048) continue;
     if (!out.includes(value)) out.push(value);
   }
@@ -60,18 +65,20 @@ export function normalizeConnectSrc(raw: readonly string[] | undefined): string[
  */
 export function buildCspDirectives(options: CspOptions = {}): Record<string, string> {
   const extraConnect = normalizeConnectSrc(options.connectSrc);
+  const extraImg = normalizeConnectSrc(options.imgSrc);
+  const extraMedia = normalizeConnectSrc(options.mediaSrc);
   const allowUnsafeEval = options.allowUnsafeEval !== false;
-  const frameAncestors =
-    options.frameAncestors && options.frameAncestors.length > 0
-      ? options.frameAncestors
-      : ["'self'"];
+  const sanitizedAncestors = (options.frameAncestors || [])
+    .map((s) => String(s || '').trim())
+    .filter((s) => Boolean(s) && !/[;\r\n]/.test(s));
+  const frameAncestors = sanitizedAncestors.length > 0 ? sanitizedAncestors : ["'self'"];
 
   const directives: Record<string, string> = {
     'default-src': "'self' blob:",
     'script-src': allowUnsafeEval ? "'self' blob: 'unsafe-eval'" : "'self' blob:",
     'style-src': "'self' 'unsafe-inline'",
-    'img-src': "'self' data: blob:",
-    'media-src': "'self' data: blob:",
+    'img-src': ["'self'", 'data:', 'blob:', ...extraImg].join(' '),
+    'media-src': ["'self'", 'data:', 'blob:', ...extraMedia].join(' '),
     'font-src': "'self' data:",
     'worker-src': "'self' blob:",
     'connect-src': [...BASE_CONNECT_SRC, ...extraConnect].join(' '),
@@ -125,11 +132,20 @@ export function resolveCspConfig(env: NodeJS.ProcessEnv = process.env): {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  const imgSrc = String(env.ATLAS_CSP_IMG_SRC || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const mediaSrc = String(env.ATLAS_CSP_MEDIA_SRC || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   const frameAncestors = String(env.ATLAS_CSP_FRAME_ANCESTORS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const reportUri = String(env.ATLAS_CSP_REPORT_URI || '').trim();
+  const rawReportUri = String(env.ATLAS_CSP_REPORT_URI || '').trim();
+  const reportUri = /[;\r\n]/.test(rawReportUri) ? '' : rawReportUri;
   const allowUpgradeInsecure = /^(1|true|yes|on)$/i.test(
     String(env.ATLAS_CSP_UPGRADE_INSECURE || '').trim()
   );
@@ -141,6 +157,8 @@ export function resolveCspConfig(env: NodeJS.ProcessEnv = process.env): {
   const directives = buildCspDirectives({
     mode,
     connectSrc,
+    imgSrc,
+    mediaSrc,
     frameAncestors,
     reportUri,
     allowUpgradeInsecure,

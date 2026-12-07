@@ -274,16 +274,22 @@ async function startServer() {
   };
 
   // 签发短时效 HMAC-SHA256 会话令牌，并下发 HttpOnly Cookie 供 <img> 与 /ws 使用
+  const MAX_RATE_ENTRIES = 10_000;
   const checkProxyRateLimit = (ip: string): { ok: boolean; retryAfterSec?: number } => {
     const now = Date.now();
     const windowMs = 60_000;
-    // 定期清理过期 IP 桶（满 5 分钟或条目超 200），防止长跑内存缓慢增长
-    if (now - lastRateSweepAt > 300_000 || proxyRateHits.size > 200) {
+    // 仅按时间间隔（满 5 分钟）或触及容量硬上限时做全表清理，并执行 FIFO 驱逐防 O(N^2) 与 OOM
+    if (now - lastRateSweepAt > 300_000 || proxyRateHits.size >= MAX_RATE_ENTRIES) {
       lastRateSweepAt = now;
       for (const [key, timestamps] of proxyRateHits) {
         const fresh = timestamps.filter((ts) => now - ts < windowMs);
         if (fresh.length === 0) proxyRateHits.delete(key);
         else proxyRateHits.set(key, fresh);
+      }
+      while (proxyRateHits.size >= MAX_RATE_ENTRIES) {
+        const oldestKey = proxyRateHits.keys().next().value;
+        if (oldestKey === undefined) break;
+        proxyRateHits.delete(oldestKey);
       }
     }
     const list = (proxyRateHits.get(ip) ?? []).filter((ts) => now - ts < windowMs);
