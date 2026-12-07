@@ -583,3 +583,68 @@ test('roomServer: delete 广播帧携带服务端钳制后的 rev 与 cid，不�
   const echoed = await a.collect(120);
   assert.equal(echoed.some((m) => m.t === 'delete_node'), false, '发送方不应收到自己的 delete 回显');
 });
+
+test('roomServer: WS 握手走 resolveClientIp（优先 CF-Connecting-IP，垃圾 XFF 退回 socket IP）', async (t) => {
+  const prevTrust = process.env.ATLAS_TRUST_PROXY;
+  const prevProxies = process.env.ATLAS_TRUSTED_PROXIES;
+  t.after(() => {
+    if (prevTrust === undefined) delete process.env.ATLAS_TRUST_PROXY;
+    else process.env.ATLAS_TRUST_PROXY = prevTrust;
+    if (prevProxies === undefined) delete process.env.ATLAS_TRUSTED_PROXIES;
+    else process.env.ATLAS_TRUSTED_PROXIES = prevProxies;
+  });
+
+  const seenIps: string[] = [];
+  const server = http.createServer((_req, res) => res.end('ok'));
+  const handle = attachRoomServer(server, '/ws', async (frame) => {
+    seenIps.push(frame.clientIp || '');
+    return {
+      t: 'rpc_res',
+      id: frame.id,
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+      bodyEncoding: 'text',
+    };
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  t.after(async () => {
+    await handle.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const sendRpcWithHeaders = async (headers: Record<string, string>) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=ip-test&cid=c1`, { headers });
+    const client = new Client(ws);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    client.send({ t: 'rpc_req', id: 'r1', method: 'GET', path: '/api/health' });
+    await client.waitFor((m: any) => m.t === 'rpc_res' && m.id === 'r1');
+    client.close();
+  };
+
+  // 1. 显式信任 127.0.0.1/32：CF-Connecting-IP 优先于 XFF
+  process.env.ATLAS_TRUST_PROXY = 'true';
+  process.env.ATLAS_TRUSTED_PROXIES = '127.0.0.1/32';
+  await sendRpcWithHeaders({
+    'cf-connecting-ip': '203.0.113.10',
+    'x-forwarded-for': '198.51.100.77',
+  });
+  assert.equal(seenIps.at(-1), '203.0.113.10');
+
+  // 2. 无 CF 头且 XFF 为垃圾值：退回 socket IP（127.0.0.1），不得接受垃圾字符串
+  await sendRpcWithHeaders({ 'x-forwarded-for': 'not-an-ip:9999' });
+  assert.equal(seenIps.at(-1), '127.0.0.1');
+
+  // 3. 白名单为空：环回不再隐式可信，忽略 CF-Connecting-IP 与 XFF
+  process.env.ATLAS_TRUSTED_PROXIES = '';
+  await sendRpcWithHeaders({
+    'cf-connecting-ip': '203.0.113.10',
+    'x-forwarded-for': '198.51.100.77',
+  });
+  assert.equal(seenIps.at(-1), '127.0.0.1');
+});
