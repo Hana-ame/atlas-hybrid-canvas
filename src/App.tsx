@@ -994,6 +994,7 @@ function HybridCanvasWorkspace() {
   }, [commitInteractiveNodePatches, pushHistory, handleDeleteNode, handleDeleteAnnotation]);
 
   const edgeConnectionsCtx: CanvasEdgeConnectionsCtx = {
+    ...canvasCtx,
     ...nodeOpsCtx,
     buildEdgeSnapshots,
     buildPeerSnapshots,

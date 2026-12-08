@@ -16,8 +16,8 @@ export interface VersionedRecord {
 const META_FIELDS = new Set(['id', 'rev', 'cid', 'fieldRevs']);
 
 export function beats(
-  incoming: { rev: number; cid: string } | null | undefined,
-  current: { rev: number; cid: string } | null | undefined
+  incoming: { rev?: unknown; cid?: unknown } | null | undefined,
+  current: { rev?: unknown; cid?: unknown } | null | undefined
 ): boolean {
   if (!incoming) return false;
   if (!current) return true;
