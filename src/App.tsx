@@ -66,13 +66,14 @@ import { ControllableEdge } from './canvas/ControllableEdge';
 import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from './core/edgePath';
 import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
-import { NodeInspectorPanel, type ScriptConsoleEntry } from './components/NodeInspectorPanel';
+import { NodeInspectorPanel } from './components/NodeInspectorPanel';
 import { EdgeInspectorPanel } from './components/EdgeInspectorPanel';
 import type { RoomHistoryEntryItem } from './components/VersionHistoryDrawer';
-import { auditBlueprintScripts, type ScriptAuditEntry } from './core/scriptAudit';
+import { auditBlueprintScripts } from './core/scriptAudit';
 import { getReactiveTargetNodeIds } from './core/edgeGraph';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
 import { useCanvasToolbarState } from './hooks/useCanvasToolbarState';
+import { useCanvasUiState } from './hooks/useCanvasUiState';
 import { useRoomVersionHistory } from './hooks/useRoomVersionHistory';
 import { useRoomCollaboration } from './hooks/useRoomCollaboration';
 import { useBlueprintIO } from './hooks/useBlueprintIO';
@@ -159,7 +160,6 @@ function HybridCanvasWorkspace() {
   const [customTemplates, setCustomTemplates] = useState<BlueprintTemplate[]>([]);
   const overlayHydratedRef = useRef(false);
 
-  const [showChunkGrid, setShowChunkGrid] = useState(true);
   const {
     annotationEditMode,
     setAnnotationEditMode,
@@ -185,10 +185,33 @@ function HybridCanvasWorkspace() {
     setWidgetHistoryNodeId,
   } = useCanvasToolbarState();
   const textEditHistoryTimerRef = useRef<number | null>(null);
-  const [saveKeyInput, setSaveKeyInput] = useState('');
-  const [saveKeyError, setSaveKeyError] = useState<string | null>(null);
-  const [rollbackError, setRollbackError] = useState<string | null>(null);
-  const [isSavingBase, setIsSavingBase] = useState(false);
+  const {
+    showChunkGrid,
+    setShowChunkGrid,
+    saveKeyInput,
+    setSaveKeyInput,
+    saveKeyError,
+    setSaveKeyError,
+    rollbackError,
+    setRollbackError,
+    isSavingBase,
+    setIsSavingBase,
+    searchOpen,
+    setSearchOpen,
+    roomModalOpen,
+    setRoomModalOpen,
+    untrustedScriptKeys,
+    setUntrustedScriptKeys,
+    untrustedScriptKeysRef,
+    trustModalState,
+    setTrustModalState,
+    statusLog,
+    setStatusLog,
+    scriptLogsByNode,
+    setScriptLogsByNode,
+    appendNodeLogs,
+    handleClearScriptLogs,
+  } = useCanvasUiState();
   // roomName 必须在任何依赖它的 hook（useRoomVersionHistory 等）之前声明
   const [roomName, setRoomName] = useState(() =>
     typeof window !== 'undefined'
@@ -270,22 +293,10 @@ function HybridCanvasWorkspace() {
   // 1) IndexedDB 恢复就绪标记（驱动 useOverlaySync 防抖与跨页签同步）
   const [overlayHydrated, setOverlayHydrated] = useState(false);
 
-  // 2) Ctrl+K 全局搜索与坐标跳转弹窗
-  const [searchOpen, setSearchOpen] = useState(false);
-
-  // 3) 外部 JSON 导入与脚本信任锁
+  // 2) 外部 JSON 导入 ref
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const [untrustedScriptKeys, setUntrustedScriptKeys] = useState<Set<string>>(() => new Set());
-  const untrustedScriptKeysRef = useRef<Set<string>>(untrustedScriptKeys);
-  untrustedScriptKeysRef.current = untrustedScriptKeys;
-  const [trustModalState, setTrustModalState] = useState<{
-    open: boolean;
-    sourceLabel: string;
-    entries: ScriptAuditEntry[];
-  }>({ open: false, sourceLabel: '', entries: [] });
 
-  // 4) 多人实时协同房间（WebSocket + CRDT）
-  const [roomModalOpen, setRoomModalOpen] = useState(false);
+  // 3) 多人实时协同房间（WebSocket + CRDT）
   const [roomWsUrl, setRoomWsUrl] = useState(() => defaultRoomWsUrl());
 
   useEffect(() => {
@@ -312,43 +323,7 @@ function HybridCanvasWorkspace() {
   const [roomStatus, setRoomStatus] = useState<RoomStatus>('disconnected');
   const roomStatusRef = useRef<RoomStatus>(roomStatus);
   roomStatusRef.current = roomStatus;
-  const [statusLog, setStatusLog] = useState<string>('');
-  const [scriptLogsByNode, setScriptLogsByNode] = useState<Record<string, ScriptConsoleEntry[]>>({});
 
-  const appendNodeLogs = useCallback(
-    (nodeId: string, triggerLabel: string, entries: Array<{ level: 'log' | 'error' | 'info'; message: string }>) => {
-      if (entries.length === 0) return;
-      const now = new Date();
-      const ts = now.toTimeString().slice(0, 8);
-      const stamped: ScriptConsoleEntry[] = entries.map((e, idx) => ({
-        id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        ts,
-        level: e.level,
-        trigger: triggerLabel,
-        message: e.message,
-      }));
-      setScriptLogsByNode((prev) => {
-        const cur = prev[nodeId] ?? [];
-        const merged = [...cur, ...stamped].slice(-50);
-        return { ...prev, [nodeId]: merged };
-      });
-    },
-    []
-  );
-
-  const handleClearScriptLogs = useCallback((nodeId: string) => {
-    setScriptLogsByNode((prev) => {
-      if (!prev[nodeId]) return prev;
-      const next = { ...prev };
-      delete next[nodeId];
-      return next;
-    });
-  }, []);
-  useEffect(() => {
-    if (!statusLog) return;
-    const t = window.setTimeout(() => setStatusLog(''), 3500);
-    return () => window.clearTimeout(t);
-  }, [statusLog]);
   const [renderVersion, setRenderVersion] = useState(0);
   const [chunkSyncTick, setChunkSyncTick] = useState(0);
 

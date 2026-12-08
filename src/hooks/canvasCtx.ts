@@ -121,11 +121,22 @@ export type CanvasScriptExecutionCtx = CanvasGraphStateCtx &
   Pick<CanvasCollabUiCtx, 'roomStatusRef' | 'setChunkSyncTick' | 'setStatusLog'> &
   Omit<CanvasScriptRuntimeCtx, 'setScriptLogsByNode' | 'setUntrustedScriptKeys'>;
 
-/** useCanvasNodeOps 需要脚本调度器与协同 patch 提交器（由 useWidgetScriptExecution 产出） */
-export interface CanvasNodeOpsCtx extends CanvasHookCtx {
-  commitInteractiveNodePatches: (patches: Record<string, LocalNodePatch>) => void;
-  executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
-}
+/** useCanvasNodeOps 窄切片：仅消费节点操作、协同补丁与脚本信任审计所需字段 */
+export type CanvasNodeOpsCtx = Pick<
+  CanvasGraphStateCtx,
+  'SELF_CID' | 'baseRef' | 'edgesRef' | 'effectiveNodesRef' | 'pushHistory' | 'setBase' | 'setOverlay'
+> &
+  Pick<
+    CanvasCollabUiCtx,
+    'setChunkSyncTick' | 'setCustomTemplates' | 'setInspectingNodeId' | 'setStatusLog' | 'setTemplateDrawerOpen' | 'textEditHistoryTimerRef'
+  > &
+  Pick<
+    CanvasScriptRuntimeCtx,
+    'renderedScriptsRef' | 'setScriptLogsByNode' | 'setTrustModalState' | 'setUntrustedScriptKeys' | 'untrustedScriptKeysRef'
+  > & {
+    commitInteractiveNodePatches: (patches: Record<string, LocalNodePatch>) => void;
+    executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
+  };
 
 /** useCanvasEdgeOps 只碰底座与连线面板状态 */
 export interface CanvasEdgeOpsCtx {
@@ -140,11 +151,18 @@ export interface CanvasEdgeOpsCtx {
   setWidgetHistoryNodeId: Dispatch<SetStateAction<string | null>>;
 }
 
-/** useCanvasEdgeConnections 需要脚本校验/传播、插头清理以及连线选中/标签编辑态 setter */
-export interface CanvasEdgeConnectionsCtx extends CanvasNodeOpsCtx {
-  buildEdgeSnapshots: BuildEdgeSnapshots;
-  buildPeerSnapshots: BuildPeerSnapshots;
-  handleRemoveDanglingPlug: (plugId: string, edgeId: string) => void;
-  setEditingEdgeLabelId: Dispatch<SetStateAction<string | null>>;
-  setSelectedEdgeIds: Dispatch<SetStateAction<Set<string>>>;
-}
+/** useCanvasEdgeConnections 窄切片：仅消费连线校验、脚本传播与插头/边选中所需字段 */
+export type CanvasEdgeConnectionsCtx = Pick<
+  CanvasGraphStateCtx,
+  'SELF_CID' | 'edgesRef' | 'effectiveNodesRef' | 'overlayRef' | 'pushHistory' | 'setBase' | 'setOverlay'
+> &
+  Pick<CanvasViewportCtx, 'rf'> &
+  Pick<CanvasCollabUiCtx, 'setChunkSyncTick' | 'setStatusLog'> &
+  Pick<CanvasScriptRuntimeCtx, 'untrustedScriptKeys' | 'untrustedScriptKeysRef' | 'validateConnectionByWidgetsRef'> & {
+    executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
+    buildEdgeSnapshots: BuildEdgeSnapshots;
+    buildPeerSnapshots: BuildPeerSnapshots;
+    handleRemoveDanglingPlug: (plugId: string, edgeId: string) => void;
+    setEditingEdgeLabelId: Dispatch<SetStateAction<string | null>>;
+    setSelectedEdgeIds: Dispatch<SetStateAction<Set<string>>>;
+  };
