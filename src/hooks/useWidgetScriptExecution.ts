@@ -1,6 +1,6 @@
 import { isSafeImageUrl } from '../core/mediaHelper';
 import { useCallback, useEffect, useRef } from 'react';
-import { computeSemanticPropagation } from '../core/semanticFlow';
+import { buildEdgeRuntimeSnapshots, buildPeerWidgetSnapshots, computeSemanticPropagation, planLiveVarPropagation } from '../core/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../core/edgeGraph';
 import { findNonOverlappingPosition, type RectBox } from '../core/placement';
 import { isBoxIntersecting } from '../core/viewportCulling';
@@ -19,9 +19,9 @@ import {
   type LocalNodePatch,
   type WidgetButtonSpec,
 } from '../core/types';
-import type { CanvasHookCtx } from './canvasCtx';
+import type { CanvasScriptExecutionCtx } from './canvasCtx';
 
-export function useWidgetScriptExecution(ctx: CanvasHookCtx) {
+export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
   const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, setTrustModalState, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef } = ctx;
   // 脚本调度器自引用：供 handleRunButton / message 扇出等前置回调递归调用（同名函数尚在定义中）
   const executeUnifiedWidgetScriptRef = useRef<
@@ -175,50 +175,13 @@ export function useWidgetScriptExecution(ctx: CanvasHookCtx) {
     (
       sourceNodes: Record<string, EffectiveBlueprintNode>,
       overrides?: Record<string, Partial<PeerWidgetSnapshot>>
-    ): Record<string, PeerWidgetSnapshot> => {
-      const peers: Record<string, PeerWidgetSnapshot> = {};
-      for (const n of Object.values(sourceNodes)) {
-        const ov = overrides?.[n.id];
-        peers[n.id] = {
-          id: n.id,
-          title: ov?.title ?? n.title,
-          label: ov?.label ?? ov?.title ?? n.title,
-          body: ov?.body ?? n.body ?? '',
-          x: ov?.x ?? n.x,
-          y: ov?.y ?? n.y,
-          width: ov?.width ?? n.width,
-          height: ov?.height ?? n.height,
-          color: ov?.color ?? n.color,
-          vars: ov?.vars ? { ...ov.vars } : { ...n.effectiveVars },
-        };
-      }
-      return peers;
-    },
+    ): Record<string, PeerWidgetSnapshot> => buildPeerWidgetSnapshots(sourceNodes, overrides),
     []
   );
 
   const buildEdgeSnapshots = useCallback(
-    (edgeMap: Record<string, BlueprintEdge>): EdgeSnapshot[] => {
-      const rtMap = overlayRef.current.edgeRuntime ?? {};
-      return Object.values(edgeMap).map((e) => {
-        const rt = rtMap[e.id];
-        return {
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          sourceHandle: e.sourceHandle,
-          targetHandle: e.targetHandle,
-          label: rt?.tag !== undefined ? rt.tag : e.label,
-          color: rt?.color !== undefined && rt.color !== '' ? rt.color : e.color,
-          dashed: rt?.dashed !== undefined ? rt.dashed : e.dashed,
-          name: rt?.name,
-          width: rt?.width,
-          msg: rt?.msg,
-          flag: rt?.flag,
-          seq: rt?.seq,
-        };
-      });
-    },
+    (edgeMap: Record<string, BlueprintEdge>): EdgeSnapshot[] =>
+      buildEdgeRuntimeSnapshots(edgeMap, overlayRef.current.edgeRuntime),
     []
   );
 
@@ -671,34 +634,28 @@ export function useWidgetScriptExecution(ctx: CanvasHookCtx) {
   const propagateLiveVars = useCallback(
     (nodeId: string, nextVars: Record<string, unknown>, changedKeys: string[], immediate = false) => {
       const runNow = () => {
-        const activeEdges = { ...edgesRef.current };
-        const sem = computeSemanticPropagation(nodeId, nextVars, effectiveNodesRef.current, activeEdges);
-        const changedEdgeIds = Object.keys(sem.edgeNames).filter(
-          (eid) => activeEdges[eid] && activeEdges[eid].name !== sem.edgeNames[eid]
+        const plan = planLiveVarPropagation(
+          nodeId,
+          nextVars,
+          effectiveNodesRef.current,
+          edgesRef.current,
+          overlayRef.current.runtimeVars
         );
-        if (changedEdgeIds.length > 0) {
-          for (const eid of changedEdgeIds) {
-            activeEdges[eid] = { ...activeEdges[eid], name: sem.edgeNames[eid] };
-          }
-          edgesRef.current = activeEdges;
+        if (plan.changedEdgeIds.length > 0) {
+          edgesRef.current = plan.activeEdges;
           setBase((prev) => {
             const nextEdges = { ...prev.edges };
-            for (const eid of changedEdgeIds) {
-              if (nextEdges[eid]) nextEdges[eid] = { ...nextEdges[eid], name: sem.edgeNames[eid] };
+            for (const eid of plan.changedEdgeIds) {
+              if (nextEdges[eid]) nextEdges[eid] = { ...nextEdges[eid], name: plan.edgeNames[eid] };
             }
             return { ...prev, edges: nextEdges };
           });
         }
 
-        const mergedTargetVars: Record<string, Record<string, unknown>> = {};
-        for (const [tid, patch] of Object.entries(sem.targetVarPatches)) {
-          const cur = overlayRef.current.runtimeVars[tid] ?? effectiveNodesRef.current[tid]?.effectiveVars ?? {};
-          mergedTargetVars[tid] = { ...cur, ...patch };
-        }
-        if (Object.keys(mergedTargetVars).length > 0) {
+        if (Object.keys(plan.mergedTargetVars).length > 0) {
           setOverlay((prev) => ({
             ...prev,
-            runtimeVars: { ...prev.runtimeVars, ...mergedTargetVars },
+            runtimeVars: { ...prev.runtimeVars, ...plan.mergedTargetVars },
           }));
         }
 
@@ -710,24 +667,19 @@ export function useWidgetScriptExecution(ctx: CanvasHookCtx) {
             nextVars,
             0,
             undefined,
-            activeEdges
+            plan.activeEdges
           );
         }
 
-        const downstreamIds = new Set<string>([
-          ...Object.keys(mergedTargetVars),
-          ...getReactiveTargetNodeIds(activeEdges, nodeId),
-        ]);
-        for (const dstId of downstreamIds) {
-          if (dstId === nodeId) continue;
+        for (const dstId of plan.downstreamNodeIds) {
           if (effectiveNodesRef.current[dstId]?.script) {
             void executeUnifiedWidgetScript(
               dstId,
               { kind: 'render' },
-              mergedTargetVars[dstId],
+              plan.mergedTargetVars[dstId],
               1,
               { [nodeId]: { vars: nextVars } },
-              activeEdges
+              plan.activeEdges
             );
           }
         }

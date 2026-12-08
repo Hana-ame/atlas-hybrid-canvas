@@ -16,7 +16,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { RoomBlueprintStore } from './fileStore';
 import { extractRoomPathFromWsPathname } from '../src/core/roomPath';
-import { mergeRecordFieldsLWW } from '../src/core/crdt';
+import { beats, mergeRecordFieldsLWW } from '../src/core/crdt';
 import { createDefaultWsUpgradeAuthorizer } from './gate';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame';
 
@@ -105,18 +105,6 @@ interface TombstoneEntry {
   cid: string;
   deletedAt: number;
   [k: string]: unknown;
-}
-
-/**
- * LWW 裁决，与 crdt.ts 的 beats() 逐行等价：
- * rev 大的赢；rev 相同则 cid 字典序大的赢。这保证三个实现裁决结果一致。
- */
-function beats(incoming: VersionedRecord, current: VersionedRecord | undefined): boolean {
-  if (!current) return true;
-  const ar = Number(incoming.rev) || 0;
-  const cr = Number(current.rev) || 0;
-  if (ar !== cr) return ar > cr;
-  return String(incoming.cid || '') > String(current.cid || '');
 }
 
 function isVersionedRecord(value: unknown): value is VersionedRecord {

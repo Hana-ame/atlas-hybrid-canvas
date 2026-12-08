@@ -18,13 +18,8 @@ import { S3StorageClient, sanitizeSingleRangeHeader } from './s3StorageClient';
 export const UPLOADS_WEB_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts";
 
-export function parseEnvBool(raw: string | undefined, defaultVal: boolean): boolean {
-  if (raw === undefined || raw.trim() === '') return defaultVal;
-  const v = raw.trim().toLowerCase();
-  if (v === 'true' || v === '1' || v === 'on' || v === 'yes') return true;
-  if (v === 'false' || v === '0' || v === 'off' || v === 'no') return false;
-  return defaultVal;
-}
+import { parseEnvBool } from './envUtils';
+export { parseEnvBool };
 
 export const ADMIN_ONLY_UPLOAD_MIMES: ReadonlyMap<string, { ext: string; category: 'web' }> = new Map([
   ['image/svg+xml', { ext: 'svg', category: 'web' }],

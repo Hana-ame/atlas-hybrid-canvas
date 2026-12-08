@@ -1,16 +1,7 @@
-import crypto from 'node:crypto';
 import express from 'express';
-import { createRoomBlueprintStoreRegistry, listPersistedRooms } from '../fileStore';
+import type { createRoomBlueprintStoreRegistry, listPersistedRooms as listPersistedRoomsFn } from '../fileStore';
 type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
-import { parseEnvBool } from '../storageRoutes';
-import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
-import {
-  applyAgentOperations,
-  getAgentToolSchema,
-  listAgentTemplates,
-  summarizeBlueprintForAgent,
-} from '../../src/core/agentOps';
-import { issueSignedSessionToken } from '../authSession';
+import { normalizeRoomPath } from '../../src/core/roomPath';
 import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/apiCore';
 import type { RoomServerHandle } from '../roomServer';
 
@@ -31,6 +22,7 @@ export interface RoomRoutesDeps {
   runSerializedForRoom: <T>(roomPath: string, fn: () => Promise<T>) => Promise<T>;
   writeApiResult: (res: express.Response, result: ApiResult) => void;
   roomBlueprintRegistry: RoomBlueprintStoreRegistry;
+  listPersistedRooms: typeof listPersistedRoomsFn;
   getRealClientIp: (req: express.Request) => string;
 }
 
@@ -38,7 +30,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
   const {
     app, DATA_DIR, getRoomServer, requireClientAuth, verifyAdminAuth,
     asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps,
-    runSerializedForRoom, writeApiResult, roomBlueprintRegistry,
+    runSerializedForRoom, writeApiResult, roomBlueprintRegistry, listPersistedRooms,
     getRealClientIp,
   } = deps;
   app.get('/api/room/stats', requireClientAuth, (_req, res) => {

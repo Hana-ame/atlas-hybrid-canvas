@@ -21,7 +21,8 @@ import {
 import { attachRoomServer, type RoomServerHandle, type RpcHandler } from './roomServer';
 import { createRoomBlueprintStoreRegistry, listPersistedRooms } from './fileStore';
 import { S3StorageClient } from './s3StorageClient';
-import { parseEnvBool, registerStorageAndProxyGates } from './storageRoutes';
+import { parseEnvBool } from './envUtils';
+import { registerStorageAndProxyGates } from './storageRoutes';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath';
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps';
 import { createAtlasGate, loadAtlasGateConfig } from './gate';
@@ -536,8 +537,15 @@ async function startServer() {
   };
 
   registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, isTrustedProxyRequest, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
-  registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, getRealClientIp });
-  registerAgentRoutes({ app, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp, asyncHandler, safeDecodeRoomParam, runSerializedForRoom, requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey });
+  registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, listPersistedRooms, getRealClientIp });
+  registerAgentRoutes({
+    app, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp,
+    asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
+    requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey,
+    agentOps: {
+      applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent,
+    },
+  });
   for (const routePath of [
     '/api/blueprint',
     '/api/blueprint/publish',

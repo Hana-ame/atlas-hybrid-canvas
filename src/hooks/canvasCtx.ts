@@ -1,9 +1,8 @@
 /**
  * @file canvasCtx.ts
  * @description 拆分后各 canvas hook 共享的上下文类型（App.tsx 组装，hook 消费）。
- * 之前各 hook 用 `ctx: Record<string, any>` 接收，导致解构出来的 setter/ref 全部退化成 any，
- * 既丢失类型安全，也让 `Object.entries(edgesRef.current)` 之类的调用推断出 unknown。
- * 这里给出精确契约：hook 少传一个字段、传错一个类型，都会在编译期报错。
+ * 按读写域拆分为 4 个窄子接口（GraphState / Viewport / CollabUi / ScriptRuntime），
+ * 再组合出向后兼容的 `CanvasHookCtx`，各 hook 可只声明自身真正消费的窄切片，压低隐性耦合树宽。
  */
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { ReactFlowInstance } from '@xyflow/react';
@@ -15,12 +14,12 @@ import type {
   EffectiveBlueprintNode,
   LocalNodePatch,
   LocalOverlayState,
+  ScriptConsoleEntry,
 } from '../core/types';
 import type { RoomStatus } from '../core/roomClient';
 import type { ScriptAuditEntry } from '../core/scriptAudit';
 import type { EdgeSnapshot, PeerWidgetSnapshot, ScriptTriggerEvent } from '../core/scriptSandbox';
 import type { computeThreeRingBounds } from '../core/viewportCulling';
-import type { ScriptConsoleEntry } from '../components/NodeInspectorPanel';
 
 export type RFStore = ReturnType<typeof useStoreApi>;
 export type ThreeRingBounds = ReturnType<typeof computeThreeRingBounds>;
@@ -46,40 +45,52 @@ export type BuildPeerSnapshots = (
 
 export type BuildEdgeSnapshots = (edgeMap: Record<string, BlueprintEdge>) => EdgeSnapshot[];
 
-/** useCanvasDragDrop / useWidgetScriptExecution 共享的基础契约 */
-export interface CanvasHookCtx {
+/** 1. 画布图数据与双层状态域（底座 + 本地覆盖层 + 撤销栈） */
+export interface CanvasGraphStateCtx {
   SELF_CID: string;
+  baseRef: MutableRefObject<BaseBlueprint>;
+  edgesRef: MutableRefObject<Record<string, BlueprintEdge>>;
+  effectiveNodes: Record<string, EffectiveBlueprintNode>;
+  effectiveNodesRef: MutableRefObject<Record<string, EffectiveBlueprintNode>>;
+  overlayHydrated: boolean;
+  overlayRef: MutableRefObject<LocalOverlayState>;
+  pushHistory: () => void;
+  setBase: Dispatch<SetStateAction<BaseBlueprint>>;
+  setOverlay: Dispatch<SetStateAction<LocalOverlayState>>;
+}
+
+/** 2. 视口与 ReactFlow 几何域 */
+export interface CanvasViewportCtx {
+  rf: ReactFlowInstance;
+  rfStore: RFStore;
+  threeRingBounds: ThreeRingBounds;
+}
+
+/** 3. 协同房间、模板与画布 UI 面板域 */
+export interface CanvasCollabUiCtx {
   allTemplates: BlueprintTemplate[];
+  instantiateTemplateAt: (tpl: BlueprintTemplate, worldX: number, worldY: number) => void;
+  roomStatusRef: MutableRefObject<RoomStatus>;
+  setChunkSyncTick: Dispatch<SetStateAction<number>>;
+  setCustomTemplates: Dispatch<SetStateAction<BlueprintTemplate[]>>;
+  setInspectingNodeId: Dispatch<SetStateAction<string | null>>;
+  setStatusLog: Dispatch<SetStateAction<string>>;
+  setTemplateDrawerOpen: Dispatch<SetStateAction<boolean>>;
+  textEditHistoryTimerRef: MutableRefObject<number | null>;
+}
+
+/** 4. 脚本沙箱运行时与信任审计域 */
+export interface CanvasScriptRuntimeCtx {
   appendNodeLogs: (
     nodeId: string,
     triggerLabel: string,
     entries: Array<{ level: 'log' | 'error' | 'info'; message: string }>
   ) => void;
-  baseRef: MutableRefObject<BaseBlueprint>;
-  edgesRef: MutableRefObject<Record<string, BlueprintEdge>>;
-  effectiveNodes: Record<string, EffectiveBlueprintNode>;
-  effectiveNodesRef: MutableRefObject<Record<string, EffectiveBlueprintNode>>;
-  instantiateTemplateAt: (tpl: BlueprintTemplate, worldX: number, worldY: number) => void;
-  overlayHydrated: boolean;
-  overlayRef: MutableRefObject<LocalOverlayState>;
-  pushHistory: () => void;
   renderedScriptsRef: MutableRefObject<Set<string>>;
-  rf: ReactFlowInstance;
-  rfStore: RFStore;
-  roomStatusRef: MutableRefObject<RoomStatus>;
-  setBase: Dispatch<SetStateAction<BaseBlueprint>>;
   setBusyButtonKey: Dispatch<SetStateAction<string | null>>;
-  setChunkSyncTick: Dispatch<SetStateAction<number>>;
-  setCustomTemplates: Dispatch<SetStateAction<BlueprintTemplate[]>>;
-  setInspectingNodeId: Dispatch<SetStateAction<string | null>>;
-  setOverlay: Dispatch<SetStateAction<LocalOverlayState>>;
   setScriptLogsByNode: Dispatch<SetStateAction<Record<string, ScriptConsoleEntry[]>>>;
-  setStatusLog: Dispatch<SetStateAction<string>>;
-  setTemplateDrawerOpen: Dispatch<SetStateAction<boolean>>;
   setTrustModalState: Dispatch<SetStateAction<TrustModalState>>;
   setUntrustedScriptKeys: Dispatch<SetStateAction<Set<string>>>;
-  textEditHistoryTimerRef: MutableRefObject<number | null>;
-  threeRingBounds: ThreeRingBounds;
   untrustedScriptKeys: Set<string>;
   untrustedScriptKeysRef: MutableRefObject<Set<string>>;
   validateConnectionByWidgetsRef: MutableRefObject<
@@ -92,6 +103,23 @@ export interface CanvasHookCtx {
     ) => Promise<{ ok: boolean; reason?: string }>
   >;
 }
+
+/** 向后兼容的完整组合契约（由 App.tsx 装配） */
+export interface CanvasHookCtx
+  extends CanvasGraphStateCtx,
+    CanvasViewportCtx,
+    CanvasCollabUiCtx,
+    CanvasScriptRuntimeCtx {}
+
+/** useCanvasDragDrop 窄切片：仅接触视口变换与模板抽屉 */
+export type CanvasDragDropCtx = Pick<CanvasViewportCtx, 'rf' | 'rfStore'> &
+  Pick<CanvasCollabUiCtx, 'allTemplates' | 'instantiateTemplateAt' | 'setTemplateDrawerOpen'>;
+
+/** useWidgetScriptExecution 窄切片：仅接触图状态、三环边界、房间状态与脚本运行时 */
+export type CanvasScriptExecutionCtx = CanvasGraphStateCtx &
+  Pick<CanvasViewportCtx, 'threeRingBounds'> &
+  Pick<CanvasCollabUiCtx, 'roomStatusRef' | 'setChunkSyncTick' | 'setStatusLog'> &
+  Omit<CanvasScriptRuntimeCtx, 'setScriptLogsByNode' | 'setUntrustedScriptKeys'>;
 
 /** useCanvasNodeOps 需要脚本调度器与协同 patch 提交器（由 useWidgetScriptExecution 产出） */
 export interface CanvasNodeOpsCtx extends CanvasHookCtx {

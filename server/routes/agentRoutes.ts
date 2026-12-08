@@ -1,12 +1,12 @@
 import express from 'express';
-import { createRoomBlueprintStoreRegistry } from '../fileStore';
+import type { createRoomBlueprintStoreRegistry } from '../fileStore';
 type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
-import {
-  applyAgentOperations,
-  getAgentToolSchema,
-  listAgentTemplates,
-  summarizeBlueprintForAgent,
+import type {
+  applyAgentOperations as applyAgentOperationsFn,
+  getAgentToolSchema as getAgentToolSchemaFn,
+  listAgentTemplates as listAgentTemplatesFn,
+  summarizeBlueprintForAgent as summarizeBlueprintForAgentFn,
 } from '../../src/core/agentOps';
 import type { RoomServerHandle } from '../roomServer';
 
@@ -21,6 +21,12 @@ export interface AgentRoutesDeps {
   requireAgentAuth: express.RequestHandler;
   requireRollbackAuth: express.RequestHandler;
   requireSessionOrAgentKey: express.RequestHandler;
+  agentOps: {
+    applyAgentOperations: typeof applyAgentOperationsFn;
+    getAgentToolSchema: typeof getAgentToolSchemaFn;
+    listAgentTemplates: typeof listAgentTemplatesFn;
+    summarizeBlueprintForAgent: typeof summarizeBlueprintForAgentFn;
+  };
 }
 
 export function registerAgentRoutes(deps: AgentRoutesDeps): void {
@@ -28,7 +34,9 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     app, getRoomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
     requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey,
+    agentOps,
   } = deps;
+  const { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } = agentOps;
 
   app.get('/api/agent/schema', (_req, res) => {
     res.json({

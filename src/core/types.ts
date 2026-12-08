@@ -1,3 +1,5 @@
+export const TEMPLATE_DRAG_MIME = 'application/x-atlas-template-id';
+
 /**
  * @file types.ts
  * @description Atlas Hybrid Canvas 全局核心数据模型定义。

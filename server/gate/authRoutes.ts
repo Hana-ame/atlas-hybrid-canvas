@@ -1,17 +1,6 @@
 import express from 'express';
-import { createRoomBlueprintStoreRegistry, listPersistedRooms } from '../fileStore';
-type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
-import { parseEnvBool } from '../storageRoutes';
-import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
-import {
-  applyAgentOperations,
-  getAgentToolSchema,
-  listAgentTemplates,
-  summarizeBlueprintForAgent,
-} from '../../src/core/agentOps';
+import { parseEnvBool } from '../envUtils';
 import { issueSignedSessionToken } from './authSession';
-import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/apiCore';
-import type { RoomServerHandle } from '../roomServer';
 
 export interface AuthRoutesDeps {
   app: express.Express;

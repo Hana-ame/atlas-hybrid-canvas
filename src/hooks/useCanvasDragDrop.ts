@@ -1,9 +1,8 @@
 import { useCallback, type DragEvent } from 'react';
-import { TEMPLATE_DRAG_MIME } from '../components/TemplateDrawer';
-import { type BlueprintTemplate } from '../core/types';
-import type { CanvasHookCtx } from './canvasCtx';
+import { TEMPLATE_DRAG_MIME, type BlueprintTemplate } from '../core/types';
+import type { CanvasDragDropCtx } from './canvasCtx';
 
-export function useCanvasDragDrop(ctx: CanvasHookCtx) {
+export function useCanvasDragDrop(ctx: CanvasDragDropCtx) {
   const { allTemplates, instantiateTemplateAt, rf, rfStore, setTemplateDrawerOpen } = ctx;
   const handleCreateTemplateCenter = useCallback(
     (tpl: BlueprintTemplate) => {

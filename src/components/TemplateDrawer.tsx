@@ -2,7 +2,8 @@ import { useMemo, useState, type DragEvent } from 'react';
 import { BookmarkPlus, GripVertical, Play, Globe, Plus, Search, Trash2, X } from 'lucide-react';
 import type { BlueprintTemplate, TemplateGroup } from '../core/types';
 
-export const TEMPLATE_DRAG_MIME = 'application/x-atlas-template-id';
+import { TEMPLATE_DRAG_MIME } from '../core/types';
+export { TEMPLATE_DRAG_MIME };
 
 interface TemplateDrawerProps {
   open: boolean;
