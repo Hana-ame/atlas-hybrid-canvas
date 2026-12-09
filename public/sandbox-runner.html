@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>Atlas Sandbox</title>
+    <!--
+      零源（null-origin）沙箱载体文档 —— 静态托管版本。
+
+      用途：`<iframe sandbox="allow-scripts">`（不含 allow-same-origin）指向本页，本页只加载
+      sandbox-runner.js，与父 SPA 同域但处于不透明源，因此读不到父页的 DOM / Cookie / 存储。
+
+      为什么这里必须有静态文件：GitHub Pages 只发静态产物，没有 Node 服务端路由，
+      vite build 时 public/ 会被原样拷进 dist/，`/<base>/sandbox-runner.html` 才能命中。
+      自托管时 server/server.ts 里同名路由优先于 express.static，仍然下发 per-request nonce
+      的严格 CSP（default-src 'none'），本文件只作为静态兜底。
+
+      为什么这里不写 <meta http-equiv="Content-Security-Policy">：脚本是外链加载，
+      而不透明源下 CSP 的 'self' 与任何主机源都匹配不上（文档源是 null），
+      写 'unsafe-inline' 也管不住外链，只会得到一个看似严格实则无效的头。
+      静态托管下断网由 sandbox-runner.js 自身逐层剥离网络 API 承担；
+      需要响应头级 CSP 时用自托管形态。
+
+      脚本地址必须保持相对路径（./sandbox-runner.js）：Pages 项目页部署在 /<repo>/ 子路径下，
+      写成绝对路径 /sandbox-runner.js 会打到域名根而 404。
+    -->
+  </head>
+  <body>
+    <script src="./sandbox-runner.js"></script>
+  </body>
+</html>

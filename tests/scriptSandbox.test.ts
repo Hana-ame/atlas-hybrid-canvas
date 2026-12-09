@@ -516,6 +516,25 @@ test('runInIsolatedWorker() uses standalone /sandbox-runner.html (no srcdoc) wit
 });
 
 
+test('sandbox carrier page survives sub-path static hosting (GitHub Pages project site)', () => {
+  // 静态产物里必须有同名载体页，否则 Pages 上 /<repo>/sandbox-runner.html 404，iframe 永不 ready。
+  const html = fs.readFileSync(new URL('../public/sandbox-runner.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('./sandbox-runner.js'), 'carrier page must load the runner relatively');
+  assert.ok(!/src="\/sandbox-runner\.js"/.test(html), 'absolute /sandbox-runner.js would 404 under a base sub-path');
+
+  // iframe 地址必须跟随部署基路径，不能写死根路径。
+  const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
+  assert.ok(!src.includes("'/sandbox-runner.html'"), 'carrier URL must not be hardcoded to the site root');
+  assert.ok(src.includes('BASE_URL'), 'carrier URL must derive from import.meta.env.BASE_URL');
+
+  // 静态托管拿不到响应头 CSP，断网只能靠脚本自身剥离；request/beacon 类构造器也要堵上。
+  const runnerJs = fs.readFileSync(new URL('../public/sandbox-runner.js', import.meta.url), 'utf8');
+  for (const api of ['Image', 'Audio', 'Request', 'RTCPeerConnection', 'createImageBitmap']) {
+    assert.ok(new RegExp(`'${api}'`).test(runnerJs), `sandbox-runner.js must block ${api}`);
+  }
+});
+
+
 test('validateSingleEdgePerPort() enforces 1 edge per port by default and allows opt-out via singleEdgePerPort: false', () => {
   const edges = [{ id: 'e1', source: 'n1', target: 'n2', sourceHandle: 'out-1', targetHandle: 'in-1' }];
   // Default (singleEdgePerPort omitted -> true): occupied source or target port is rejected

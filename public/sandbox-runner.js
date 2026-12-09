@@ -7,12 +7,17 @@
   const _AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
   // Strip dangerous browser APIs across the full prototype chain before running any untrusted code.
+  // 静态托管（GitHub Pages）拿不到响应头 CSP，这里就是唯一断网防线，所以除 fetch/XHR 外，
+  // 也把「不经过 document 就能发起请求」的构造器（Image/Audio/Request/RTCPeerConnection 等）一起抹掉。
   const _windowBlocked = [
     'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel',
     'importScripts', 'indexedDB', 'caches', 'setTimeout', 'setInterval',
     'postMessage', 'Worker', 'SharedWorker', 'Blob', 'URL', 'WebTransport',
     'WebAssembly', 'navigator', 'location', 'Atomics', 'document', 'parent',
     'top', 'frames', 'opener', 'history', 'localStorage', 'sessionStorage',
+    'Request', 'Response', 'Headers', 'FileReader', 'Image', 'Audio',
+    'Notification', 'MessageChannel', 'createImageBitmap',
+    'RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel',
   ];
   for (let _cur = window; _cur && _cur !== Object.prototype; _cur = Object.getPrototypeOf(_cur)) {
     for (const api of _windowBlocked) {

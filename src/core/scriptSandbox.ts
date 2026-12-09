@@ -45,14 +45,28 @@ function generateSandboxNonce(): string {
 }
 
 /**
+ * 载体文档地址：必须跟随部署基路径（`VITE_BASE_PATH` → `import.meta.env.BASE_URL`）。
+ *
+ * 写成裸 `/sandbox-runner.html` 只在服务端根路径挂载时成立；GitHub Pages 项目页部署在
+ * `/<repo>/` 子路径下，绝对路径会打到域名根而 404 —— iframe 永远收不到 `__atlasSandboxReady`，
+ * 每个控件脚本都要白等一个 `MAX_COMPUTE_MS` 超时。相对基路径解析后，自托管（`/`）与
+ * Pages 静态预览（`/<repo>/`）都能命中同一份载体文档。
+ */
+const SANDBOX_RUNNER_SRC = (() => {
+  const raw = String((import.meta.env ?? {} as Record<string, string | undefined>).BASE_URL ?? '/');
+  const base = raw.endsWith('/') ? raw : `${raw}/`;
+  return `${base}sandbox-runner.html`;
+})();
+
+/**
  * 独立辅助工具：在零源（null-origin）`<iframe sandbox="allow-scripts">`（不含 `allow-same-origin`）
- * 中执行不受信任的控件脚本，并附带严格断网 CSP（`default-src 'none'`）。
+ * 中执行不受信任的控件脚本，并由载体文档自身下发的 CSP（自托管走 per-request nonce）保证断网
+ * （`default-src 'none'`）；纯静态托管无响应头能力时，退化为载体脚本自身的 API 剥离。
  *
  * 说明：主执行链路 `runInIsolatedWorker()` 已切换至同款零源 `<iframe sandbox="allow-scripts">`
  * 隔离机制（搭配父文档 `frame-src 'self'` 与子文档 `default-src 'none'`），同时保留上方
  * `validateScriptSafety()` 作为纵深防御。
  */
-const SANDBOX_RUNNER_SRC = '/sandbox-runner.html';
 
 export function runInSandboxedIframe(
   code: string,
@@ -902,8 +916,9 @@ export async function runInIsolatedWorker(
 /**
  * 零源（null-origin）`<iframe sandbox="allow-scripts">` 一次性隔离执行器：
  * - 不授予 `allow-same-origin`，使子文档拥有不透明 `null` 源，彻底阻断同源 Cookie/存储访问；
- * - 子文档内置 `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';">`，
- *   即使绕过静态正则触发动态 `import()` 也无法发起任何网络/同源请求；
+ * - 子文档是独立载体的 `SANDBOX_RUNNER_SRC` 文档（随部署基路径解析），自托管时由服务端下发
+ *   `default-src 'none'` + per-request nonce 的 CSP，即使绕过静态正则触发动态 `import()`
+ *   也无法发起任何网络/同源请求；
  * - 每次执行独立创建并在结算/超时后立即销毁，0 池复用，彻底杜绝跨控件污染。
  */
 function executeBootstrapInSandboxedIframe(
