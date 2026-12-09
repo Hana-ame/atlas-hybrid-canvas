@@ -42,7 +42,7 @@ import {
 } from './boundarySchemas';
 import { isSafeImageUrl, isSafePdfUrl, isSafePollUrl, isSafeVideoUrl } from './blockUrlSafety';
 import { sanitizeControlPoints } from './edgePath';
-import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateScriptSafety, type RectBox } from './agentOpsSupport';
+import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateScriptSafety, validateSingleEdgePerPort, type RectBox } from './agentOpsSupport';
 
 export type {
   AgentOperation,
@@ -663,6 +663,19 @@ export function applyAgentOperations(
         }
         if (!item.target || !next.nodes[item.target]) {
           return { ok: false, error: `连线终点节点不存在：${String(item.target || '')}`, failedIndex: i };
+        }
+        const fromPort = typeof item.sourceHandle === 'string' && item.sourceHandle ? item.sourceHandle : 'out-1';
+        const toPort = typeof item.targetHandle === 'string' && item.targetHandle ? item.targetHandle : 'in-1';
+        const portCheck = validateSingleEdgePerPort(
+          Object.values(next.edges),
+          item.source,
+          item.target,
+          fromPort,
+          toPort,
+          next.nodes
+        );
+        if (!portCheck.ok) {
+          return { ok: false, error: portCheck.reason || '控件端口已连接其他边', failedIndex: i };
         }
         const id = sanitizeId(item.id, 'agent-edge', next.edges);
         const validStrokeStyle =

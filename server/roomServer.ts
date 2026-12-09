@@ -150,9 +150,9 @@ class RoomState {
 
   snapshot(): Record<Collection, Record<string, VersionedRecord>> {
     const out: Record<Collection, Record<string, VersionedRecord>> = {
-      nodes: {},
-      annotations: {},
-      edges: {},
+      nodes: Object.create(null),
+      annotations: Object.create(null),
+      edges: Object.create(null),
     };
     for (const kind of COLLECTIONS) {
       for (const [id, rec] of this.data[kind]) out[kind][id] = rec;

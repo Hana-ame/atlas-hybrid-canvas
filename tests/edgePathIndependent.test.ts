@@ -325,6 +325,8 @@ test('独立⑧：agentOps 的 connect_edge 落盘控制点前会 sanitize，且
       id: 'edge-review-independent',
       source: 'fsm-idle',
       target: 'fsm-done',
+      sourceHandle: 'out-2',
+      targetHandle: 'in-2',
       label: 'review',
       controlPoints: [
         { x: 100.4, y: 200.6 },

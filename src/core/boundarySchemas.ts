@@ -169,7 +169,12 @@ export function isVersionedRecord(
   maxRecordBytes = DEFAULT_MAX_RECORD_BYTES
 ): value is VersionedRecord {
   if (!isPlainRecord(value)) return false;
-  if (typeof value.id !== 'string' || value.id.length === 0 || value.id.length > MAX_ENTITY_ID_LEN) {
+  if (
+    typeof value.id !== 'string' ||
+    value.id.length === 0 ||
+    value.id.length > MAX_ENTITY_ID_LEN ||
+    BLOCKED_OBJECT_KEYS.has(value.id)
+  ) {
     return false;
   }
   if (typeof value.rev !== 'number' || !Number.isFinite(value.rev)) return false;
@@ -238,8 +243,13 @@ export function parseWireMessage(raw: unknown): ParseWireMessageResult {
     case 'delete_node':
     case 'delete_ann':
     case 'delete_edge': {
-      if (typeof raw.id !== 'string' || !raw.id) {
-        return { ok: false, error: 'delete 缺少 id' };
+      if (
+        typeof raw.id !== 'string' ||
+        raw.id.length === 0 ||
+        raw.id.length > MAX_ENTITY_ID_LEN ||
+        BLOCKED_OBJECT_KEYS.has(raw.id)
+      ) {
+        return { ok: false, error: 'delete id 不合法' };
       }
       return {
         ok: true,

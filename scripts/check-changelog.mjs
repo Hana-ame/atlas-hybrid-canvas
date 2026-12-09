@@ -62,12 +62,28 @@ if (reviewFiles.length === 0) {
   problems.push(`缺少审查文件：changelog/${tag}-review-01.md（AGENTS.md「发布前必做审查」）`);
 }
 
+// 强制要求版本 changelog 显式拆分为 Core 与 Gate 两部分（某侧无改动写「无」；豁免规则生效前已归档的历史文件）
+const LEGACY_PRE_CORE_GATE_FILES = new Set(['v132-canvas-workspace-context-provider.md']);
+for (const f of versionFiles) {
+  if (minor <= 132 && LEGACY_PRE_CORE_GATE_FILES.has(f)) continue;
+  const body = fs.readFileSync(path.join(changelogDir, f), 'utf8');
+  if (!/^##\s+Core\b/mi.test(body)) {
+    problems.push(`版本文件 ${f} 缺少「## Core」章节（AGENTS.md：changelog 必须显式分为 Core 与 Gate 两部分）`);
+  }
+  if (!/^##\s+Gate\b/mi.test(body)) {
+    problems.push(`版本文件 ${f} 缺少「## Gate」章节（AGENTS.md：changelog 必须显式分为 Core 与 Gate 两部分）`);
+  }
+}
+
 // 只查文件在不在，塞个空文件就能过 —— 那还是形式主义。AGENTS.md 明确要求
 // 审查必须给出「可发布 / 需修改 / 阻断」的明确结论，所以顺带把这条也查了。
 for (const f of reviewFiles) {
   const body = fs.readFileSync(path.join(changelogDir, f), 'utf8');
   if (!/结论\s*[:：]/.test(body)) {
     problems.push(`审查文件 ${f} 没有写「结论：」（AGENTS.md：不能只罗列问题不给判断）`);
+  }
+  if (minor >= 133 && !/\[(Gate|Core)\]|(Gate|Core)\s*问题/i.test(body)) {
+    problems.push(`审查文件 ${f} 未按 [Gate] / [Core] 标注问题归属（AGENTS.md：所有问题必须分别说明是 Gate 还是功能代码的问题）`);
   }
 }
 

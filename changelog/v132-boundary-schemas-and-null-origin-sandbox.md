@@ -1,28 +1,29 @@
-# v132 — 边界 Schema 校验、品牌化标识与零源控件沙箱加固
+# v132 — 边界 Schema 校验、品牌化标识与独立载体零源控件沙箱
 
 日期：2026-12-09
 
-## 变更背景
+## Core
 
-1. 消除运行时外部输入边界的隐式类型断言，用零依赖运行时解析器与 Branded Types 收敛跨边界数据契约。
-2. 针对安全审计指出的同源 `blob:` Worker 沙箱逃逸（H1：原型链 `WorkerGlobalScope.prototype` 泄露及语言级动态 `import()` 绕过正则发起同源带 Cookie 请求），彻底将控件脚本执行链路迁移至零源隔离沙箱。
+- **品牌化标识与类型收敛**：引入 `Brand<T, B>`、`RoomPath`、`NodeId`、`EdgeId`、`ClientId`，清除 `crdt.ts`/`remoteBlueprint.ts`/`webrtcMesh.ts` 内的不安全 `as` 断言。
+- **房间快照容器防污染**（`server/roomServer.ts`）：`RoomState.snapshot()` 的集合容器改为 `Object.create(null)`，避免普通对象原型被改写。
+- **控件默认单端口单边约束**（`src/core/types.ts`、`src/core/scriptSandbox.ts`、`src/hooks/useCanvasEdgeConnections.ts`、`src/core/agentOps.ts`）：`BlueprintNode` 新增 `singleEdgePerPort`（默认 `true`），全部控件每个输入/输出端口默认仅允许连接 1 条边（UI 连线、重连、脚本 `widgets.connect` 与 Agent `connect_edge` 统一生效；显式设 `singleEdgePerPort: false` 可放开）。
+- **独立沙箱静态载体**（`server/server.ts`、`public/sandbox-runner.js`）：新增 `GET /sandbox-runner.html` 与外链执行脚本 `public/sandbox-runner.js`，通过 `__atlasSandboxReady` 握手与 `postMessage` 传递控件代码与 payload。
 
-## 核心改动
+## Gate
 
-- **边界运行时校验与类型收口**：
-  - 新增 `src/core/boundarySchemas.ts`（零依赖叶子原语），覆盖 WS 线协议与二进制 RPC 元数据、持久化蓝图与历史记录、Agent 操作集（9 种 `AgentOperation` 单一真相源）、远程蓝图信封与品牌化 ID 解析。
-  - 在 `src/core/types.ts` 引入 `Brand<T, B>`、`RoomPath`、`NodeId`、`EdgeId`、`ClientId`，贯通 `src/core/roomPath.ts`、`server/fileStore.ts` 与 `server/roomServer.ts`；清除 `crdt.ts`、`remoteBlueprint.ts`、`webrtcMesh.ts` 内的不安全 `as` 断言并补齐 `roomServer.ts` 穷尽性检查。
-  - 新增 `tests/boundarySchemas.test.ts`。
-- **零源 `<iframe sandbox="allow-scripts">` 控件沙箱（彻底封死 H1）**：
-  - `src/core/scriptSandbox.ts`：移除同源 `blob:` Worker 池化与创建路径，`runInIsolatedWorker()` 改为通过一次性零源 `<iframe sandbox="allow-scripts">`（不授予 `allow-same-origin`）配合子文档严格断网 CSP（`default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';`）执行完整控件 DSL；继续沿原型链屏蔽危险全局 API（补齐 `navigator` / `location` / `Atomics` 等），父子通信强制校验随机 Nonce、`ev.origin === 'null'` 与 `ev.source === iframe.contentWindow`，结算或超时后立即销毁 iframe。
-  - `server/contentSecurityPolicy.ts`：将 `'frame-src'` 由 `'none'` 调整为 `'self'` 以兼容零源 `srcdoc` 沙箱，仍拦截全部外部域 iframe；同步更新 `tests/contentSecurityPolicy.test.ts` 与 `scripts/security-mutations.mjs`。
-  - `tests/scriptSandbox.test.ts`：新增 3 层原型链屏蔽测试及零源 `iframe` 沙箱回归测试。
+- **边界运行时校验与原型污染拦截**（`src/core/boundarySchemas.ts`）：新增零依赖边界 Schema 模块，统一覆盖 WS 线协议、持久化蓝图、Agent 操作集与远端蓝图信封；`isVersionedRecord()` 与 `delete_node`/`delete_ann`/`delete_edge` 统一拦截 `BLOCKED_OBJECT_KEYS`（`__proto__`、`prototype`、`constructor`）并限制 ID 长度。
+- **零源 `<iframe sandbox="allow-scripts" src="/sandbox-runner.html">` 沙箱与独立 CSP**（`src/core/scriptSandbox.ts`、`server/server.ts`、`server/contentSecurityPolicy.ts`）：
+  - 移除同源 `blob:` Worker 与 `iframe.srcdoc` 内联插值路径，彻底消除 CSP3 `srcdoc` 继承阻断（P0-1）、`</script>` 闭合注入（P0-2）及动态 `import()` 同源绕过（H1）。
+  - `/sandbox-runner.html` 每请求生成随机 Nonce 并下发独立头 `Content-Security-Policy: default-src 'none'; script-src 'nonce-<rand>' 'unsafe-eval';`（零 `'unsafe-inline'`）。
+  - 父文档 `'frame-src'` 收敛为 `'self'`；同步更新 `tests/contentSecurityPolicy.test.ts` 与 `scripts/security-mutations.mjs`。
+- **Changelog 门禁升级**（`AGENTS.md`、`scripts/check-changelog.mjs`）：强制要求版本 changelog 显式包含 `## Core` 与 `## Gate` 两部分。
+
+## 已知遗留 / 未生效项
+
+- 主 SPA 响应头（`server/contentSecurityPolicy.ts`）默认 `allowUnsafeEval` 仍为 `true`（待确认无其他旧依赖后可默认关闭以彻底闭合 v117 F-08）。
 
 ## 验证记录
 
-- `npx tsc --noEmit`：0 错误。
-- `npm run build` / `npm run build:server` / `npm run build:mcp`：全部通过（1,792 modules）。
-- `npx tsx --test tests/scriptSandbox.test.ts tests/contentSecurityPolicy.test.ts`：32/32 PASS。
-- `node scripts/check-gate-boundary.mjs`：0 违规。
-- `node scripts/security-mutations.mjs`：6/6 变异体全杀。
-- `node scripts/check-changelog.mjs`：PASS。
+- `npx tsc --noEmit`：0 错误；`vite build`（1,792 modules）+ `build:server` + `build:mcp` 全通过。
+- `npm test`：285/285 PASS（含 `scriptSandbox`、`contentSecurityPolicy`、`boundarySchemas`）。
+- `check-gate-boundary.mjs`：0 违规；`security-mutations.mjs`：6/6 killed；`check-changelog.mjs`：PASS。

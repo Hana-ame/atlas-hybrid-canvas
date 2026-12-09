@@ -303,6 +303,8 @@ export interface BlueprintNode {
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];
+  /** 默认 true：控件每个输入/输出端口最多只能连接 1 条边；显式设为 false 才允许单端口多连 */
+  singleEdgePerPort?: boolean;
   rev: number;
   cid: string;
 }

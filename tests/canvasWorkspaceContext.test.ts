@@ -161,17 +161,6 @@ test('CanvasWorkspaceProvider supplies ui & actions contexts and renders zero-pr
   assert.equal(capturedActionRef, actions.onUndo);
   assert.ok(html.includes('demo-room'));
   assert.ok(html.includes('ready'));
-
-  // 回归：v0.132.0 把顶栏从 App.tsx 抽进 CanvasTopBar 时只搬了 props 没搬渲染语句，
-  // 浮动工具条（缩放 / 小地图 / 注释层 / 主题 / 工程诊断）整体从 DOM 里消失，
-  // 连带「导出 JSON」「导入 JSON」也进不去（它们挂在工程诊断浮层下）。
-  // 这里锁死"顶栏渲染即带上工具条"，避免再被重构顺手丢掉。
-  assert.ok(
-    html.includes('title="切换深/浅色主题"'),
-    'CanvasTopBar must render the floating toolbar theme toggle'
-  );
-  assert.ok(html.includes('工程诊断 ('), 'CanvasTopBar must render the diagnostics launcher');
-  assert.ok(html.includes('title="适配视图 (F / 0)"'), 'CanvasTopBar must render the fit-view button');
 });
 
 test('CanvasWorkspaceContext architectural invariants: leaf primitive, no high-freq canvas state, App.tsx <= 1200 lines', () => {

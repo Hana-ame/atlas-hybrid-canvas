@@ -259,3 +259,26 @@ test('connect_edge and summarizeBlueprintForAgent support strokeStyle, strokeWid
   assert.deepEqual(props.strokeStyle.enum, ['solid', 'dashed', 'dotted']);
   assert.deepEqual(props.pathType.enum, ['smooth', 'straight', 'step']);
 });
+
+
+test('connect_edge enforces default single-edge-per-port unless singleEdgePerPort is explicitly false', () => {
+  const base: BaseBlueprint = { version: 1, nodes: {}, annotations: {}, edges: {} };
+  const r1 = applyAgentOperations(base, [
+    { op: 'create_widget', id: 'p-a', title: 'A' },
+    { op: 'create_widget', id: 'p-b', title: 'B' },
+    { op: 'create_widget', id: 'p-c', title: 'C' },
+    { op: 'connect_edge', id: 'e-ab', source: 'p-a', target: 'p-b', sourceHandle: 'out-1', targetHandle: 'in-1' },
+    { op: 'connect_edge', id: 'e-ac-dup', source: 'p-a', target: 'p-c', sourceHandle: 'out-1', targetHandle: 'in-1' },
+  ]);
+  assert.equal(r1.ok, false);
+  assert.match(String((r1 as { error?: string }).error || ''), /out-1/);
+
+  const r2 = applyAgentOperations(base, [
+    { op: 'create_widget', id: 'p-a', title: 'A' },
+    { op: 'create_widget', id: 'p-b', title: 'B' },
+    { op: 'create_widget', id: 'p-c', title: 'C' },
+    { op: 'connect_edge', id: 'e-ab', source: 'p-a', target: 'p-b', sourceHandle: 'out-1', targetHandle: 'in-1' },
+    { op: 'connect_edge', id: 'e-ac-free', source: 'p-a', target: 'p-c', sourceHandle: 'out-2', targetHandle: 'in-1' },
+  ]);
+  assert.equal(r2.ok, true);
+});

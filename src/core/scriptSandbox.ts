@@ -52,21 +52,18 @@ function generateSandboxNonce(): string {
  * 隔离机制（搭配父文档 `frame-src 'self'` 与子文档 `default-src 'none'`），同时保留上方
  * `validateScriptSafety()` 作为纵深防御。
  */
+const SANDBOX_RUNNER_SRC = '/sandbox-runner.html';
+
 export function runInSandboxedIframe(
   code: string,
   payload: Record<string, unknown>,
   timeoutMs = MAX_COMPUTE_MS
 ): Promise<{ ok: boolean; result?: unknown; error?: string }> {
-  if (typeof document === 'undefined' || typeof window === 'undefined') {
+  if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
     return Promise.resolve({ ok: false, error: 'DOM unavailable for sandboxed iframe execution' });
   }
-  // 在注册事件监听与定时器之前完成序列化与 Nonce 生成，避免抛错导致监听器或定时器泄漏
-  let serializedPayload: string;
-  let serializedCode: string;
   let nonce: string;
   try {
-    serializedPayload = JSON.stringify(payload ?? {}).replace(/</g, '\\u003c');
-    serializedCode = JSON.stringify(code).replace(/</g, '\\u003c');
     nonce = generateSandboxNonce();
   } catch (err) {
     return Promise.resolve({
@@ -80,6 +77,7 @@ export function runInSandboxedIframe(
     iframe.setAttribute('sandbox', 'allow-scripts');
     iframe.style.display = 'none';
     let settled = false;
+    let dispatched = false;
     const cleanup = () => {
       window.removeEventListener('message', onMsg);
       clearTimeout(timer);
@@ -88,8 +86,17 @@ export function runInSandboxedIframe(
     const onMsg = (ev: MessageEvent) => {
       if (ev.origin !== 'null') return;
       if (ev.source !== iframe.contentWindow) return;
-      const data = ev.data;
-      if (!data || data.__atlasNonce !== nonce) return;
+      const data = ev.data as Record<string, unknown> | null;
+      if (!data) return;
+      if (data.__atlasSandboxReady === true && !dispatched) {
+        dispatched = true;
+        iframe.contentWindow?.postMessage(
+          { __atlasNonce: nonce, mode: 'eval', code, payload: payload ?? {} },
+          '*'
+        );
+        return;
+      }
+      if (data.__atlasNonce !== nonce) return;
       if (settled) return;
       settled = true;
       cleanup();
@@ -106,18 +113,7 @@ export function runInSandboxedIframe(
       resolve({ ok: false, error: `沙箱执行超时 (${timeoutMs}ms)` });
     }, timeoutMs);
     window.addEventListener('message', onMsg);
-    iframe.srcdoc = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"></head><body><script>
-      (async () => {
-        try {
-          const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-          const fn = new AsyncFunction('payload', ${serializedCode});
-          const result = await fn(${serializedPayload});
-          parent.postMessage({ __atlasNonce: ${JSON.stringify(nonce)}, ok: true, result }, '*');
-        } catch (err) {
-          parent.postMessage({ __atlasNonce: ${JSON.stringify(nonce)}, ok: false, error: err && err.message ? err.message : String(err) }, '*');
-        }
-      })();
-    <\/script></body></html>`;
+    iframe.src = SANDBOX_RUNNER_SRC;
     document.body.appendChild(iframe);
   });
 }
@@ -146,6 +142,35 @@ export function validateScriptSyntax(code: string): { ok: boolean; error?: strin
 /**
  * 有向无环图（DAG）连线检测：防止连线成环导致数据流无限递归。
  */
+export function validateSingleEdgePerPort(
+  edges: Iterable<{ id?: string; source: string; target: string; sourceHandle?: string; targetHandle?: string; dangling?: boolean }>,
+  source: string,
+  target: string,
+  fromPort = 'out-1',
+  toPort = 'in-1',
+  nodes?: Record<string, { singleEdgePerPort?: boolean; danglingPlug?: boolean } | undefined>
+): { ok: boolean; reason?: string } {
+  if (!source || !target) return { ok: false, reason: '起点或终点无效' };
+  const normFrom = fromPort || 'out-1';
+  const normTo = toPort || 'in-1';
+  const srcNode = nodes?.[source];
+  const tgtNode = nodes?.[target];
+  const enforceSource = !srcNode?.danglingPlug && srcNode?.singleEdgePerPort !== false;
+  const enforceTarget = !tgtNode?.danglingPlug && tgtNode?.singleEdgePerPort !== false;
+  for (const e of edges) {
+    if (e.dangling) continue;
+    const eFrom = e.sourceHandle || 'out-1';
+    const eTo = e.targetHandle || 'in-1';
+    if (enforceSource && e.source === source && eFrom === normFrom) {
+      return { ok: false, reason: `起点控件端口 ${normFrom} 已连接其他边（每个端口默认仅允许连接 1 条边）` };
+    }
+    if (enforceTarget && e.target === target && eTo === normTo) {
+      return { ok: false, reason: `终点控件端口 ${normTo} 已连接其他边（每个端口默认仅允许连接 1 条边）` };
+    }
+  }
+  return { ok: true };
+}
+
 export function validateDagConnection(
   edges: Array<{ source: string; target: string }>,
   source: string,
@@ -900,10 +925,8 @@ function executeBootstrapInSandboxedIframe(
     });
   }
 
-  let serializedPayload: string;
   let nonce: string;
   try {
-    serializedPayload = JSON.stringify(payload).replace(/</g, '\u003c');
     nonce = generateSandboxNonce();
   } catch (err) {
     return Promise.resolve({
@@ -918,13 +941,12 @@ function executeBootstrapInSandboxedIframe(
     });
   }
 
-  const safeBootstrap = bootstrapCode.replace(/<\/script/gi, '<\\/script');
-
   return new Promise<SandboxExecutionResult>((resolve) => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts');
     iframe.style.display = 'none';
     let settled = false;
+    let dispatched = false;
 
     const cleanup = () => {
       window.removeEventListener('message', onMsg);
@@ -955,8 +977,21 @@ function executeBootstrapInSandboxedIframe(
     const onMsg = (ev: MessageEvent) => {
       if (ev.origin !== 'null') return;
       if (ev.source !== iframe.contentWindow) return;
-      const envelope = ev.data as { __atlasNonce?: unknown; result?: SandboxExecutionResult } | null;
-      if (!envelope || envelope.__atlasNonce !== nonce || !envelope.result) return;
+      const envelope = ev.data as {
+        __atlasSandboxReady?: unknown;
+        __atlasNonce?: unknown;
+        result?: SandboxExecutionResult;
+      } | null;
+      if (!envelope) return;
+      if (envelope.__atlasSandboxReady === true && !dispatched) {
+        dispatched = true;
+        iframe.contentWindow?.postMessage(
+          { __atlasNonce: nonce, mode: 'bootstrap', bootstrapCode, payload },
+          '*'
+        );
+        return;
+      }
+      if (envelope.__atlasNonce !== nonce || !envelope.result) return;
       const data = envelope.result;
       const sanitized: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(data.updatedVars || {})) {
@@ -974,38 +1009,7 @@ function executeBootstrapInSandboxedIframe(
     };
 
     window.addEventListener('message', onMsg);
-    iframe.srcdoc = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"></head><body><script>
-      (() => {
-        const _parentPost = parent.postMessage.bind(parent);
-        const _nonce = ${JSON.stringify(nonce)};
-        const _windowBlocked = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'setTimeout', 'setInterval', 'postMessage', 'Worker', 'SharedWorker', 'Blob', 'URL', 'WebTransport', 'WebAssembly', 'navigator', 'location', 'Atomics', 'document', 'parent', 'top', 'frames', 'opener', 'history', 'localStorage', 'sessionStorage'];
-        for (let _cur = window; _cur && _cur !== Object.prototype; _cur = Object.getPrototypeOf(_cur)) {
-          for (const api of _windowBlocked) {
-            try { Object.defineProperty(_cur, api, { value: undefined, writable: false, configurable: false }); } catch {}
-          }
-        }
-        const _shimSelf = {
-          onmessage: null,
-          postMessage(msg) {
-            _parentPost({ __atlasNonce: _nonce, result: msg }, '*');
-          },
-        };
-        try {
-          (function (self) {
-            ${safeBootstrap}
-          })(_shimSelf);
-          if (typeof _shimSelf.onmessage === 'function') {
-            Promise.resolve(_shimSelf.onmessage({ data: ${serializedPayload} })).catch((err) => {
-              _parentPost({ __atlasNonce: _nonce, result: { ok: false, updatedVars: {}, annotationOps: [], widgetOps: [], emitOps: [], edgeOps: [], logs: [], error: err && err.message ? err.message : String(err) } }, '*');
-            });
-          } else {
-            _parentPost({ __atlasNonce: _nonce, result: { ok: false, updatedVars: {}, annotationOps: [], widgetOps: [], emitOps: [], edgeOps: [], logs: [], error: '沙箱引导未注册消息处理器' } }, '*');
-          }
-        } catch (err) {
-          _parentPost({ __atlasNonce: _nonce, result: { ok: false, updatedVars: {}, annotationOps: [], widgetOps: [], emitOps: [], edgeOps: [], logs: [], error: err && err.message ? err.message : String(err) } }, '*');
-        }
-      })();
-    <\/script></body></html>`;
+    iframe.src = SANDBOX_RUNNER_SRC;
     document.body.appendChild(iframe);
   });
 }

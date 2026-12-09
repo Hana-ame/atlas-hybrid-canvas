@@ -151,6 +151,23 @@ async function startServer() {
   // Sets `res.locals.cspNonce` for any future inline <script> that needs it.
   // ---------------------------------------------------------------
   const cspConfig = resolveCspConfig(process.env);
+  // Dedicated zero-origin widget sandbox carrier document.
+  // Served as a standalone navigation target (<iframe sandbox="allow-scripts" src="/sandbox-runner.html">)
+  // so it does NOT inherit the parent SPA's CSP (unlike srcdoc), uses a per-request script nonce
+  // (which works under opaque null-origin where 'self' does not match), and blocks all network/import().
+  app.get('/sandbox-runner.html', (_req, res) => {
+    const runnerNonce = crypto.randomBytes(16).toString('base64');
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'none'; script-src 'nonce-${runnerNonce}' 'unsafe-eval';`
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.status(200).send(
+      `<!doctype html><html><head><meta charset="utf-8"><title>Atlas Sandbox</title></head><body><script nonce="${runnerNonce}" src="/sandbox-runner.js"></script></body></html>`
+    );
+  });
   if (cspConfig.headerName) {
     app.use((_req, res, next) => {
       res.setHeader(cspConfig.headerName as string, cspConfig.headerValue);

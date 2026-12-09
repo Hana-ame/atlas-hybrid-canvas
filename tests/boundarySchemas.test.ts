@@ -174,3 +174,14 @@ test('parseRemoteBlueprintEnvelope() rejects invalid roots and strips prototype-
     assert.equal(res.envelope.nodes.n1.title, 'ok');
   }
 });
+
+test('isVersionedRecord() and delete_* reject prototype pollution keys (__proto__, prototype, constructor)', () => {
+  for (const badId of ['__proto__', 'prototype', 'constructor']) {
+    assert.equal(isVersionedRecord({ id: badId, rev: 1, cid: 'c1' }), false);
+    assert.equal(parseWireMessage({ t: 'upsert_node', node: { id: badId, rev: 1, cid: 'c1' } }).ok, false);
+    assert.equal(parseWireMessage({ t: 'delete_node', id: badId }).ok, false);
+    assert.equal(parseWireMessage({ t: 'delete_ann', id: badId }).ok, false);
+    assert.equal(parseWireMessage({ t: 'delete_edge', id: badId }).ok, false);
+  }
+  assert.equal(parseWireMessage({ t: 'delete_node', id: 'x'.repeat(300) }).ok, false);
+});

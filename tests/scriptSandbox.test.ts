@@ -6,6 +6,7 @@ import {
   computeTopologicalOrder,
   runInIsolatedWorker,
   validateDagConnection,
+  validateSingleEdgePerPort,
   validateScriptSafety,
   validateScriptSyntax,
 } from '../src/core/scriptSandbox.ts';
@@ -404,16 +405,25 @@ test('Worker sandbox strips dangerous APIs across the full prototype chain (incl
   assert.equal(p2['Ato' + 'mics'], undefined);
 });
 
-test('runInIsolatedWorker() executes inside a null-origin <iframe sandbox="allow-scripts"> with default-src none CSP (H1 fix)', async () => {
+test('runInIsolatedWorker() uses standalone /sandbox-runner.html (no srcdoc) with null-origin postMessage handshake (P0-1 & P0-2 fix)', async () => {
   const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
   assert.ok(!src.includes('new Worker('), 'same-origin blob: Worker path must be removed');
+  assert.ok(!src.includes('iframe.srcdoc'), 'must not use iframe.srcdoc (CSP3 inherits parent CSP & risks </script> interpolation)');
 
-  const listeners = new Set<(ev: MessageEvent) => void>();
+  const runnerJs = fs.readFileSync(new URL('../public/sandbox-runner.js', import.meta.url), 'utf8');
+  assert.ok(runnerJs.includes('__atlasSandboxReady'), 'sandbox-runner.js must emit ready handshake');
+
+  const serverSrc = fs.readFileSync(new URL('../server/server.ts', import.meta.url), 'utf8');
+  assert.ok(serverSrc.includes("app.get('/sandbox-runner.html'"), 'server must serve dedicated /sandbox-runner.html');
+  assert.ok(serverSrc.includes("default-src 'none'; script-src 'nonce-"), '/sandbox-runner.html must send per-request nonce CSP');
+
+  const parentListeners = new Set<(ev: MessageEvent) => void>();
+  let postedToIframe: Record<string, unknown> | null = null;
   let createdIframe: {
     attrs: Record<string, string>;
     style: Record<string, string>;
-    srcdoc: string;
-    contentWindow: object;
+    src: string;
+    contentWindow: { postMessage: (msg: Record<string, unknown>, targetOrigin: string) => void };
     removed: boolean;
     setAttribute: (k: string, v: string) => void;
     remove: () => void;
@@ -427,8 +437,8 @@ test('runInIsolatedWorker() executes inside a null-origin <iframe sandbox="allow
       Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
     }
     (globalThis as Record<string, unknown>).window = {
-      addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => { listeners.add(fn); },
-      removeEventListener: (_type: string, fn: (ev: MessageEvent) => void) => { listeners.delete(fn); },
+      addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => { parentListeners.add(fn); },
+      removeEventListener: (_type: string, fn: (ev: MessageEvent) => void) => { parentListeners.delete(fn); },
     };
     (globalThis as Record<string, unknown>).document = {
       createElement: (tag: string) => {
@@ -436,8 +446,38 @@ test('runInIsolatedWorker() executes inside a null-origin <iframe sandbox="allow
         createdIframe = {
           attrs: {},
           style: {},
-          srcdoc: '',
-          contentWindow: {},
+          src: '',
+          contentWindow: {
+            postMessage(msg: Record<string, unknown>) {
+              postedToIframe = msg;
+              const nonce = String(msg.__atlasNonce || '');
+              // Spoofed origin or bad nonce must be ignored
+              for (const fn of parentListeners) {
+                fn({ origin: 'https://evil.example', source: createdIframe!.contentWindow, data: { __atlasNonce: nonce, result: { ok: true, updatedVars: { hacked: 1 } } } } as unknown as MessageEvent);
+                fn({ origin: 'null', source: createdIframe!.contentWindow, data: { __atlasNonce: 'wrong', result: { ok: true, updatedVars: { hacked: 2 } } } } as unknown as MessageEvent);
+              }
+              assert.equal(createdIframe!.removed, false, 'spoofed messages must not settle sandbox');
+              // Authentic null-origin message settles and sanitizes keys
+              for (const fn of parentListeners) {
+                fn({
+                  origin: 'null',
+                  source: createdIframe!.contentWindow,
+                  data: {
+                    __atlasNonce: nonce,
+                    result: {
+                      ok: true,
+                      updatedVars: { count: 42, note: '</script><script>pwn()</script>', constructor: 'blocked' },
+                      annotationOps: [],
+                      widgetOps: [],
+                      emitOps: [],
+                      edgeOps: [],
+                      logs: ['ok'],
+                    },
+                  },
+                } as unknown as MessageEvent);
+              }
+            },
+          },
           removed: false,
           setAttribute(k: string, v: string) { this.attrs[k] = v; },
           remove() { this.removed = true; },
@@ -449,50 +489,23 @@ test('runInIsolatedWorker() executes inside a null-origin <iframe sandbox="allow
           assert.ok(createdIframe, 'iframe must be created');
           assert.equal(createdIframe.attrs.sandbox, 'allow-scripts');
           assert.ok(!createdIframe.attrs.sandbox.includes('allow-same-origin'), 'must NOT grant allow-same-origin');
-          assert.ok(
-            createdIframe.srcdoc.includes("default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"),
-            'srcdoc must enforce default-src none CSP'
-          );
-          const nonceMatch = createdIframe.srcdoc.match(/const _nonce = "([^"]+)";/);
-          assert.ok(nonceMatch, 'srcdoc must embed a random nonce');
-          const nonce = nonceMatch[1];
-
-          // 1. Spoofed origin or bad nonce must be ignored
-          for (const fn of listeners) {
-            fn({ origin: 'https://evil.example', source: createdIframe.contentWindow, data: { __atlasNonce: nonce, result: { ok: true, updatedVars: { hacked: 1 } } } } as unknown as MessageEvent);
-            fn({ origin: 'null', source: createdIframe.contentWindow, data: { __atlasNonce: 'wrong', result: { ok: true, updatedVars: { hacked: 2 } } } } as unknown as MessageEvent);
-          }
-          assert.equal(createdIframe.removed, false, 'spoofed messages must not settle sandbox');
-
-          // 2. Authentic null-origin message with matching source & nonce settles and sanitizes keys
-          for (const fn of listeners) {
-            fn({
-              origin: 'null',
-              source: createdIframe.contentWindow,
-              data: {
-                __atlasNonce: nonce,
-                result: {
-                  ok: true,
-                  updatedVars: { count: 42, constructor: 'blocked' },
-                  annotationOps: [],
-                  widgetOps: [],
-                  emitOps: [],
-                  edgeOps: [],
-                  logs: ['ok'],
-                },
-              },
-            } as unknown as MessageEvent);
+          assert.equal(createdIframe.src, '/sandbox-runner.html');
+          // Emit ready handshake from null-origin iframe
+          for (const fn of parentListeners) {
+            fn({ origin: 'null', source: createdIframe.contentWindow, data: { __atlasSandboxReady: true } } as unknown as MessageEvent);
           }
         },
       },
     };
 
-    const res = await runInIsolatedWorker('vars.count = 42;', { count: 0 });
+    const res = await runInIsolatedWorker('vars.count = 42;', { note: '</script><script>pwn()</script>' });
     assert.equal(res.ok, true);
     assert.equal(res.updatedVars.count, 42);
+    assert.equal(res.updatedVars.note, '</script><script>pwn()</script>');
     assert.equal(Object.prototype.hasOwnProperty.call(res.updatedVars, 'constructor'), false);
+    assert.ok(postedToIframe && postedToIframe.mode === 'bootstrap');
     assert.equal(createdIframe?.removed, true, 'iframe must be removed after settlement');
-    assert.equal(listeners.size, 0, 'message listener must be cleaned up');
+    assert.equal(parentListeners.size, 0, 'message listener must be cleaned up');
   } finally {
     if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
     else (globalThis as Record<string, unknown>).document = prevDoc;
@@ -500,4 +513,26 @@ test('runInIsolatedWorker() executes inside a null-origin <iframe sandbox="allow
     else (globalThis as Record<string, unknown>).window = prevWin;
     if (prevCrypto === undefined) delete (globalThis as Record<string, unknown>).crypto;
   }
+});
+
+
+test('validateSingleEdgePerPort() enforces 1 edge per port by default and allows opt-out via singleEdgePerPort: false', () => {
+  const edges = [{ id: 'e1', source: 'n1', target: 'n2', sourceHandle: 'out-1', targetHandle: 'in-1' }];
+  // Default (singleEdgePerPort omitted -> true): occupied source or target port is rejected
+  const dupOut = validateSingleEdgePerPort(edges, 'n1', 'n3', 'out-1', 'in-1');
+  assert.equal(dupOut.ok, false);
+  const dupIn = validateSingleEdgePerPort(edges, 'n3', 'n2', 'out-1', 'in-1');
+  assert.equal(dupIn.ok, false);
+  // Different free ports on the same nodes succeed
+  const freePorts = validateSingleEdgePerPort(edges, 'n1', 'n2', 'out-2', 'in-2');
+  assert.equal(freePorts.ok, true);
+  // Dangling edges do not occupy a port
+  const withDangling = [{ id: 'e-d', source: 'n1', target: 'plug-1', sourceHandle: 'out-1', targetHandle: 'in-1', dangling: true }];
+  assert.equal(validateSingleEdgePerPort(withDangling, 'n1', 'n3', 'out-1', 'in-1').ok, true);
+  // Explicit opt-out on source allows multi-edge on out-1
+  const optOut = validateSingleEdgePerPort(edges, 'n1', 'n3', 'out-1', 'in-1', {
+    n1: { singleEdgePerPort: false },
+    n3: {},
+  });
+  assert.equal(optOut.ok, true);
 });

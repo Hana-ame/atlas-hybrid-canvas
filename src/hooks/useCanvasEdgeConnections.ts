@@ -7,7 +7,7 @@
 import { useCallback, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Connection, Edge, EdgeChange } from '@xyflow/react';
 import { computeSemanticPropagation, recomputeTargetSemanticInputs } from '../core/semanticFlow';
-import { runInIsolatedWorker, validateDagConnection } from '../core/scriptSandbox';
+import { runInIsolatedWorker, validateDagConnection, validateSingleEdgePerPort } from '../core/scriptSandbox';
 import type { BlueprintEdge, BlueprintNode } from '../core/types';
 import type { CanvasEdgeConnectionsCtx } from './canvasCtx';
 
@@ -43,6 +43,15 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
       toPort: string,
       activeEdgeMap: Record<string, BlueprintEdge>
     ): Promise<{ ok: boolean; reason?: string }> => {
+      const portCheck = validateSingleEdgePerPort(
+        Object.values(activeEdgeMap),
+        source,
+        target,
+        fromPort,
+        toPort,
+        effectiveNodesRef.current
+      );
+      if (!portCheck.ok) return portCheck;
       const dagInfo = validateDagConnection(Object.values(activeEdgeMap), source, target);
       const peers = buildPeerSnapshots(effectiveNodesRef.current);
       const edgesSnap = buildEdgeSnapshots(activeEdgeMap);
