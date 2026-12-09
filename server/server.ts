@@ -645,15 +645,6 @@ async function startServer() {
     res.status(out.status).send(out.buffer);
   }));
 
-  // 服务端 /api/pdf/* 双内存缓存与解包接口已全面废弃，统一返回 410 Gone
-  app.all('/api/pdf/*', (_req, res) => {
-    res.status(410).json({
-      ok: false,
-      deprecated: true,
-      error: '服务端 /api/pdf/* 接口已废弃，请使用客户端 PDF 解包（unpackPdfBytesInBrowser）',
-    });
-  });
-
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

@@ -39,7 +39,7 @@ test('buildCspDirectives() blocks inline script but still allows blob workers', 
   assert.ok(d['style-src'].includes("'unsafe-inline'"), 'style-src needs unsafe-inline for inline style attrs');
 
   // No remote code, no embedded objects, no framing except allowed ancestors.
-  assert.equal(d['frame-src'], "'none'");
+  assert.equal(d['frame-src'], "'self'");
   assert.equal(d['object-src'], "'none'");
   assert.equal(d['frame-ancestors'], "'self'");
   assert.equal(d['base-uri'], "'self'");
@@ -163,7 +163,7 @@ test("buildCspDirectives() can drop unsafe-eval for read-only deployments", () =
   assert.ok(!d['script-src'].includes("'unsafe-eval'"), 'unsafe-eval must be droppable');
   // Everything else still holds.
   assert.ok(d['script-src'].includes('blob:'));
-  assert.equal(d['frame-src'], "'none'");
+  assert.equal(d['frame-src'], "'self'");
 });
 
 test("resolveCspConfig() keeps unsafe-eval unless ATLAS_CSP_ALLOW_UNSAFE_EVAL is explicitly falsy", () => {

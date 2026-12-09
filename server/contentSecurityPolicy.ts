@@ -82,7 +82,7 @@ export function buildCspDirectives(options: CspOptions = {}): Record<string, str
     'font-src': "'self' data:",
     'worker-src': "'self' blob:",
     'connect-src': [...BASE_CONNECT_SRC, ...extraConnect].join(' '),
-    'frame-src': "'none'",
+    'frame-src': "'self'",
     'object-src': "'none'",
     'base-uri': "'self'",
     'form-action': "'self'",

@@ -45,10 +45,6 @@ jobs:
       - name: Gate/feature boundary check
         run: node scripts/check-gate-boundary.mjs
 
-      # tests/pdfUnpack.test.ts 走 pdftoppm / mutool 真实渲染，runner 镜像不自带
-      - name: Install PDF tooling
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
-
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -78,6 +74,10 @@ jobs:
       # "只信任可信代理注入的身份头"。单独起一步同样是为了在 Actions 时间线上可见。
       - name: Audit lock tests (session lockout & trusted-proxy header gating)
         run: npx tsx --test tests/sessionAuthGuard.test.ts
+
+      # 两层 Context Provider（CanvasWorkspaceContext）与零 props 壳层组件回归门禁
+      - name: Context provider & shell architecture locks
+        run: npx tsx --test tests/canvasWorkspaceContext.test.ts tests/modularArchitecture.test.ts
 
       - name: Build frontend
         run: npm run build

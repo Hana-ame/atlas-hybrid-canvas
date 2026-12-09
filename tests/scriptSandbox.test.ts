@@ -1,8 +1,10 @@
 import fs from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeTopologicalOrder,
+  runInIsolatedWorker,
   validateDagConnection,
   validateScriptSafety,
   validateScriptSyntax,
@@ -116,7 +118,7 @@ test('validateDagConnection() ignores pre-existing cycles that are unrelated to 
 async function runWorkerBootstrapInNode(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
   // 用 \\r?\\n 兼容 Windows 工作区（core.autocrlf=true）的 CRLF 检出，否则本地跑必红而 CI 绿
-  const m = src.match(/const workerBootstrap = `([\s\S]*?)`;\r?\n\r?\n  const worker = acquirePooledWorker/);
+  const m = src.match(/const workerBootstrap = `([\s\S]*?)`;\r?\n\r?\n  return executeBootstrapInSandboxedIframe/);
   assert.ok(m, 'workerBootstrap template must exist in scriptSandbox.ts');
   let posted: Record<string, unknown> | null = null;
   const mockSelf: { onmessage?: (ev: { data: unknown }) => Promise<void>; postMessage: (msg: Record<string, unknown>) => void } = {
@@ -367,4 +369,135 @@ test('Worker sandbox executes ZONE H e.g. widgets (tab switch, onChange, onValid
   assert.equal(edgeOps.length, 1);
   assert.equal(edgeOps[0].flag, true);
   assert.equal(edgeOps[0].dashed, true);
+});
+
+test('Worker sandbox strips dangerous APIs across the full prototype chain (including 2-level WorkerGlobalScope.prototype)', () => {
+  const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
+  const m = src.match(/const workerBootstrap = `([\s\S]*?)`;/);
+  assert.ok(m, 'workerBootstrap template not found');
+  const bootstrapCode = m[1];
+
+  // Build a 3-level prototype chain mimicking DedicatedWorkerGlobalScope -> WorkerGlobalScope -> Object.prototype
+  const workerGlobalScopeProto: Record<string, unknown> = {
+    fetch: () => 'LEAKED_FETCH',
+    indexedDB: { open: () => 'LEAKED_IDB' },
+    importScripts: () => 'LEAKED_IMPORT',
+    navigator: { sendBeacon: () => 'LEAKED_BEACON' },
+    location: { href: 'https://atlas.local/' },
+    Atomics: { wait: () => {} },
+  };
+  const dedicatedProto = Object.create(workerGlobalScopeProto) as Record<string, unknown>;
+  const mockSelf = Object.create(dedicatedProto) as Record<string, unknown>;
+  mockSelf.postMessage = () => {};
+
+  const fn = new Function('self', bootstrapCode);
+  fn(mockSelf);
+
+  // Walking 2 levels up to WorkerGlobalScope.prototype via computed property names must yield undefined
+  const p1 = Object.getPrototypeOf(mockSelf) as Record<string, unknown>;
+  const p2 = Object.getPrototypeOf(p1) as Record<string, unknown>;
+  assert.equal(p2['fe' + 'tch'], undefined);
+  assert.equal(p2['indexed' + 'DB'], undefined);
+  assert.equal(p2['import' + 'Scripts'], undefined);
+  assert.equal(p2['navi' + 'gator'], undefined);
+  assert.equal(p2['loca' + 'tion'], undefined);
+  assert.equal(p2['Ato' + 'mics'], undefined);
+});
+
+test('runInIsolatedWorker() executes inside a null-origin <iframe sandbox="allow-scripts"> with default-src none CSP (H1 fix)', async () => {
+  const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
+  assert.ok(!src.includes('new Worker('), 'same-origin blob: Worker path must be removed');
+
+  const listeners = new Set<(ev: MessageEvent) => void>();
+  let createdIframe: {
+    attrs: Record<string, string>;
+    style: Record<string, string>;
+    srcdoc: string;
+    contentWindow: object;
+    removed: boolean;
+    setAttribute: (k: string, v: string) => void;
+    remove: () => void;
+  } | null = null;
+
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  const prevCrypto = (globalThis as Record<string, unknown>).crypto;
+  try {
+    if (!(globalThis as Record<string, unknown>).crypto) {
+      Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
+    }
+    (globalThis as Record<string, unknown>).window = {
+      addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => { listeners.add(fn); },
+      removeEventListener: (_type: string, fn: (ev: MessageEvent) => void) => { listeners.delete(fn); },
+    };
+    (globalThis as Record<string, unknown>).document = {
+      createElement: (tag: string) => {
+        assert.equal(tag, 'iframe');
+        createdIframe = {
+          attrs: {},
+          style: {},
+          srcdoc: '',
+          contentWindow: {},
+          removed: false,
+          setAttribute(k: string, v: string) { this.attrs[k] = v; },
+          remove() { this.removed = true; },
+        };
+        return createdIframe;
+      },
+      body: {
+        appendChild: () => {
+          assert.ok(createdIframe, 'iframe must be created');
+          assert.equal(createdIframe.attrs.sandbox, 'allow-scripts');
+          assert.ok(!createdIframe.attrs.sandbox.includes('allow-same-origin'), 'must NOT grant allow-same-origin');
+          assert.ok(
+            createdIframe.srcdoc.includes("default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"),
+            'srcdoc must enforce default-src none CSP'
+          );
+          const nonceMatch = createdIframe.srcdoc.match(/const _nonce = "([^"]+)";/);
+          assert.ok(nonceMatch, 'srcdoc must embed a random nonce');
+          const nonce = nonceMatch[1];
+
+          // 1. Spoofed origin or bad nonce must be ignored
+          for (const fn of listeners) {
+            fn({ origin: 'https://evil.example', source: createdIframe.contentWindow, data: { __atlasNonce: nonce, result: { ok: true, updatedVars: { hacked: 1 } } } } as unknown as MessageEvent);
+            fn({ origin: 'null', source: createdIframe.contentWindow, data: { __atlasNonce: 'wrong', result: { ok: true, updatedVars: { hacked: 2 } } } } as unknown as MessageEvent);
+          }
+          assert.equal(createdIframe.removed, false, 'spoofed messages must not settle sandbox');
+
+          // 2. Authentic null-origin message with matching source & nonce settles and sanitizes keys
+          for (const fn of listeners) {
+            fn({
+              origin: 'null',
+              source: createdIframe.contentWindow,
+              data: {
+                __atlasNonce: nonce,
+                result: {
+                  ok: true,
+                  updatedVars: { count: 42, constructor: 'blocked' },
+                  annotationOps: [],
+                  widgetOps: [],
+                  emitOps: [],
+                  edgeOps: [],
+                  logs: ['ok'],
+                },
+              },
+            } as unknown as MessageEvent);
+          }
+        },
+      },
+    };
+
+    const res = await runInIsolatedWorker('vars.count = 42;', { count: 0 });
+    assert.equal(res.ok, true);
+    assert.equal(res.updatedVars.count, 42);
+    assert.equal(Object.prototype.hasOwnProperty.call(res.updatedVars, 'constructor'), false);
+    assert.equal(createdIframe?.removed, true, 'iframe must be removed after settlement');
+    assert.equal(listeners.size, 0, 'message listener must be cleaned up');
+  } finally {
+    if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+    else (globalThis as Record<string, unknown>).document = prevDoc;
+    if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWin;
+    if (prevCrypto === undefined) delete (globalThis as Record<string, unknown>).crypto;
+  }
 });

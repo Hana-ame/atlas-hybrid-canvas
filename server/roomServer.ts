@@ -15,62 +15,23 @@ import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { RoomBlueprintStore } from './fileStore';
-import { extractRoomPathFromWsPathname } from '../src/core/roomPath';
+import type { ClientId, RoomPath } from '../src/core/types';
+import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../src/core/roomPath';
+import {
+  isPlainRecord,
+  isVersionedRecord,
+  parseBinaryRpcMeta,
+  parseClientId,
+  parseWireMessage,
+  type RpcRequestFrame,
+  type RpcResponseFrame,
+  type VersionedRecord,
+} from '../src/core/boundarySchemas';
 import { beats, mergeRecordFieldsLWW } from '../src/core/crdt';
 import { createDefaultWsUpgradeAuthorizer } from './gate';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame';
 
-/**
- * RPC 帧：让前端把一次 HTTP 调用（也就是原来被 mockApi 在浏览器里就地处理的那些
- * /api/* 请求）整包发到服务端，由服务端复用同一套 Express 路由处理，再把结果原样
- * 送回。`id` 用于配对，客户端可以并发多个在途请求。
- *
- * 这里只做传输，不解释业务语义——请求进 Express，响应出 Express，中间不加工，
- * 因此服务端已有的鉴权、限流、白名单、SSRF 防护全部照旧生效。
- */
-export type RpcRequestFrame = {
-  t: 'rpc_req';
-  id: string;
-  method: string;
-  path: string;
-  headers?: Record<string, string>;
-  body?: string;
-  rawBody?: Uint8Array;
-  bodyEncoding?: 'text' | 'base64' | 'binary';
-  clientIp?: string;
-};
-
-export type RpcResponseFrame = {
-  t: 'rpc_res';
-  id: string;
-  status: number;
-  headers: Record<string, string>;
-  body: string;
-  rawBody?: Uint8Array;
-  bodyEncoding: 'text' | 'base64' | 'binary';
-};
-
-/** 与 roomClient.ts 保持一致的消息形状。服务端只做校验与中继，不解释业务字段。 */
-type WireMessage =
-  | { t: 'hello'; room: string; cid: string }
-  | { t: 'state'; blueprint: Record<string, unknown> }
-  | { t: 'upsert_node'; node: VersionedRecord }
-  | { t: 'delete_node'; id: string; rev?: number; cid?: string }
-  | { t: 'upsert_ann'; annotation: VersionedRecord }
-  | { t: 'delete_ann'; id: string; rev?: number; cid?: string }
-  | { t: 'upsert_edge'; edge: VersionedRecord }
-  | { t: 'delete_edge'; id: string; rev?: number; cid?: string }
-  | { t: 'rtc_offer'; from?: string; to: string; sdp: unknown }
-  | { t: 'rtc_answer'; from?: string; to: string; sdp: unknown }
-  | { t: 'rtc_ice'; from?: string; to: string; candidate: unknown }
-  | RpcRequestFrame;
-
-interface VersionedRecord {
-  id?: unknown;
-  rev?: unknown;
-  cid?: unknown;
-  [k: string]: unknown;
-}
+export type { RpcRequestFrame, RpcResponseFrame };
 
 /** 三大集合，与 BaseBlueprint 的 nodes / annotations / edges 对应。 */
 const COLLECTIONS = ['nodes', 'annotations', 'edges'] as const;
@@ -78,12 +39,12 @@ type Collection = (typeof COLLECTIONS)[number];
 
 interface Member {
   socket: WebSocket;
-  cid: string;
+  cid: ClientId;
   alive: boolean;
 }
 
 interface Room {
-  name: string;
+  name: RoomPath;
   members: Map<WebSocket, Member>;
 }
 
@@ -92,7 +53,6 @@ const MAX_ROOMS = 64;
 const MAX_MEMBERS_PER_ROOM = 32;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024; // 协同房间单帧 4MB，够放下整份 blueprint
 const MAX_RECORDS_PER_COLLECTION = 5000; // 每个集合最多 5000 条，超出拒绝写入
-const MAX_STRING_FIELD = 512 * 1024; // 单字段（正文/脚本）上限
 const HEARTBEAT_MS = 30_000;
 /** 空房间保留时长：最后一人离开后 30 分钟无人回来才回收，避免"人都走了数据就没了"。 */
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
@@ -105,24 +65,6 @@ interface TombstoneEntry {
   cid: string;
   deletedAt: number;
   [k: string]: unknown;
-}
-
-function isVersionedRecord(value: unknown): value is VersionedRecord {
-  if (!value || typeof value !== 'object') return false;
-  const rec = value as VersionedRecord;
-  if (typeof rec.id !== 'string' || rec.id.length === 0 || rec.id.length > 200) return false;
-  if (typeof rec.rev !== 'number' || !Number.isFinite(rec.rev)) return false;
-  if (typeof rec.cid !== 'string' || rec.cid.length > 200) return false;
-  // 整条记录序列化体积上限：同时约束顶层与 rec.data 等嵌套字段，防止绕过单字段体积检查。
-  for (const v of Object.values(rec)) {
-    if (typeof v === 'string' && v.length > MAX_STRING_FIELD) return false;
-  }
-  try {
-    if (Buffer.byteLength(JSON.stringify(rec), 'utf8') > MAX_STRING_FIELD) return false;
-  } catch {
-    return false;
-  }
-  return true;
 }
 
 /** 房间状态：三个按 id 索引的 CRDT 集合。 */
@@ -141,7 +83,7 @@ class RoomState {
   upsert(kind: Collection, rec: VersionedRecord): boolean {
     const bucket = this.data[kind];
     const tombs = this.tombstones[kind];
-    const id = rec.id as string;
+    const id = rec.id;
     const tomb = tombs.get(id);
     if (tomb) {
       if (!beats(rec, tomb)) return false;
@@ -154,9 +96,9 @@ class RoomState {
       return true;
     }
     // 直接复用客户端同源的 mergeRecordFieldsLWW，彻底消除两端字段级 CRDT 裁决分歧
-    const res = mergeRecordFieldsLWW(existing as unknown as { id: string; rev: number; cid: string; fieldRevs?: Record<string, { rev: number; cid: string }> }, rec as unknown as { id: string; rev: number; cid: string; fieldRevs?: Record<string, { rev: number; cid: string }> });
+    const res = mergeRecordFieldsLWW(existing, rec);
     if (!res.changed) return false;
-    bucket.set(id, res.merged as VersionedRecord);
+    bucket.set(id, res.merged);
     return true;
   }
 
@@ -199,18 +141,19 @@ class RoomState {
       this.data[kind].clear();
       this.tombstones[kind].clear();
       const col = bp[kind];
-      if (!col || typeof col !== 'object') continue;
-      for (const rec of Object.values(col as Record<string, unknown>)) {
+      if (!isPlainRecord(col)) continue;
+      for (const rec of Object.values(col)) {
         if (isVersionedRecord(rec)) this.upsert(kind, rec);
       }
     }
   }
 
   snapshot(): Record<Collection, Record<string, VersionedRecord>> {
-    const out = { nodes: {}, annotations: {}, edges: {} } as Record<
-      Collection,
-      Record<string, VersionedRecord>
-    >;
+    const out: Record<Collection, Record<string, VersionedRecord>> = {
+      nodes: {},
+      annotations: {},
+      edges: {},
+    };
     for (const kind of COLLECTIONS) {
       for (const [id, rec] of this.data[kind]) out[kind][id] = rec;
     }
@@ -252,8 +195,8 @@ export function attachRoomServer(
   getRoomStore?: (roomName: string) => RoomBlueprintStore,
   authorizeWsUpgrade?: (req: IncomingMessage) => { ok: true; clientIp: string } | { ok: false; status: 401 | 403 }
 ): RoomServerHandle {
-  const rooms = new Map<string, Room>();
-  const states = new Map<string, RoomState>();
+  const rooms = new Map<RoomPath, Room>();
+  const states = new Map<RoomPath, RoomState>();
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_FRAME_BYTES,
@@ -291,13 +234,13 @@ export function attachRoomServer(
 
   // 房间状态比连接活得久：最后一个人离开时不立刻销毁，否则房间里已积累的数据全丢，
   // 下一个人进来是空的。改为记一个空闲时间戳，由清扫任务在超过 ROOM_IDLE_TTL_MS 后回收。
-  const idleSince = new Map<string, number>();
-  const hydratedRooms = new Set<string>();
-  const hydrationPromises = new Map<string, Promise<void>>();
-  const persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const persistLocks = new Map<string, Promise<void>>();
+  const idleSince = new Map<RoomPath, number>();
+  const hydratedRooms = new Set<RoomPath>();
+  const hydrationPromises = new Map<RoomPath, Promise<void>>();
+  const persistTimers = new Map<RoomPath, ReturnType<typeof setTimeout>>();
+  const persistLocks = new Map<RoomPath, Promise<void>>();
 
-  const runRoomPersistSerialized = (roomName: string, task: () => Promise<void>): Promise<void> => {
+  const runRoomPersistSerialized = (roomName: RoomPath, task: () => Promise<void>): Promise<void> => {
     const prev = persistLocks.get(roomName) ?? Promise.resolve();
     const next = prev
       .catch(() => {})
@@ -311,7 +254,7 @@ export function attachRoomServer(
     return next;
   };
 
-  const schedulePersistRoom = (roomName: string) => {
+  const schedulePersistRoom = (roomName: RoomPath) => {
     if (!getRoomStore || roomName === '__rpc__') return;
     const prev = persistTimers.get(roomName);
     if (prev) clearTimeout(prev);
@@ -338,7 +281,7 @@ export function attachRoomServer(
     if (room.members.size === 0) idleSince.set(room.name, Date.now());
   }
 
-  function join(roomName: string, socket: WebSocket, cid: string): Room | null {
+  function join(roomName: RoomPath, socket: WebSocket, cid: ClientId): Room | null {
     let room = rooms.get(roomName);
     if (!room) {
       if (rooms.size >= MAX_ROOMS) return null;
@@ -353,18 +296,18 @@ export function attachRoomServer(
   }
 
   function handleMessage(socket: WebSocket, room: Room, raw: string, clientIp: string): void {
-    let msg: WireMessage;
+    let parsedJson: unknown;
     try {
-      msg = JSON.parse(raw) as WireMessage;
+      parsedJson = JSON.parse(raw);
     } catch {
       send(socket, { t: 'error', error: '消息不是合法 JSON' });
       return;
     }
-    if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') {
+    if (!isPlainRecord(parsedJson) || typeof parsedJson.t !== 'string') {
       send(socket, { t: 'error', error: '缺少消息类型 t' });
       return;
     }
-    if (msg.t !== 'rpc_req' && Buffer.byteLength(raw, 'utf8') > MAX_FRAME_BYTES) {
+    if (parsedJson.t !== 'rpc_req' && Buffer.byteLength(raw, 'utf8') > MAX_FRAME_BYTES) {
       send(socket, { t: 'error', error: '协同消息超过 4MB 单帧上限' });
       return;
     }
@@ -381,22 +324,24 @@ export function attachRoomServer(
       return;
     }
 
+    const parsed = parseWireMessage(parsedJson);
+    if (!parsed.ok) {
+      send(socket, { t: 'error', error: parsed.error });
+      return;
+    }
+    const msg = parsed.message;
+
     switch (msg.t) {
       case 'state': {
         // 整份 blueprint 不能直接覆盖：那样任何成员一发 state 就能抹掉别人的数据，
         // 与 (rev, cid) LWW 语义冲突。改为逐条走 upsert 裁决，只有更新的记录胜出。
-        const bp = (msg as { blueprint?: unknown }).blueprint;
-        if (!bp || typeof bp !== 'object') {
-          send(socket, { t: 'error', error: 'state 缺少 blueprint' });
-          return;
-        }
-        const incoming = bp as Record<string, unknown>;
+        const incoming = msg.blueprint;
         let changed = false;
         for (const kind of COLLECTIONS) {
           const src = incoming[kind];
-          if (!src || typeof src !== 'object') continue;
+          if (!isPlainRecord(src)) continue;
           let count = 0;
-          for (const rec of Object.values(src as Record<string, unknown>)) {
+          for (const rec of Object.values(src)) {
             if (count >= MAX_RECORDS_PER_COLLECTION) break;
             if (!isVersionedRecord(rec)) continue;
             if (state.upsert(kind, rec)) changed = true;
@@ -409,22 +354,20 @@ export function attachRoomServer(
         }
         return;
       }
-      case 'upsert_node':
-      case 'upsert_ann':
+      case 'upsert_node': {
+        if (!state.upsert('nodes', msg.node)) return;
+        schedulePersistRoom(room.name);
+        broadcast(room, msg, socket);
+        return;
+      }
+      case 'upsert_ann': {
+        if (!state.upsert('annotations', msg.annotation)) return;
+        schedulePersistRoom(room.name);
+        broadcast(room, msg, socket);
+        return;
+      }
       case 'upsert_edge': {
-        const field =
-          msg.t === 'upsert_node' ? 'node' : msg.t === 'upsert_ann' ? 'annotation' : 'edge';
-        const kind: Collection =
-          msg.t === 'upsert_node' ? 'nodes' : msg.t === 'upsert_ann' ? 'annotations' : 'edges';
-        const rec = (msg as unknown as Record<string, unknown>)[field];
-        if (!isVersionedRecord(rec)) {
-          send(socket, { t: 'error', error: `${field} 字段不合法` });
-          return;
-        }
-        if (!state.upsert(kind, rec)) {
-          // 被 LWW 判定为过期，静默丢弃——这是正常并发结果，不是错误。
-          return;
-        }
+        if (!state.upsert('edges', msg.edge)) return;
         schedulePersistRoom(room.name);
         broadcast(room, msg, socket);
         return;
@@ -434,17 +377,12 @@ export function attachRoomServer(
       case 'delete_edge': {
         const kind: Collection =
           msg.t === 'delete_node' ? 'nodes' : msg.t === 'delete_ann' ? 'annotations' : 'edges';
-        const id = (msg as { id?: unknown }).id;
-        if (typeof id !== 'string' || !id) {
-          send(socket, { t: 'error', error: 'delete 缺少 id' });
-          return;
-        }
         // 服务端钳制 delete rev：RoomState.remove() 内部用 max(existing.rev, tombstone.rev)
         // 并限制 MAX_DELETE_REV_DELTA，恶意客户端伪造未来 rev 也无法压制后续合法写入。
         // cid 同样以握手期登记的身份为准：帧体里的 cid 可被伪造，用它会给别人"栽赃"
         // 墓碑归属，让对端把这次删除算到另一个客户端头上。
-        const delCid = room.members.get(socket)?.cid || (typeof msg.cid === 'string' && msg.cid.trim() ? msg.cid.trim() : undefined);
-        const clamped = state.remove(kind, id, { rev: typeof msg.rev === 'number' ? msg.rev : undefined, cid: delCid });
+        const delCid = room.members.get(socket)?.cid || (msg.cid?.trim() ? msg.cid.trim() : undefined);
+        const clamped = state.remove(kind, msg.id, { rev: msg.rev, cid: delCid });
         schedulePersistRoom(room.name);
         // 广播服务端钳制后的 rev/cid，防止恶意客户端伪造极大 rev 毒化在线对端本地 CRDT 墓碑
         broadcast(room, { ...msg, rev: clamped.rev, cid: clamped.cid }, socket);
@@ -456,13 +394,8 @@ export function attachRoomServer(
       case 'rpc_req': {
         // 前端的 /api/* 请求在这里下船：整包交给注入的后端处理器，结果按 id 送回去。
         // 注意：这是异步的，但不需要 await——多个请求可以并发在途，各自带 id 配对。
-        const rawFrame = msg as RpcRequestFrame;
-        if (typeof rawFrame.id !== 'string' || !rawFrame.id) {
-          send(socket, { t: 'error', error: 'rpc_req 缺少 id' });
-          return;
-        }
         // 强制使用握手期计算的真实客户端 IP，绝不采信客户端 JSON 帧内自报的 clientIp
-        const frame: RpcRequestFrame = { ...rawFrame, clientIp };
+        const frame: RpcRequestFrame = { ...msg, clientIp };
         if (!rpcHandler) {
           send(socket, {
             t: 'rpc_res',
@@ -514,7 +447,7 @@ export function attachRoomServer(
       case 'rtc_answer':
       case 'rtc_ice': {
         const senderCid = room.members.get(socket)?.cid || '';
-        const toCid = typeof msg.to === 'string' ? msg.to.trim() : '';
+        const toCid = msg.to.trim();
         if (!senderCid || !toCid || toCid === senderCid) return;
         for (const member of room.members.values()) {
           if (member.cid === toCid) {
@@ -524,8 +457,10 @@ export function attachRoomServer(
         }
         return;
       }
-      default:
-        send(socket, { t: 'error', error: `未知消息类型：${(msg as { t: string }).t}` });
+      default: {
+        const _exhaustive: never = msg;
+        return _exhaustive;
+      }
     }
   }
 
@@ -556,14 +491,14 @@ export function attachRoomServer(
     }
     const clientIp = decision.clientIp;
 
-    const roomName = (parsedRoom.roomPath || '').trim();
-    const cid = (url.searchParams.get('cid') || '').trim();
+    const roomName = parsedRoom.roomPath;
+    const cid = parseClientId(url.searchParams.get('cid'), 100);
     if (!roomName || roomName.length > 100) {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
       socket.destroy();
       return;
     }
-    if (!cid || cid.length > 100) {
+    if (!cid) {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
       socket.destroy();
       return;
@@ -587,13 +522,12 @@ export function attachRoomServer(
       } else if (roomName !== '__rpc__' && !hydratedRooms.has(roomName) && !hydrationPromises.has(roomName)) {
         const hydrateTask = (async () => {
           const initialBp = getRoomStore ? await getRoomStore(roomName).readBlueprint().catch(() => null) : null;
-          if (initialBp && typeof initialBp === 'object' && state) {
-            const bpObj = initialBp as Record<string, unknown>;
+          if (isPlainRecord(initialBp) && state) {
             let restored = false;
             for (const kind of COLLECTIONS) {
-              const col = bpObj[kind];
-              if (!col || typeof col !== 'object') continue;
-              for (const rec of Object.values(col as Record<string, unknown>)) {
+              const col = initialBp[kind];
+              if (!isPlainRecord(col)) continue;
+              for (const rec of Object.values(col)) {
                 if (isVersionedRecord(rec) && state.upsert(kind, rec)) restored = true;
               }
             }
@@ -630,24 +564,16 @@ export function attachRoomServer(
           }
           const rawBuf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
           const decoded = decodeBinaryRpcFrame(rawBuf);
-          if (!decoded || decoded.meta.t !== 'rpc_req') {
+          if (!decoded) {
             send(ws, { t: 'error', error: '二进制 RPC 帧格式无效' });
             return;
           }
-          const binFrame: RpcRequestFrame = {
-            t: 'rpc_req',
-            id: String(decoded.meta.id || ''),
-            method: String(decoded.meta.method || 'GET'),
-            path: String(decoded.meta.path || '/'),
-            headers: (decoded.meta.headers as Record<string, string>) || undefined,
-            rawBody: decoded.payload,
-            bodyEncoding: 'binary',
-            clientIp,
-          };
-          if (!binFrame.id) {
-            send(ws, { t: 'error', error: 'rpc_req 缺少 id' });
+          const parsedBin = parseBinaryRpcMeta(decoded.meta, decoded.payload, clientIp);
+          if (!parsedBin.ok) {
+            send(ws, { t: 'error', error: parsedBin.error });
             return;
           }
+          const binFrame = parsedBin.frame;
           if (!rpcHandler) {
             send(ws, {
               t: 'rpc_res',
@@ -742,8 +668,9 @@ export function attachRoomServer(
       rooms: rooms.size,
       members: [...rooms.values()].reduce((sum, r) => sum + r.members.size, 0),
     }),
-    async flushRoomSnapshot(roomName: string): Promise<Record<string, unknown> | null> {
-      if (!roomName || roomName === '__rpc__') return null;
+    async flushRoomSnapshot(rawRoomName: string): Promise<Record<string, unknown> | null> {
+      if (!rawRoomName || rawRoomName === '__rpc__') return null;
+      const roomName = normalizeRoomPath(rawRoomName);
       const pendingHydration = hydrationPromises.get(roomName);
       if (pendingHydration) {
         await pendingHydration;
@@ -769,8 +696,9 @@ export function attachRoomServer(
       }
       return snap;
     },
-    syncPublishedBlueprint(roomName: string, blueprint: unknown) {
-      if (!roomName || roomName === '__rpc__' || !blueprint || typeof blueprint !== 'object') return;
+    syncPublishedBlueprint(rawRoomName: string, blueprint: unknown) {
+      if (!rawRoomName || rawRoomName === '__rpc__' || !isPlainRecord(blueprint)) return;
+      const roomName = normalizeRoomPath(rawRoomName);
       const pendingTimer = persistTimers.get(roomName);
       if (pendingTimer) {
         clearTimeout(pendingTimer);
@@ -781,7 +709,7 @@ export function attachRoomServer(
         st = new RoomState();
         states.set(roomName, st);
       }
-      st.replaceSnapshot(blueprint as Record<string, unknown>);
+      st.replaceSnapshot(blueprint);
       hydratedRooms.add(roomName);
       const room = rooms.get(roomName);
       if (room) {

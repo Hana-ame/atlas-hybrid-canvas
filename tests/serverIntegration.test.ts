@@ -58,12 +58,9 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
   assert.equal(healthJson.no_auth, false);
   assert.equal(healthJson.authMode, 'session');
 
-  // 1b) Deprecated /api/pdf/* endpoints must return 410 Gone
-  const pdfGone = await fetch(`${baseUrl}/api/pdf/upload`, { method: 'POST' });
-  assert.equal(pdfGone.status, 410);
-  const pdfGoneJson = (await pdfGone.json()) as { ok: boolean; deprecated: boolean };
-  assert.equal(pdfGoneJson.ok, false);
-  assert.equal(pdfGoneJson.deprecated, true);
+  // 1b) Removed legacy /api/pdf/* endpoints must return 404 Not Found
+  const pdfRemoved = await fetch(`${baseUrl}/api/pdf/upload`, { method: 'POST' });
+  assert.equal(pdfRemoved.status, 404);
 
   // 2) Unauthenticated request to room blueprint must be 401
   const unauthRes = await fetch(`${baseUrl}/api/rooms/team/e2e/blueprint`);

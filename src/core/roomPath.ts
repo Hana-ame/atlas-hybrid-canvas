@@ -8,16 +8,18 @@
  * - 蓝图 REST API：`/api/rooms/team/design/blueprint`、`/api/rooms/team/design/blueprint/publish`
  */
 
-export const DEFAULT_ROOM_PATH = 'atlas-main';
+import type { RoomPath } from './types';
+
+export const DEFAULT_ROOM_PATH: RoomPath = 'atlas-main' as RoomPath;
 const MAX_ROOM_PATH_LEN = 120;
 
 /**
- * 规范化房间路径：
+ * 规范化房间路径（RoomPath 唯一边界构造器）：
  * - 去掉首尾斜杠、解码 URL 片段、拦截 `.` / `..` 路径遍历；
  * - 保留多级路径语义（如 `team/design`）；
  * - 空路径统一回落到 `atlas-main`。
  */
-export function normalizeRoomPath(raw: string | null | undefined): string {
+export function normalizeRoomPath(raw: string | null | undefined): RoomPath {
   const input = String(raw ?? '').trim();
   if (!input) return DEFAULT_ROOM_PATH;
 
@@ -42,7 +44,7 @@ export function normalizeRoomPath(raw: string | null | undefined): string {
 
   if (cleanSegments.length === 0) return DEFAULT_ROOM_PATH;
   const joined = cleanSegments.join('/').slice(0, MAX_ROOM_PATH_LEN).replace(/\/+$/, '');
-  return joined || DEFAULT_ROOM_PATH;
+  return (joined || DEFAULT_ROOM_PATH) as RoomPath;
 }
 
 /**
@@ -54,7 +56,7 @@ export function extractRoomPathFromBrowserLocation(
   pathname: string,
   basePath = '/',
   search = ''
-): string {
+): RoomPath {
   if (search) {
     try {
       const q = new URLSearchParams(search).get('room');
@@ -111,7 +113,7 @@ export function extractRoomPathFromWsPathname(
   pathname: string,
   wsPrefix = '/ws',
   queryRoom?: string | null
-): { matched: boolean; roomPath: string | null } {
+): { matched: boolean; roomPath: RoomPath | null } {
   const prefix = wsPrefix.endsWith('/') && wsPrefix.length > 1 ? wsPrefix.slice(0, -1) : wsPrefix;
   const cleanPath = String(pathname || '/');
 

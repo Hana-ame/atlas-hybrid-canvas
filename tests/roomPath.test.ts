@@ -62,8 +62,8 @@ test('extractRoomPathFromBrowserLocation() & URL builders work cleanly for neste
 });
 
 test('roomPathToFileKey() prevents collisions between nested paths and underscores', () => {
-  assert.notEqual(roomPathToFileKey('team/design'), roomPathToFileKey('team_design'));
-  assert.equal(roomPathToFileKey('alpha'), 'alpha');
+  assert.notEqual(roomPathToFileKey(normalizeRoomPath('team/design')), roomPathToFileKey(normalizeRoomPath('team_design')));
+  assert.equal(roomPathToFileKey(normalizeRoomPath('alpha')), 'alpha');
 });
 
 test('createRoomBlueprintStoreRegistry() isolates blueprints and revisions across room paths on disk', async () => {

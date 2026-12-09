@@ -56,11 +56,11 @@ test('V7-LOCKS: /api/rooms admin gate, Dockerfile WebRTC ENV + no poppler-utils,
   assert.ok(fnBlock.includes('resolveBaseOrigin(baseDraft)'));
 });
 
-test('NEW-4 LOCK: /api/pdf/* is deprecated (410) and server.ts has zero pdfUnpack runtime imports', () => {
+test('NEW-4 LOCK: deprecated server/pdfUnpack.ts and /api/pdf/* stub are fully removed', () => {
+  assert.equal(fs.existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/pdfUnpack.ts')), false);
   const serverSrc = read('../server/server.ts');
-  assert.ok(serverSrc.includes("app.all('/api/pdf/*'"));
-  assert.ok(serverSrc.includes('res.status(410)'));
   assert.ok(!/from\s+['"]\.\/pdfUnpack['"]/.test(serverSrc));
+  assert.ok(!serverSrc.includes("app.all('/api/pdf/*'"));
 });
 
 test('AC-P1-5 LOCK: fileStore.ts propagates persist errors instead of swallowing them', () => {

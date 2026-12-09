@@ -8,6 +8,7 @@ import {
   listPersistedRooms,
   roomPathToFileKey,
 } from '../server/fileStore.ts';
+import { DEFAULT_ROOM_PATH } from '../src/core/roomPath.ts';
 
 test('createRoomBlueprintStoreRegistry() persists blueprint & revision atomically across restarts', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-filestore-'));
@@ -35,7 +36,7 @@ test('createRoomBlueprintStoreRegistry() recovers gracefully from corrupted JSON
   try {
     const roomsDir = path.join(tmpDir, 'rooms');
     await fs.mkdir(roomsDir, { recursive: true });
-    const key = roomPathToFileKey('atlas-main');
+    const key = roomPathToFileKey(DEFAULT_ROOM_PATH);
     await fs.writeFile(path.join(roomsDir, `${key}.json`), '{broken json!!!', 'utf8');
 
     const reg = createRoomBlueprintStoreRegistry(tmpDir);

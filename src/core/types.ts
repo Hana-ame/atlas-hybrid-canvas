@@ -13,6 +13,21 @@ export const TEMPLATE_DRAG_MIME = 'application/x-atlas-template-id';
 
 export type ChunkKey = `${number},${number}`;
 
+/**
+ * 零运行时开销的语义品牌类型（Branded Types）：
+ * 仅能经由唯一边界构造/解析器产出，防止未清洗的原始字符串（如路径穿越串）或不同实体 ID 混用。
+ */
+export type Brand<T, B extends string> = T & { readonly __brand: B };
+
+/** 经 normalizeRoomPath() 防穿越清洗后的合法房间路径 */
+export type RoomPath = Brand<string, 'RoomPath'>;
+/** 经边界校验的非空控件节点 ID */
+export type NodeId = Brand<string, 'NodeId'>;
+/** 经边界校验的非空连线 ID */
+export type EdgeId = Brand<string, 'EdgeId'>;
+/** 经边界校验的非空协同客户端 ID */
+export type ClientId = Brand<string, 'ClientId'>;
+
 export interface AABB {
   minX: number;
   minY: number;

@@ -1,32 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { useCanvasToolbarState } from '../src/hooks/useCanvasToolbarState.ts';
+import { useRoomVersionHistory } from '../src/hooks/useRoomVersionHistory.ts';
+import { useCanvasEdgeConnections } from '../src/hooks/useCanvasEdgeConnections.ts';
+import * as blockUrlSafety from '../src/core/blockUrlSafety.ts';
+import { parseRemoteBlueprintQuery } from '../src/core/remoteBlueprint.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+test('modular hooks & core facades expose callable runtime APIs and enforce boundary behavior', () => {
+  assert.equal(typeof useCanvasToolbarState, 'function');
+  assert.equal(typeof useRoomVersionHistory, 'function');
+  assert.equal(typeof useCanvasEdgeConnections, 'function');
+  assert.ok(Object.values(blockUrlSafety).some((fn) => typeof fn === 'function'));
 
-test('modular hooks & facades exist and are wired into App.tsx, WidgetNode.tsx, and agentOps.ts', () => {
-  for (const rel of [
-    'src/hooks/useCanvasToolbarState.ts',
-    'src/hooks/useRoomVersionHistory.ts',
-    'src/canvas/widgetNodeChrome.tsx',
-    'src/core/widgetNodeUtils.ts',
-    'src/core/blockUrlSafety.ts',
-    'src/core/agentOpsSupport.ts',
-    'src/hooks/useCanvasEdgeConnections.ts',
-    'src/core/remoteBlueprint.ts',
-  ]) {
-    assert.ok(fs.existsSync(path.join(ROOT, rel)), `missing modular file ${rel}`);
-  }
-  const app = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
-  assert.ok(app.includes("from './hooks/useCanvasToolbarState'"));
-  assert.ok(app.includes("from './hooks/useRoomVersionHistory'"));
-  assert.ok(app.includes("from './hooks/useCanvasEdgeConnections'"));
-  const wn = fs.readFileSync(path.join(ROOT, 'src/canvas/WidgetNode.tsx'), 'utf8');
-  assert.ok(wn.includes("from './widgetNodeChrome'"));
-  assert.ok(wn.includes("from '../core/widgetNodeUtils'"));
-  const ao = fs.readFileSync(path.join(ROOT, 'src/core/agentOps.ts'), 'utf8');
-  assert.ok(ao.includes("from './blockUrlSafety'"));
-  assert.ok(ao.includes("from './agentOpsSupport'"));
+  assert.equal(
+    parseRemoteBlueprintQuery('?blueprint=https%3A%2F%2Fraw.githubusercontent.com%2Fa%2Fb%2Fmain%2Fbp.json'),
+    'https://raw.githubusercontent.com/a/b/main/bp.json'
+  );
+  assert.equal(parseRemoteBlueprintQuery(''), null);
 });

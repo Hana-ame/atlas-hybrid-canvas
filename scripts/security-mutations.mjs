@@ -73,11 +73,11 @@ const MUTANTS = [
   },
   {
     id: 'csp-frame-src-open',
-    security: "frame-src 从 'none' 放开",
-    description: '允许画布加载任意 iframe',
-    find: `'frame-src': "'none'",`,
+    security: "frame-src 从 'self' 放开",
+    description: "允许画布加载任意外部域 iframe（'self' 仅允许同源/srcdoc 零源控件沙箱）",
+    find: `'frame-src': "'self'",`,
     replace: `'frame-src': "*",`,
-    guard: "expected: \"'none'\"",
+    guard: "expected: \"'self'\"",
   },
   {
     id: 'csp-object-src-open',

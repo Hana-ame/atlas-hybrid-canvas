@@ -6,6 +6,11 @@
  */
 
 import type { BaseBlueprint, BlueprintEdge, BlueprintNode, CanvasAnnotation } from './types';
+import {
+  parseRemoteBlueprintEnvelope,
+  sanitizePlainRecord,
+  toFiniteNumber,
+} from './boundarySchemas';
 
 export const DEFAULT_BLUEPRINT_ALLOWED_HOSTS: readonly string[] = [
   'raw.githubusercontent.com',
@@ -15,7 +20,6 @@ export const DEFAULT_BLUEPRINT_ALLOWED_HOSTS: readonly string[] = [
 export const MAX_REMOTE_BLUEPRINT_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_REMOTE_BLUEPRINT_TIMEOUT_MS = 15_000;
 
-const BLOCKED_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 export type RemoteBlueprintUrlValidation =
@@ -36,30 +40,6 @@ export interface FetchRemoteBlueprintOptions {
 export type FetchRemoteBlueprintResult =
   | { ok: true; blueprint: BaseBlueprint; sourceUrl: string; sourceLabel: string }
   | { ok: false; reason: string };
-
-function toFiniteNum(raw: unknown): number | null {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  if (typeof raw === 'string' && raw.trim() !== '') {
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function sanitizeRecordMap<T>(raw: unknown): Record<string, T> {
-  const out: Record<string, T> = Object.create(null) as Record<string, T>;
-  if (!isPlainRecord(raw)) return {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (!k || BLOCKED_OBJECT_KEYS.has(k)) continue;
-    if (!isPlainRecord(v)) continue;
-    out[k] = v as T;
-  }
-  return { ...out };
-}
 
 /**
  * 从 `window.location.search` 提取 `?blueprint=` 参数。
@@ -148,53 +128,74 @@ export function validateRemoteBlueprintUrl(
 
 /**
  * 校验并标准化任意外部蓝图 JSON（本地文件导入与远端 URL 导入共用），
- * 过滤原型污染键并保证节点坐标、尺寸与版本号均为合法有限值。
+ * 经 `parseRemoteBlueprintEnvelope` 在边界统一过滤原型污染键并收窄顶层结构。
  */
 export function normalizeBlueprintPayload(raw: unknown): NormalizeBlueprintResult {
-  if (!isPlainRecord(raw)) {
-    return { ok: false, reason: '蓝图内容不是合法的 JSON 对象' };
+  const parsed = parseRemoteBlueprintEnvelope(raw);
+  if (!parsed.ok) {
+    return parsed;
   }
-  const rawNodes = raw.nodes;
-  if (!isPlainRecord(rawNodes)) {
-    return { ok: false, reason: '蓝图 JSON 缺少有效的 nodes 对象' };
-  }
+  const { envelope } = parsed;
 
   const safeNodes: Record<string, BlueprintNode> = {};
-  for (const [nid, rawNode] of Object.entries(rawNodes)) {
-    if (!nid || BLOCKED_OBJECT_KEYS.has(nid)) continue;
-    if (!isPlainRecord(rawNode)) continue;
-    const node = rawNode as Partial<BlueprintNode>;
-    const safeDefaultVars: Record<string, unknown> = {};
-    if (isPlainRecord(node.defaultVars)) {
-      for (const [vk, vv] of Object.entries(node.defaultVars)) {
-        if (!vk || BLOCKED_OBJECT_KEYS.has(vk)) continue;
-        safeDefaultVars[vk] = vv;
-      }
-    }
+  for (const [nid, node] of Object.entries(envelope.nodes)) {
+    const revNum = toFiniteNumber(node.rev);
     safeNodes[nid] = {
       ...node,
       id: typeof node.id === 'string' && node.id ? node.id : nid,
-      x: toFiniteNum(node.x) ?? 0,
-      y: toFiniteNum(node.y) ?? 0,
-      width: Math.max(180, toFiniteNum(node.width) ?? 280),
-      height: Math.max(100, toFiniteNum(node.height) ?? 180),
+      x: toFiniteNumber(node.x) ?? 0,
+      y: toFiniteNumber(node.y) ?? 0,
+      width: Math.max(180, toFiniteNumber(node.width) ?? 280),
+      height: Math.max(100, toFiniteNumber(node.height) ?? 180),
       title: typeof node.title === 'string' ? node.title : '未命名控件',
       body: typeof node.body === 'string' ? node.body : '',
       color: typeof node.color === 'string' ? node.color : '#2563EB',
-      defaultVars: safeDefaultVars,
-      rev: Number.isFinite(Number(node.rev)) ? Number(node.rev) : 1,
+      defaultVars: sanitizePlainRecord(node.defaultVars),
+      rev: revNum !== null ? revNum : 1,
       cid: typeof node.cid === 'string' ? node.cid : 'imported',
     };
   }
 
-  const versionNum = toFiniteNum(raw.version);
-  const chunkSizeNum = toFiniteNum(raw.chunkSize);
+  const safeAnnotations: Record<string, CanvasAnnotation> = {};
+  for (const [aid, ann] of Object.entries(envelope.annotations)) {
+    const revNum = toFiniteNumber(ann.rev);
+    safeAnnotations[aid] = {
+      ...ann,
+      id: typeof ann.id === 'string' && ann.id ? ann.id : aid,
+      kind: ann.kind === 'image' ? 'image' : 'text',
+      x: toFiniteNumber(ann.x) ?? 0,
+      y: toFiniteNumber(ann.y) ?? 0,
+      width: Math.max(40, toFiniteNumber(ann.width) ?? 240),
+      height: Math.max(24, toFiniteNumber(ann.height) ?? 80),
+      text: typeof ann.text === 'string' ? ann.text : '',
+      fontSize: toFiniteNumber(ann.fontSize) ?? 16,
+      color: typeof ann.color === 'string' ? ann.color : '#334155',
+      nonInteractive: typeof ann.nonInteractive === 'boolean' ? ann.nonInteractive : true,
+      rev: revNum !== null ? revNum : 1,
+      cid: typeof ann.cid === 'string' ? ann.cid : 'imported',
+    };
+  }
+
+  const safeEdges: Record<string, BlueprintEdge> = {};
+  for (const [eid, edge] of Object.entries(envelope.edges)) {
+    if (typeof edge.source !== 'string' || typeof edge.target !== 'string') continue;
+    const revNum = toFiniteNumber(edge.rev);
+    safeEdges[eid] = {
+      ...edge,
+      id: typeof edge.id === 'string' && edge.id ? edge.id : eid,
+      source: edge.source,
+      target: edge.target,
+      rev: revNum !== null ? revNum : 1,
+      cid: typeof edge.cid === 'string' ? edge.cid : 'imported',
+    };
+  }
+
   const blueprint: BaseBlueprint = {
-    version: versionNum && versionNum > 0 ? Math.floor(versionNum) : 1,
-    chunkSize: chunkSizeNum && chunkSizeNum >= 64 ? Math.floor(chunkSizeNum) : 512,
+    version: envelope.version,
+    chunkSize: envelope.chunkSize,
     nodes: safeNodes,
-    annotations: sanitizeRecordMap<CanvasAnnotation>(raw.annotations),
-    edges: sanitizeRecordMap<BlueprintEdge>(raw.edges),
+    annotations: safeAnnotations,
+    edges: safeEdges,
   };
 
   return { ok: true, blueprint };

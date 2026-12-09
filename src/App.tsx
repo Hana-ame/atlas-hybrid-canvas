@@ -17,7 +17,6 @@ import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasN
 
 import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from './core/roomPath';
 import { isSafeImageUrl } from './core/mediaHelper';
-import { CanvasPluginOverlays } from './components/CanvasPluginOverlays';
 import {
   Suspense,
   lazy,
@@ -32,7 +31,6 @@ import {
   ReactFlow,
   MiniMap,
   ReactFlowProvider,
-  MarkerType,
   applyNodeChanges,
   useReactFlow,
   useStore,
@@ -43,21 +41,13 @@ import {
 } from '@xyflow/react';
 import {
   Download,
-  History,
   KeyRound,
-  LayoutGrid,
   Layers,
   Link2,
   Moon,
-  Plus,
-  Redo2,
   RotateCcw,
-  Save,
-  Search,
   Sun,
-  Undo2,
   Upload,
-  Users,
   Zap,
 } from 'lucide-react';
 import { AnnotationNode, type AnnotationNodeData } from './canvas/AnnotationNode';
@@ -68,7 +58,6 @@ import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
 import { NodeInspectorPanel } from './components/NodeInspectorPanel';
 import { EdgeInspectorPanel } from './components/EdgeInspectorPanel';
-import type { RoomHistoryEntryItem } from './components/VersionHistoryDrawer';
 import { auditBlueprintScripts } from './core/scriptAudit';
 import { getReactiveTargetNodeIds } from './core/edgeGraph';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
@@ -81,29 +70,24 @@ import { useTheme } from './hooks/useTheme';
 
 // 弹窗与右侧属性面板按需分包，降低首屏主包体积
 // NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
-const SearchJumpModal = lazy(() =>
-  import('./components/SearchJumpModal').then((m) => ({ default: m.SearchJumpModal }))
-);
-const ScriptTrustModal = lazy(() =>
-  import('./components/ScriptTrustModal').then((m) => ({ default: m.ScriptTrustModal }))
-);
-const VersionHistoryDrawer = lazy(() =>
-  import('./components/VersionHistoryDrawer').then((m) => ({ default: m.VersionHistoryDrawer }))
-);
 // EdgeInspectorPanel 已改为同步直载
 import type { RoomStatus } from './core/roomClient';
-import { TEMPLATE_DRAG_MIME, TemplateDrawer } from './components/TemplateDrawer';
-import { QuickAddMenu } from './components/QuickAddMenu';
-import { ConnectedFloatingToolbar, LOD_LABELS, ZoomBadge, toFiniteNum } from './components/CanvasChrome';
-import { DiagnosticsPopover, RoomCollabModal, SaveKeyModal } from './components/CanvasDialogs';
+import { ConnectedFloatingToolbar, LOD_LABELS, toFiniteNum } from './components/CanvasChrome';
+import { DiagnosticsPopover } from './components/CanvasDialogs';
+import { CanvasTopBar } from './components/CanvasTopBar';
+import { CanvasWorkspaceProvider, type CanvasActionsContextValue, type CanvasUiContextValue } from './components/CanvasWorkspaceContext';
+import { CanvasSideDrawers } from './components/CanvasSideDrawers';
+import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
+import { buildReactFlowEdges } from './core/rfEdgeBuilder';
+import { useCanvasBackendSave } from './hooks/useCanvasBackendSave';
+import { useTemplateInstantiation } from './hooks/useTemplateInstantiation';
+import { useRoomUrlSync } from './hooks/useRoomUrlSync';
 import { ChunkManager } from './core/chunkManager';
-import { findNonOverlappingPosition, type RectBox } from './core/placement';
 import { ChunkTileCache } from './core/chunkTileCache';
 import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from './core/viewportCulling';
 import {
   applyNodePatchesToBase,
   applyNodePatchesToOverlay,
-  applyOverlayToBase,
   createEmptyOverlay,
   flushLocalOverlaySave,
   loadLocalOverlay,
@@ -213,7 +197,7 @@ function HybridCanvasWorkspace() {
     handleClearScriptLogs,
   } = useCanvasUiState();
   // roomName 必须在任何依赖它的 hook（useRoomVersionHistory 等）之前声明
-  const [roomName, setRoomName] = useState(() =>
+  const [roomName, setRoomName] = useState<string>(() =>
     typeof window !== 'undefined'
       ? extractRoomPathFromBrowserLocation(window.location.pathname, import.meta.env.BASE_URL, window.location.search)
       : DEFAULT_ROOM_PATH
@@ -299,27 +283,7 @@ function HybridCanvasWorkspace() {
   // 3) 多人实时协同房间（WebSocket + CRDT）
   const [roomWsUrl, setRoomWsUrl] = useState(() => defaultRoomWsUrl());
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const nextUrl = buildBrowserRoomUrl(roomName, import.meta.env.BASE_URL, window.location.search, window.location.hash);
-    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (currentUrl !== nextUrl) {
-      try {
-        window.history.replaceState(null, '', nextUrl);
-      } catch {
-        // 某些嵌入式沙箱不允许 replaceState 时静默忽略
-      }
-    }
-  }, [roomName]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onPopState = () => {
-      setRoomName(extractRoomPathFromBrowserLocation(window.location.pathname, import.meta.env.BASE_URL, window.location.search));
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  useRoomUrlSync(roomName, setRoomName);
   const [roomStatus, setRoomStatus] = useState<RoomStatus>('disconnected');
   const roomStatusRef = useRef<RoomStatus>(roomStatus);
   roomStatusRef.current = roomStatus;
@@ -582,63 +546,17 @@ function HybridCanvasWorkspace() {
   const handleRemoteOverlayApplied = useCallback(() => setChunkSyncTick((t) => t + 1), []);
   useOverlaySync(overlay, overlayHydrated, setOverlay, setStatusLog, handleRemoteOverlayApplied, roomName);
 
-  // 实例化任意模板到指定世界坐标
-  const instantiateTemplateAt = useCallback((tpl: BlueprintTemplate, worldX: number, worldY: number) => {
-    pushHistory();
-    const x = Math.round(worldX);
-    const y = Math.round(worldY);
-    if (tpl.kind === 'annotation' && tpl.annotationPreset) {
-      const id = `ann-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-      setBase((prev) => ({
-        ...prev,
-        version: prev.version + 1,
-        annotations: {
-          ...prev.annotations,
-          [id]: {
-            ...tpl.annotationPreset!,
-            id,
-            x,
-            y,
-            rev: 1,
-            cid: SELF_CID,
-          },
-        },
-      }));
-      setStatusLog(`已在 (${x}, ${y}) 放入「${tpl.name}」`);
-      return;
-    }
-
-    if (tpl.kind === 'node' && tpl.nodePreset) {
-      const id = `node-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-      const existingBoxes: RectBox[] = Object.values(effectiveNodesRef.current).map((n) => ({
-        x: n.x,
-        y: n.y,
-        width: n.width,
-        height: n.height,
-      }));
-      const placed = findNonOverlappingPosition(
-        { x, y, width: tpl.nodePreset.width, height: tpl.nodePreset.height },
-        existingBoxes,
-        { gap: 20 }
-      );
-      const newNode: BlueprintNode = {
-        ...tpl.nodePreset,
-        id,
-        x: placed.x,
-        y: placed.y,
-        defaultVars: { ...tpl.nodePreset.defaultVars },
-        buttons: tpl.nodePreset.buttons ? tpl.nodePreset.buttons.map((b) => ({ ...b })) : [],
-        rev: 1,
-        cid: SELF_CID,
-      };
-      setBase((prev) => ({
-        ...prev,
-        version: prev.version + 1,
-        nodes: { ...prev.nodes, [id]: newNode },
-      }));
-      setStatusLog(`已放入「${tpl.name}」，可直接拖动或改字`);
-    }
-  }, [pushHistory]);
+  const instantiateTemplateAt = useTemplateInstantiation({
+    SELF_CID,
+    baseRef,
+    effectiveNodesRef,
+    effectiveAnnotationsRef,
+    pushHistory,
+    setBase,
+    setInspectingNodeId,
+    setChunkSyncTick,
+    setStatusLog,
+  });
 
   const canvasCtx: CanvasHookCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
@@ -825,96 +743,37 @@ function HybridCanvasWorkspace() {
     selectedEdgeIds, setSelectedEdgeIds, editingEdgeLabelId, setEditingEdgeLabelId,
   } = useCanvasEdgeOps(edgeCtx);
 
-  const rfEdges: Edge[] = useMemo(() => {
-    if (lod === 'macro') return [];
-    const edgeRuntimeMap = overlay.edgeRuntime ?? {};
-    return filterVisibleEdges(base.edges, mountedWidgetIdSet).map((e) => {
-      const rt = edgeRuntimeMap[e.id];
-      const hasFlag = Boolean(rt?.flag);
-      const effectiveLabel = e.dangling ? '悬空' : (rt?.tag !== undefined ? (rt.tag || undefined) : (e.name !== undefined && e.name !== '' ? e.name : e.label));
-      const effectiveAnimated =
-        e.animated !== undefined
-          ? e.animated
-          : rt?.dashed !== undefined
-            ? Boolean(rt.dashed)
-            : (e.strokeStyle !== undefined ? false : Boolean(e.dashed)) || hasFlag;
-      const stroke = e.dangling ? '#F59E0B' : ((rt?.color && rt.color.trim()) ? rt.color.trim() : (hasFlag ? '#F59E0B' : (e.color || '#64748B')));
-      const effectiveWidth =
-        typeof rt?.width === 'number'
-          ? Math.max(1, Math.min(8, rt.width))
-          : typeof e.strokeWidth === 'number'
-            ? Math.max(1, Math.min(8, e.strokeWidth))
-            : hasFlag
-              ? 3.2
-              : 2.2;
-      const strokeDasharray = e.dangling
-        ? '6 4'
-        : resolveEdgeStrokeDasharray(
-            e.strokeStyle,
-            rt?.dashed !== undefined ? Boolean(rt.dashed) : e.dashed
-          );
-      return {
-        id: e.id,
-        type: 'controllable',
-        source: e.source,
-        target: e.target,
-        sourceHandle: e.sourceHandle ?? undefined,
-        targetHandle: e.targetHandle ?? undefined,
-        reconnectable: true,
-        selected: selectedEdgeIds.has(e.id),
-        label: effectiveLabel,
-        animated: effectiveAnimated,
-        style: {
-          stroke,
-          strokeWidth: effectiveWidth,
-          ...(strokeDasharray ? { strokeDasharray } : {}),
-        },
-        data: {
-          controlPoints: e.controlPoints,
-          pathType: e.pathType,
-          sourceTitle: base.nodes[e.source]?.title,
-          targetTitle: base.nodes[e.target]?.title,
-          isEditingLabel: editingEdgeLabelId === e.id,
-          edgeFlag: hasFlag,
-          edgeMsg: rt?.msg,
-          onUpdateControlPoints: handleUpdateEdgeControlPoints,
-          onEditLabel: handleEditEdgeLabel,
-          onCommitLabel: handleCommitEdgeLabel,
-          onCancelEditLabel: handleCancelEditEdgeLabel,
-          onOpenSettings: handleOpenEdgeSettings,
-        },
-        ...(e.bidirectional
-          ? {
-              markerStart: {
-                type: MarkerType.ArrowClosed,
-                width: 18,
-                height: 18,
-                color: stroke,
-              },
-            }
-          : {}),
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          width: 18,
-          height: 18,
-          color: stroke,
-        },
-      };
-    });
-  }, [
-    lod,
-    base.edges,
-    base.nodes,
-    mountedWidgetIdSet,
-    selectedEdgeIds,
-    editingEdgeLabelId,
-    overlay.edgeRuntime,
-    handleUpdateEdgeControlPoints,
-    handleEditEdgeLabel,
-    handleCommitEdgeLabel,
-    handleCancelEditEdgeLabel,
-    handleOpenEdgeSettings,
-  ]);
+  const rfEdges: Edge[] = useMemo(
+    () =>
+      buildReactFlowEdges({
+        lod,
+        edges: base.edges,
+        nodes: base.nodes,
+        mountedWidgetIdSet,
+        selectedEdgeIds,
+        editingEdgeLabelId,
+        edgeRuntimeMap: overlay.edgeRuntime,
+        onUpdateControlPoints: handleUpdateEdgeControlPoints,
+        onEditLabel: handleEditEdgeLabel,
+        onCommitLabel: handleCommitEdgeLabel,
+        onCancelEditLabel: handleCancelEditEdgeLabel,
+        onOpenSettings: handleOpenEdgeSettings,
+      }),
+    [
+      lod,
+      base.edges,
+      base.nodes,
+      mountedWidgetIdSet,
+      selectedEdgeIds,
+      editingEdgeLabelId,
+      overlay.edgeRuntime,
+      handleUpdateEdgeControlPoints,
+      handleEditEdgeLabel,
+      handleCommitEdgeLabel,
+      handleCancelEditEdgeLabel,
+      handleOpenEdgeSettings,
+    ]
+  );
 
   // 关键修复：onNodesChange 直接交给 applyNodeChanges 处理拖动/测量/选中，
   // 拖动过程中不触碰 overlay/base，只在松手（dragging === false）时一次性落盘，0 闪烁！
@@ -1011,198 +870,155 @@ function HybridCanvasWorkspace() {
   } = useCanvasEdgeConnections(edgeConnectionsCtx);
 
 
-  const handleSaveToBackend = async () => {
-    const key = saveKeyInput.trim();
-    if (!key) {
-      setSaveKeyError('请输入保存密钥（无密钥仅可使用控件内置 API 访问后端）');
-      return;
-    }
-    setIsSavingBase(true);
-    setSaveKeyError(null);
-    const merged = applyOverlayToBase(base, overlay, SELF_CID);
-    try {
-      const publishUrl = buildRoomBlueprintPublishUrl(roomNameRef.current);
-      const res = await fetch(publishUrl, {
-        method: 'POST',
-        headers: proxyHeaders({
-          'Content-Type': 'application/json',
-          'X-Blueprint-Save-Key': key,
-        }),
-        credentials: 'same-origin',
-        body: JSON.stringify({ blueprint: merged }),
-      });
-      const json = (await res.json()) as { ok: boolean; serverRevision?: number; error?: string };
-      if (!res.ok || !json.ok) {
-        setSaveKeyError(json.error || `保存被拒绝 (HTTP ${res.status})`);
-        setStatusLog(`保存失败：${json.error || res.status}`);
-        return;
-      }
-      const publishedNodeIds = new Set(Object.keys(overlay.nodePatches));
-      const publishedAnnIds = new Set(Object.keys(overlay.annotationOverrides ?? {}));
-      const publishedOverlaySnapshot: LocalOverlayState = {
-        runtimeVars: {},
-        nodePatches: { ...overlay.nodePatches },
-        annotationOverrides: { ...(overlay.annotationOverrides ?? {}) },
-        trustedRemoteScripts: {},
-      };
-      setBase((prev) => applyOverlayToBase(prev, publishedOverlaySnapshot, SELF_CID));
-      setOverlay((prev) => {
-        const nextNodePatches = { ...prev.nodePatches };
-        for (const nid of publishedNodeIds) {
-          if (nextNodePatches[nid] === overlay.nodePatches[nid]) delete nextNodePatches[nid];
-        }
-        const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
-        for (const aid of publishedAnnIds) {
-          if (nextAnnOverrides[aid] === overlay.annotationOverrides?.[aid]) delete nextAnnOverrides[aid];
-        }
-        return { ...prev, nodePatches: nextNodePatches, annotationOverrides: nextAnnOverrides };
-      });
-      setChunkSyncTick((t) => t + 1);
-      setSaveModalOpen(false);
-      if (historyDrawerOpen) void loadRoomHistory();
-      setStatusLog(`已通过密钥校验并保存到后端 (rev #${json.serverRevision})`);
-    } catch {
-      setSaveKeyError('无法连接到后端保存接口，当前修改仍安全保留在本地 IndexedDB');
-    } finally {
-      setIsSavingBase(false);
-    }
-  };
-
-  const handleSpawnStress = () => {
-    setBase((prev) => spawnStressChunks(prev));
-    setStatusLog('已生成 360+ 跨区压测节点！缩远至 < 32% 可体验全景瓦片与清晰大字标题');
-    setTimeout(() => rf.fitView({ padding: 0.15, duration: 400 }), 80);
-  };
+  const { handleSaveToBackend, handleSpawnStress } = useCanvasBackendSave({
+    SELF_CID,
+    base,
+    overlay,
+    saveKeyInput,
+    historyDrawerOpen,
+    roomNameRef,
+    rf,
+    setBase,
+    setOverlay,
+    setIsSavingBase,
+    setSaveKeyError,
+    setSaveModalOpen,
+    setChunkSyncTick,
+    setStatusLog,
+    loadRoomHistory,
+  });
 
   const inspectingNode = inspectingNodeId ? effectiveNodes[inspectingNodeId] ?? null : null;
+  const inspectingEdge = inspectingEdgeId && base.edges[inspectingEdgeId] ? base.edges[inspectingEdgeId] : null;
+  const inspectingEdgeSourceTitle = inspectingEdge ? base.nodes[inspectingEdge.source]?.title || inspectingEdge.source : '';
+  const inspectingEdgeTargetTitle = inspectingEdge ? base.nodes[inspectingEdge.target]?.title || inspectingEdge.target : '';
+  const trustModalEntriesRef = useRef(trustModalState.entries);
+  trustModalEntriesRef.current = trustModalState.entries;
+
+  const workspaceUi: CanvasUiContextValue = useMemo(
+    () => ({
+      templateDrawerOpen, templateCount: allTemplates.length, lod, canUndo: historyMeta.canUndo,
+      canRedo: historyMeta.canRedo, historyDrawerOpen, roomStatus, allTemplates, inspectingNode,
+      scriptLogsByNode, roomName, roomHistory, historyLoading, isSavingBase, saveKeyInput,
+      saveKeyError, rollbackError, inspectingEdge, inspectingEdgeSourceTitle, inspectingEdgeTargetTitle,
+      statusLog, searchOpen, quickAddPos, trustModalState, roomModalOpen, roomWsUrl, saveModalOpen,
+      showMinimap, annotationEditMode, showDiagnostics, isDark,
+    }),
+    [
+      templateDrawerOpen, allTemplates, lod, historyMeta.canUndo, historyMeta.canRedo,
+      historyDrawerOpen, roomStatus, inspectingNode, scriptLogsByNode, roomName, roomHistory,
+      historyLoading, isSavingBase, saveKeyInput, saveKeyError, rollbackError, inspectingEdge,
+      inspectingEdgeSourceTitle, inspectingEdgeTargetTitle, statusLog, searchOpen, quickAddPos,
+      trustModalState, roomModalOpen, roomWsUrl, saveModalOpen, showMinimap, annotationEditMode,
+      showDiagnostics, isDark,
+    ]
+  );
+
+  const workspaceActions: CanvasActionsContextValue = useMemo(
+    () => ({
+      onToggleTemplateDrawer: () =>
+        setTemplateDrawerOpen((v) => {
+          const next = !v;
+          if (next && typeof window !== 'undefined' && window.innerWidth < 768) setInspectingNodeId(null);
+          return next;
+        }),
+      onCreateBlankWidget: () =>
+        handleCreateTemplateCenter(BUILTIN_TEMPLATES.find((t) => t.id === 'tpl-blank-widget') ?? BUILTIN_TEMPLATES[0]),
+      onUndo: handleUndo, onRedo: handleRedo, onOpenSearch: () => setSearchOpen(true),
+      onToggleHistoryDrawer: () => {
+        setRollbackError(null);
+        setHistoryDrawerOpen((v) => {
+          const next = !v;
+          if (next) {
+            setInspectingNodeId(null);
+            if (typeof window !== 'undefined' && window.innerWidth < 768) setTemplateDrawerOpen(false);
+          }
+          return next;
+        });
+      },
+      onOpenRoomModal: () => setRoomModalOpen(true),
+      onOpenSaveModal: () => { setSaveKeyError(null); setSaveModalOpen(true); },
+      onCloseTemplateDrawer: () => setTemplateDrawerOpen(false),
+      onCreateCenter: handleCreateTemplateCenter, onDeleteCustomTemplate: handleDeleteCustomTemplate,
+      onClearScriptLogs: handleClearScriptLogs, onCloseInspector: () => setInspectingNodeId(null),
+      onPatchNode: handlePatchNode, onRunScriptRefresh: handleRunScriptRefresh,
+      onUpdateDefaultVar: handleUpdateDefaultVar, onDeleteDefaultVar: handleDeleteDefaultVar,
+      onDuplicateNode: handleDuplicateNode, onDeleteNode: handleDeleteNode,
+      onResetLocal: handleResetNodeLocal, onSaveAsTemplate: handleSaveAsTemplate,
+      onChangeSaveKey: (nextKey: string) => {
+        setSaveKeyInput(nextKey);
+        setRollbackError((prev) => (prev ? null : prev));
+      },
+      onRefreshHistory: () => void loadRoomHistory(), onRollbackVersion: handleRollbackVersion,
+      onCloseHistoryDrawer: () => setHistoryDrawerOpen(false), onUpdateEdge: handleUpdateEdge,
+      onDeleteEdgeById: handleDeleteEdgeById, onCloseEdgeInspector: () => setInspectingEdgeId(null),
+      onSelectQuickAdd: (tpl) => handleCreateTemplateCenter(tpl), onCloseQuickAdd: () => setQuickAddPos(null),
+      onCloseSearch: () => setSearchOpen(false),
+      onJumpToPoint: (wx, wy, z, selectId) => {
+        rf.setCenter(wx, wy, { zoom: z ?? 0.95, duration: 350 });
+        if (selectId) setInspectingNodeId(selectId);
+      },
+      onKeepScriptsLocked: () => {
+        setTrustModalState((s) => ({ ...s, open: false }));
+        setStatusLog('外部脚本保持禁用锁定态（安全只读）');
+      },
+      onTrustAllScripts: () => {
+        const approvedKeys = new Set(trustModalEntriesRef.current.map((e) => e.key));
+        setUntrustedScriptKeys((prev) => {
+          const next = new Set(prev);
+          for (const k of approvedKeys) next.delete(k);
+          return next;
+        });
+        setTrustModalState({ open: false, sourceLabel: '', entries: [] });
+        renderedScriptsRef.current.clear();
+        setChunkSyncTick((t) => t + 1);
+        setStatusLog('已信任并启用已审阅的外部脚本');
+      },
+      onChangeRoomWsUrl: setRoomWsUrl, onChangeRoomName: setRoomName,
+      onDisconnectRoom: () => { roomClientRef.current?.disconnect(); setRoomModalOpen(false); },
+      onCloseRoomModal: () => setRoomModalOpen(false), onConnectRoom: handleConnectRoom,
+      onOpenHistoryFromSave: () => {
+        setSaveModalOpen(false); setInspectingNodeId(null); setRollbackError(null); setHistoryDrawerOpen(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 768) setTemplateDrawerOpen(false);
+      },
+      onCloseSaveModal: () => setSaveModalOpen(false),
+      onSaveToBackend: () => void handleSaveToBackend(),
+      getSearchTargets: () => ({ nodes: effectiveNodesRef.current, annotations: effectiveAnnotationsRef.current }),
+      onZoomIn: () => void rf.zoomIn({ duration: 180 }),
+      onZoomOut: () => void rf.zoomOut({ duration: 180 }),
+      onFitView: () => void rf.fitView({ padding: 0.16, duration: 240 }),
+      onToggleMinimap: () => setShowMinimap((v) => !v),
+      onToggleAnnotationMode: () => {
+        setAnnotationEditMode((v) => {
+          const next = !v;
+          setStatusLog(next ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释' : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片');
+          return next;
+        });
+      },
+      onToggleDiagnostics: () => setShowDiagnostics((v) => !v),
+      onToggleTheme: () => {
+        const next = toggleTheme();
+        setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      handleCreateTemplateCenter, handleUndo, handleRedo, handleDeleteCustomTemplate,
+      handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
+      handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
+      handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
+      handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
+    ]
+  );
 
   return (
+    <CanvasWorkspaceProvider ui={workspaceUi} actions={workspaceActions}>
     <div
       className="relative h-full w-full overflow-hidden"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      {/* 顶栏精简控制台（FlowDeck 三区风格，工程诊断控件收进浮层） */}
-      <div className="pointer-events-auto absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/92 dark:bg-[#13161E]/92 px-3 py-2 shadow-lg backdrop-blur-md">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setTemplateDrawerOpen((v) => {
-                const next = !v;
-                if (next && typeof window !== 'undefined' && window.innerWidth < 768) {
-                  setInspectingNodeId(null);
-                }
-                return next;
-              })
-            }
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-white transition-colors ${
-              templateDrawerOpen ? 'bg-sky-600 hover:bg-sky-700' : 'bg-slate-900 dark:bg-sky-500/20 dark:text-sky-300 dark:border dark:border-sky-500/30 hover:bg-slate-700 dark:hover:bg-sky-500/30'
-            }`}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            模板库 ({allTemplates.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleCreateTemplateCenter(
-                BUILTIN_TEMPLATES.find((t) => t.id === 'tpl-blank-widget') ?? BUILTIN_TEMPLATES[0]
-              )
-            }
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            新建控件
-          </button>
-
-          <ZoomBadge lod={lod} />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!historyMeta.canUndo}
-            title="撤销 (Ctrl+Z)"
-            onClick={handleUndo}
-            className="inline-flex items-center rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230] disabled:opacity-35"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={!historyMeta.canRedo}
-            title="重做 (Ctrl+Y)"
-            onClick={handleRedo}
-            className="inline-flex items-center rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230] disabled:opacity-35"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            title="搜索节点或输入 Chunk 坐标跳转 (Ctrl+K)"
-            onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] px-2 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]"
-          >
-            <Search className="h-3.5 w-3.5" />
-            定位
-          </button>
-
-          <button
-            type="button"
-            title="查看服务端房间版本历史与回档"
-            onClick={() => {
-              setRollbackError(null);
-              setHistoryDrawerOpen((v) => {
-                const next = !v;
-                if (next) {
-                  setInspectingNodeId(null);
-                  if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                    setTemplateDrawerOpen(false);
-                  }
-                }
-                return next;
-              });
-            }}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium ${
-              historyDrawerOpen
-                ? 'border-sky-400/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                : 'border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]'
-            }`}
-          >
-            <History className="h-3.5 w-3.5" />
-            历史
-          </button>
-
-          <button
-            type="button"
-            title="连接 WebSocket CRDT 多人协同房间"
-            onClick={() => setRoomModalOpen(true)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium ${
-              roomStatus === 'connected'
-                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-300 dark:border-white/10 bg-white dark:bg-[#181C26] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            {roomStatus === 'connected' ? '已联机' : '协同'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSaveKeyError(null);
-              setSaveModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700"
-          >
-            <Save className="h-3.5 w-3.5" />
-            保存
-          </button>
-        </div>
-      </div>
+      <CanvasTopBar />
 
       {/* 工程诊断与高级运维浮层（已抽离至 CanvasDialogs.tsx） */}
       <DiagnosticsPopover
@@ -1228,110 +1044,7 @@ function HybridCanvasWorkspace() {
         onImportJSONFile={handleImportJSONFile}
       />
 
-      {/* 左下角 FlowDeck 风格浮动胶囊工具栏 */}
-      <ConnectedFloatingToolbar
-        lod={lod}
-        showMinimap={showMinimap}
-        annotationEditMode={annotationEditMode}
-        showDiagnostics={showDiagnostics}
-        isDark={isDark}
-        onZoomIn={() => void rf.zoomIn({ duration: 180 })}
-        onZoomOut={() => void rf.zoomOut({ duration: 180 })}
-        onFitView={() => void rf.fitView({ padding: 0.16, duration: 240 })}
-        onToggleMinimap={() => setShowMinimap((v) => !v)}
-        onToggleAnnotationMode={() => {
-          setAnnotationEditMode((v) => {
-            const next = !v;
-            setStatusLog(
-              next
-                ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释'
-                : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片'
-            );
-            return next;
-          });
-        }}
-        onToggleDiagnostics={() => setShowDiagnostics((v) => !v)}
-        onToggleTheme={() => {
-          const next = toggleTheme();
-          setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
-        }}
-      />
-
-      {/* 左侧所见即所得模板库抽屉（直接拖入画布） */}
-      <TemplateDrawer
-        open={templateDrawerOpen}
-        templates={allTemplates}
-        onClose={() => setTemplateDrawerOpen(false)}
-        onCreateCenter={handleCreateTemplateCenter}
-        onDeleteCustomTemplate={handleDeleteCustomTemplate}
-      />
-
-      {/* 右侧控件属性与脚本编辑器（按需懒加载分包） */}
-      {inspectingNode && (
-        <Suspense fallback={null}>
-          <NodeInspectorPanel
-            node={inspectingNode}
-            scriptLogs={scriptLogsByNode[inspectingNode.id] ?? []}
-            onClearScriptLogs={handleClearScriptLogs}
-            onClose={() => setInspectingNodeId(null)}
-            onPatchNode={handlePatchNode}
-            onRunScriptRefresh={handleRunScriptRefresh}
-            onUpdateDefaultVar={handleUpdateDefaultVar}
-            onDeleteDefaultVar={handleDeleteDefaultVar}
-            onDuplicateNode={handleDuplicateNode}
-            onDeleteNode={handleDeleteNode}
-            onResetLocal={handleResetNodeLocal}
-            onSaveAsTemplate={handleSaveAsTemplate}
-          />
-        </Suspense>
-      )}
-
-      {/* 右侧房间版本历史与回档抽屉（Figma / Notion 风格时间线 + 二次确认回档） */}
-      {historyDrawerOpen && (
-        <Suspense fallback={null}>
-          <VersionHistoryDrawer
-            open={historyDrawerOpen}
-            roomName={roomName}
-            entries={roomHistory}
-            loading={historyLoading}
-            submitting={isSavingBase}
-            saveKey={saveKeyInput}
-            error={rollbackError}
-            onChangeSaveKey={(nextKey) => {
-              setSaveKeyInput(nextKey);
-              if (rollbackError) setRollbackError(null);
-            }}
-            onRefresh={() => void loadRoomHistory()}
-            onRollback={handleRollbackVersion}
-            onClose={() => setHistoryDrawerOpen(false)}
-          />
-        </Suspense>
-      )}
-
-      {/* 右侧连线样式设置面板 */}
-      {inspectingEdgeId && base.edges[inspectingEdgeId] && (
-        <Suspense fallback={null}>
-          <EdgeInspectorPanel
-            edge={base.edges[inspectingEdgeId]}
-            sourceTitle={base.nodes[base.edges[inspectingEdgeId].source]?.title || base.edges[inspectingEdgeId].source}
-            targetTitle={base.nodes[base.edges[inspectingEdgeId].target]?.title || base.edges[inspectingEdgeId].target}
-            onUpdateEdge={handleUpdateEdge}
-            onDeleteEdge={handleDeleteEdgeById}
-            onClose={() => setInspectingEdgeId(null)}
-          />
-        </Suspense>
-      )}
-
-      {/* 浮动通知位（仅在有通知消息时弹出，3.5 秒后自动收起） */}
-      {statusLog && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-slate-200 bg-slate-900/90 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur"
-        >
-          {statusLog}
-        </div>
-      )}
+      <CanvasSideDrawers />
 
       {/* 上层 React Flow + 底层同步 Canvas 瓦片层 */}
       <ReactFlow
@@ -1413,97 +1126,9 @@ function HybridCanvasWorkspace() {
         )}
       </ReactFlow>
 
-      {/* Ctrl+K 全局搜索与 Chunk 坐标跳转弹窗（按需懒加载分包） */}
-      {searchOpen && (
-        <Suspense fallback={null}>
-          <QuickAddMenu
-        open={Boolean(quickAddPos)}
-        screenX={quickAddPos?.screenX ?? 120}
-        screenY={quickAddPos?.screenY ?? 120}
-        templates={allTemplates}
-        onSelect={(tpl: BlueprintTemplate) => {
-          handleCreateTemplateCenter(tpl);
-        }}
-        onClose={() => setQuickAddPos(null)}
-      />
-      <SearchJumpModal
-            open={searchOpen}
-            nodes={effectiveNodes}
-            annotations={effectiveAnnotations}
-            onClose={() => setSearchOpen(false)}
-            onJumpToPoint={(wx, wy, z, selectId) => {
-              rf.setCenter(wx, wy, { zoom: z ?? 0.95, duration: 350 });
-              if (selectId) setInspectingNodeId(selectId);
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* 外部导入 / 远端同步脚本安全审计门禁（按需懒加载分包） */}
-      {trustModalState.open && (
-        <Suspense fallback={null}>
-          <ScriptTrustModal
-        open={trustModalState.open}
-        sourceLabel={trustModalState.sourceLabel}
-        entries={trustModalState.entries}
-        onKeepLocked={() => {
-          setTrustModalState((s) => ({ ...s, open: false }));
-          setStatusLog('外部脚本保持禁用锁定态（安全只读）');
-        }}
-        onTrustAll={() => {
-          const approvedKeys = new Set(trustModalState.entries.map((e) => e.key));
-          setUntrustedScriptKeys((prev) => {
-            const next = new Set(prev);
-            for (const k of approvedKeys) next.delete(k);
-            return next;
-          });
-          setTrustModalState({ open: false, sourceLabel: '', entries: [] });
-          renderedScriptsRef.current.clear();
-          setChunkSyncTick((t) => t + 1);
-          setStatusLog('已信任并启用已审阅的外部脚本');
-        }}
-          />
-        </Suspense>
-      )}
-
-      {/* 多人实时协同房间与保存密钥弹窗（已抽离至 CanvasDialogs.tsx） */}
-      <RoomCollabModal
-        open={roomModalOpen}
-        roomWsUrl={roomWsUrl}
-        roomName={roomName}
-        roomStatus={roomStatus}
-        onChangeWsUrl={setRoomWsUrl}
-        onChangeRoomName={setRoomName}
-        onDisconnect={() => {
-          roomClientRef.current?.disconnect();
-          setRoomModalOpen(false);
-        }}
-        onClose={() => setRoomModalOpen(false)}
-        onConnect={handleConnectRoom}
-      />
-
-      <SaveKeyModal
-        open={saveModalOpen}
-        saveKeyInput={saveKeyInput}
-        saveKeyError={saveKeyError}
-        isSavingBase={isSavingBase}
-        onChangeSaveKey={setSaveKeyInput}
-        onOpenHistory={() => {
-          setSaveModalOpen(false);
-          setInspectingNodeId(null);
-          setRollbackError(null);
-          setHistoryDrawerOpen(true);
-          if (typeof window !== 'undefined' && window.innerWidth < 768) {
-            setTemplateDrawerOpen(false);
-          }
-        }}
-        onClose={() => setSaveModalOpen(false)}
-        onSave={() => void handleSaveToBackend()}
-      />
-
-      {/* Cordis 插件全局浮层插槽（如大肥鱼 L1 原生桌宠，pointer-events: none 透传画布交互） */}
-      <CanvasPluginOverlays />
+      <CanvasModalsOverlay />
     </div>
+    </CanvasWorkspaceProvider>
   );
 }
 

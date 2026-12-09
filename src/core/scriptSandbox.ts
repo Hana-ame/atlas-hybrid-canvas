@@ -48,9 +48,9 @@ function generateSandboxNonce(): string {
  * 独立辅助工具：在零源（null-origin）`<iframe sandbox="allow-scripts">`（不含 `allow-same-origin`）
  * 中执行不受信任的控件脚本，并附带严格断网 CSP（`default-src 'none'`）。
  *
- * 注意：当前主执行链路仍为 Web Worker 沙箱（因此上方 `validateScriptSafety()` 的 `BLOCKED_TOKENS`
- * 静态校验必须完整保留）。若未来将主执行链路切换或启用本函数，需同步确认父文档 CSP
- * （如 `frame-src` / `child-src` 与内联脚本策略）与 `iframe.srcdoc` 兼容。
+ * 说明：主执行链路 `runInIsolatedWorker()` 已切换至同款零源 `<iframe sandbox="allow-scripts">`
+ * 隔离机制（搭配父文档 `frame-src 'self'` 与子文档 `default-src 'none'`），同时保留上方
+ * `validateScriptSafety()` 作为纵深防御。
  */
 export function runInSandboxedIframe(
   code: string,
@@ -369,10 +369,11 @@ export async function runInIsolatedWorker(
   const workerBootstrap = `
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const _post = self.postMessage.bind(self);
-    const _proto = Object.getPrototypeOf(self);
-    for (const api of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'setTimeout', 'setInterval', 'postMessage', 'Worker', 'SharedWorker', 'Blob', 'URL', 'WebTransport', 'WebAssembly']) {
-      try { Object.defineProperty(self, api, { value: undefined, writable: false, configurable: false }); } catch {}
-      if (_proto) { try { Object.defineProperty(_proto, api, { value: undefined, writable: false, configurable: false }); } catch {} }
+    const _blockedApis = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'setTimeout', 'setInterval', 'postMessage', 'Worker', 'SharedWorker', 'Blob', 'URL', 'WebTransport', 'WebAssembly', 'navigator', 'location', 'Atomics'];
+    for (let _cur = self; _cur && _cur !== Object.prototype; _cur = Object.getPrototypeOf(_cur)) {
+      for (const api of _blockedApis) {
+        try { Object.defineProperty(_cur, api, { value: undefined, writable: false, configurable: false }); } catch {}
+      }
     }
     self.onmessage = async (ev) => {
       const { code, initialVars, selfEntity, peers, edges, trigger } = ev.data;
@@ -859,103 +860,152 @@ export async function runInIsolatedWorker(
     };
   `;
 
-  const worker = acquirePooledWorker(workerBootstrap);
-
-  return new Promise<SandboxExecutionResult>((resolve) => {
-    let settled = false;
-
-    const finish = (res: SandboxExecutionResult, reusable: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      worker.onmessage = null;
-      worker.onerror = null;
-      releasePooledWorker(worker, reusable);
-      resolve(res);
-    };
-
-    const timer = setTimeout(() => {
-      finish(
-        {
-          ok: false,
-          updatedVars: initialVars,
-          annotationOps: [],
-          widgetOps: [],
-          emitOps: [],
-          edgeOps: [],
-          logs: [],
-          error: `脚本执行超时（超过 ${MAX_COMPUTE_MS / 1000}s 已强杀 Worker）`,
-        },
-        false
-      );
-    }, MAX_COMPUTE_MS);
-
-    worker.onmessage = (ev: MessageEvent<SandboxExecutionResult>) => {
-      const sanitized: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(ev.data.updatedVars || {})) {
-        if (isSafeVarKey(k)) sanitized[k] = v;
-      }
-      finish(
-        {
-          ...ev.data,
-          updatedVars: sanitized,
-          annotationOps: Array.isArray(ev.data.annotationOps) ? ev.data.annotationOps : [],
-          widgetOps: Array.isArray(ev.data.widgetOps) ? ev.data.widgetOps : [],
-          emitOps: Array.isArray(ev.data.emitOps) ? ev.data.emitOps : [],
-          edgeOps: Array.isArray(ev.data.edgeOps) ? ev.data.edgeOps : [],
-        },
-        Boolean(ev.data && ev.data.ok)
-      );
-    };
-
-    worker.onerror = (ev) => {
-      finish(
-        {
-          ok: false,
-          updatedVars: initialVars,
-          annotationOps: [],
-          widgetOps: [],
-          emitOps: [],
-          edgeOps: [],
-          logs: [],
-          error: ev.message || 'Worker 运行异常',
-        },
-        false
-      );
-    };
-
-    worker.postMessage({
+  return executeBootstrapInSandboxedIframe(
+    workerBootstrap,
+    {
       code,
       initialVars,
       selfEntity: options?.selfEntity,
       peers: options?.peers,
       edges: options?.edges,
       trigger: options?.trigger ?? { kind: 'render' },
+    },
+    initialVars
+  );
+}
+
+/**
+ * 零源（null-origin）`<iframe sandbox="allow-scripts">` 一次性隔离执行器：
+ * - 不授予 `allow-same-origin`，使子文档拥有不透明 `null` 源，彻底阻断同源 Cookie/存储访问；
+ * - 子文档内置 `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';">`，
+ *   即使绕过静态正则触发动态 `import()` 也无法发起任何网络/同源请求；
+ * - 每次执行独立创建并在结算/超时后立即销毁，0 池复用，彻底杜绝跨控件污染。
+ */
+function executeBootstrapInSandboxedIframe(
+  bootstrapCode: string,
+  payload: Record<string, unknown>,
+  initialVars: Record<string, unknown>,
+  timeoutMs = MAX_COMPUTE_MS
+): Promise<SandboxExecutionResult> {
+  if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
+    return Promise.resolve({
+      ok: false,
+      updatedVars: initialVars,
+      annotationOps: [],
+      widgetOps: [],
+      emitOps: [],
+      edgeOps: [],
+      logs: [],
+      error: '零源沙箱需要浏览器 DOM 环境',
     });
+  }
+
+  let serializedPayload: string;
+  let nonce: string;
+  try {
+    serializedPayload = JSON.stringify(payload).replace(/</g, '\u003c');
+    nonce = generateSandboxNonce();
+  } catch (err) {
+    return Promise.resolve({
+      ok: false,
+      updatedVars: initialVars,
+      annotationOps: [],
+      widgetOps: [],
+      emitOps: [],
+      edgeOps: [],
+      logs: [],
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const safeBootstrap = bootstrapCode.replace(/<\/script/gi, '<\\/script');
+
+  return new Promise<SandboxExecutionResult>((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.style.display = 'none';
+    let settled = false;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      clearTimeout(timer);
+      iframe.remove();
+    };
+
+    const finish = (res: SandboxExecutionResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(res);
+    };
+
+    const timer = setTimeout(() => {
+      finish({
+        ok: false,
+        updatedVars: initialVars,
+        annotationOps: [],
+        widgetOps: [],
+        emitOps: [],
+        edgeOps: [],
+        logs: [],
+        error: `脚本执行超时（超过 ${timeoutMs / 1000}s 已销毁沙箱）`,
+      });
+    }, timeoutMs);
+
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.origin !== 'null') return;
+      if (ev.source !== iframe.contentWindow) return;
+      const envelope = ev.data as { __atlasNonce?: unknown; result?: SandboxExecutionResult } | null;
+      if (!envelope || envelope.__atlasNonce !== nonce || !envelope.result) return;
+      const data = envelope.result;
+      const sanitized: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(data.updatedVars || {})) {
+        if (isSafeVarKey(k)) sanitized[k] = v;
+      }
+      finish({
+        ...data,
+        updatedVars: sanitized,
+        annotationOps: Array.isArray(data.annotationOps) ? data.annotationOps : [],
+        widgetOps: Array.isArray(data.widgetOps) ? data.widgetOps : [],
+        emitOps: Array.isArray(data.emitOps) ? data.emitOps : [],
+        edgeOps: Array.isArray(data.edgeOps) ? data.edgeOps : [],
+        logs: Array.isArray(data.logs) ? data.logs : [],
+      });
+    };
+
+    window.addEventListener('message', onMsg);
+    iframe.srcdoc = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"></head><body><script>
+      (() => {
+        const _parentPost = parent.postMessage.bind(parent);
+        const _nonce = ${JSON.stringify(nonce)};
+        const _windowBlocked = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'setTimeout', 'setInterval', 'postMessage', 'Worker', 'SharedWorker', 'Blob', 'URL', 'WebTransport', 'WebAssembly', 'navigator', 'location', 'Atomics', 'document', 'parent', 'top', 'frames', 'opener', 'history', 'localStorage', 'sessionStorage'];
+        for (let _cur = window; _cur && _cur !== Object.prototype; _cur = Object.getPrototypeOf(_cur)) {
+          for (const api of _windowBlocked) {
+            try { Object.defineProperty(_cur, api, { value: undefined, writable: false, configurable: false }); } catch {}
+          }
+        }
+        const _shimSelf = {
+          onmessage: null,
+          postMessage(msg) {
+            _parentPost({ __atlasNonce: _nonce, result: msg }, '*');
+          },
+        };
+        try {
+          (function (self) {
+            ${safeBootstrap}
+          })(_shimSelf);
+          if (typeof _shimSelf.onmessage === 'function') {
+            Promise.resolve(_shimSelf.onmessage({ data: ${serializedPayload} })).catch((err) => {
+              _parentPost({ __atlasNonce: _nonce, result: { ok: false, updatedVars: {}, annotationOps: [], widgetOps: [], emitOps: [], edgeOps: [], logs: [], error: err && err.message ? err.message : String(err) } }, '*');
+            });
+          } else {
+            _parentPost({ __atlasNonce: _nonce, result: { ok: false, updatedVars: {}, annotationOps: [], widgetOps: [], emitOps: [], edgeOps: [], logs: [], error: '沙箱引导未注册消息处理器' } }, '*');
+          }
+        } catch (err) {
+          _parentPost({ __atlasNonce: _nonce, result: { ok: false, updatedVars: {}, annotationOps: [], widgetOps: [], emitOps: [], edgeOps: [], logs: [], error: err && err.message ? err.message : String(err) } }, '*');
+        }
+      })();
+    <\/script></body></html>`;
+    document.body.appendChild(iframe);
   });
-}
-
-// 常驻可复用 Worker 池（最多保留 MAX_POOLED_WORKERS 个空闲 Worker，避免链式事件高频冷启动/GC 抖动）
-// 扇出并发时会同时占用多个 Worker，池容量需不低于常见扇出宽度，否则并发退化为冷启动。
-// 每次脚本执行完毕立即销毁 Worker（0 池复用），彻底杜绝跨控件内置对象篡改与残留任务串扰
-const MAX_POOLED_WORKERS = 0;
-let cachedWorkerBlobUrl: string | null = null;
-const idleWorkerPool: Worker[] = [];
-
-function acquirePooledWorker(bootstrapCode: string): Worker {
-  const existing = idleWorkerPool.pop();
-  if (existing) return existing;
-  if (!cachedWorkerBlobUrl) {
-    const blob = new Blob([bootstrapCode], { type: 'application/javascript' });
-    cachedWorkerBlobUrl = URL.createObjectURL(blob);
-  }
-  return new Worker(cachedWorkerBlobUrl);
-}
-
-function releasePooledWorker(worker: Worker, reusable: boolean): void {
-  if (reusable && idleWorkerPool.length < MAX_POOLED_WORKERS) {
-    idleWorkerPool.push(worker);
-    return;
-  }
-  worker.terminate();
 }

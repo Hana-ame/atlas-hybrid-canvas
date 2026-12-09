@@ -51,32 +51,30 @@ export function mergeRecordFieldsLWW<T extends VersionedRecord>(
     return { merged: current, changed: false };
   }
 
-  const nextObj: Record<string, unknown> = { ...(current as Record<string, unknown>) };
+  const nextObj: T = { ...current };
   const nextFieldRevs: Record<string, FieldStamp> = { ...(curRevs ?? {}) };
   let changed = false;
 
-  const allKeys = new Set<string>([
-    ...Object.keys(current as Record<string, unknown>),
-    ...Object.keys(incoming as Record<string, unknown>),
-  ]);
+  const curFields = new Map<string, unknown>(Object.entries(current));
+  const incFields = new Map<string, unknown>(Object.entries(incoming));
+  const allKeys = new Set<string>([...curFields.keys(), ...incFields.keys()]);
 
   const curFallback: FieldStamp = { rev: Number(current.rev) || 0, cid: String(current.cid || '') };
   const incFallback: FieldStamp = { rev: Number(incoming.rev) || 0, cid: String(incoming.cid || '') };
 
   for (const key of allKeys) {
     if (META_FIELDS.has(key)) continue;
-    const curVal = (current as Record<string, unknown>)[key];
-    const incVal = (incoming as Record<string, unknown>)[key];
+    const curExists = curFields.has(key);
+    const incExists = incFields.has(key);
+    const curVal = curFields.get(key);
+    const incVal = incFields.get(key);
     const curStamp = curRevs?.[key] ?? curFallback;
     const incStamp = incRevs?.[key] ?? incFallback;
-
-    const incExists = key in (incoming as Record<string, unknown>);
-    const curExists = key in (current as Record<string, unknown>);
 
     if (incExists && !curExists) {
       const curKeyStamp = curRevs?.[key];
       if (!curKeyStamp || beats(incStamp, curKeyStamp)) {
-        nextObj[key] = incVal;
+        Reflect.set(nextObj, key, incVal);
         nextFieldRevs[key] = incStamp;
         changed = true;
       }
@@ -85,7 +83,7 @@ export function mergeRecordFieldsLWW<T extends VersionedRecord>(
 
     if (!incExists && curExists) {
       if (beats(incFallback, curStamp)) {
-        delete nextObj[key];
+        Reflect.deleteProperty(nextObj, key);
         nextFieldRevs[key] = incFallback;
         changed = true;
       }
@@ -106,7 +104,7 @@ export function mergeRecordFieldsLWW<T extends VersionedRecord>(
 
     if (incWins) {
       if (JSON.stringify(curVal) !== JSON.stringify(incVal)) {
-        nextObj[key] = incVal;
+        Reflect.set(nextObj, key, incVal);
         changed = true;
       }
       if (!curRevs?.[key] || beats(incStamp, curRevs[key])) {
@@ -124,7 +122,7 @@ export function mergeRecordFieldsLWW<T extends VersionedRecord>(
   nextObj.cid = winMeta.cid;
   nextObj.fieldRevs = nextFieldRevs;
 
-  return { merged: nextObj as T, changed };
+  return { merged: nextObj, changed };
 }
 
 export function computeRecordDiff<T extends VersionedRecord>(
@@ -147,12 +145,12 @@ export function computeRecordDiff<T extends VersionedRecord>(
       const externalMin = minBaseRevById ? Number(minBaseRevById(id)) || 0 : 0;
       const nextRev = Math.max(Number(prevEl?.rev) || 0, Number(nextEl?.rev) || 0, externalMin) + 1;
       const nextFieldRevs: Record<string, FieldStamp> = { ...(prevEl?.fieldRevs ?? nextEl.fieldRevs ?? {}) };
-      const prevRec = (prevEl ?? {}) as Record<string, unknown>;
-      const nextRec = nextEl as Record<string, unknown>;
-      const keys = new Set([...Object.keys(prevRec), ...Object.keys(nextRec)]);
+      const prevFields = new Map<string, unknown>(prevEl ? Object.entries(prevEl) : []);
+      const nextFields = new Map<string, unknown>(Object.entries(nextEl));
+      const keys = new Set<string>([...prevFields.keys(), ...nextFields.keys()]);
       for (const k of keys) {
         if (META_FIELDS.has(k)) continue;
-        if (!prevEl || JSON.stringify(prevRec[k]) !== JSON.stringify(nextRec[k])) {
+        if (!prevEl || JSON.stringify(prevFields.get(k)) !== JSON.stringify(nextFields.get(k))) {
           nextFieldRevs[k] = { rev: nextRev, cid: selfCid };
         }
       }

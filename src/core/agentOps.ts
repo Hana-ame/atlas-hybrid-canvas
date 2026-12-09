@@ -27,149 +27,35 @@ import type {
   NodePortSpec,
   WidgetButtonSpec,
 } from './types';
+import {
+  parseAgentOperation,
+  type AgentOperation,
+  type ConnectEdgeOp,
+  type CreateAnnotationOp,
+  type CreateFromTemplateOp,
+  type CreateWidgetOp,
+  type DeleteAnnotationOp,
+  type DeleteEdgeOp,
+  type DeleteWidgetOp,
+  type UpdateAnnotationOp,
+  type UpdateWidgetOp,
+} from './boundarySchemas';
 import { isSafeImageUrl, isSafePdfUrl, isSafePollUrl, isSafeVideoUrl } from './blockUrlSafety';
 import { sanitizeControlPoints } from './edgePath';
 import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateScriptSafety, type RectBox } from './agentOpsSupport';
 
-export interface CreateFromTemplateOp {
-  op: 'create_from_template';
-  templateId: string;
-  id?: string;
-  title?: string;
-  body?: string;
-  text?: string;
-  imageUrl?: string;
-  color?: string;
-  bgColor?: string;
-  bgOpacity?: number;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  defaultVars?: Record<string, unknown>;
-}
-
-export interface CreateWidgetOp {
-  op: 'create_widget';
-  id?: string;
-  title: string;
-  body?: string;
-  category?: string;
-  color?: string;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  script?: string;
-  locked?: boolean;
-  defaultVars?: Record<string, unknown>;
-  /** 可选：直接传入结构化内容积木（自动写入 defaultVars.contents，无需手写脚本） */
-  blocks?: ContentFlowItem[];
-  buttons?: WidgetButtonSpec[];
-  inputPorts?: NodePortSpec[];
-  outputPorts?: NodePortSpec[];
-}
-
-export interface UpdateWidgetOp {
-  op: 'update_widget';
-  id: string;
-  title?: string;
-  body?: string;
-  category?: string;
-  color?: string;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  script?: string;
-  locked?: boolean;
-  defaultVars?: Record<string, unknown>;
-  /** 默认 true：浅合并 defaultVars；设为 false 则整体替换 */
-  mergeVars?: boolean;
-  blocks?: ContentFlowItem[];
-  buttons?: WidgetButtonSpec[];
-  inputPorts?: NodePortSpec[];
-  outputPorts?: NodePortSpec[];
-}
-
-export interface DeleteWidgetOp {
-  op: 'delete_widget';
-  id: string;
-}
-
-export interface CreateAnnotationOp {
-  op: 'create_annotation';
-  id?: string;
-  kind?: AnnotationKind;
-  text?: string;
-  imageUrl?: string;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  fontSize?: number;
-  color?: string;
-  bgColor?: string;
-  bgOpacity?: number;
-  weight?: 'normal' | 'bold';
-  nonInteractive?: boolean;
-}
-
-export interface UpdateAnnotationOp {
-  op: 'update_annotation';
-  id: string;
-  text?: string;
-  imageUrl?: string;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  fontSize?: number;
-  color?: string;
-  bgColor?: string;
-  bgOpacity?: number;
-  weight?: 'normal' | 'bold';
-  nonInteractive?: boolean;
-}
-
-export interface DeleteAnnotationOp {
-  op: 'delete_annotation';
-  id: string;
-}
-
-export interface ConnectEdgeOp {
-  op: 'connect_edge';
-  id?: string;
-  source: string;
-  target: string;
-  sourceHandle?: string;
-  targetHandle?: string;
-  label?: string;
-  color?: string;
-  dashed?: boolean;
-  strokeStyle?: EdgeStrokeStyle;
-  strokeWidth?: number;
-  pathType?: EdgePathType;
-  animated?: boolean;
-  bidirectional?: boolean;
-  controlPoints?: Array<{ x: number; y: number }>;
-}
-
-export interface DeleteEdgeOp {
-  op: 'delete_edge';
-  id: string;
-}
-
-export type AgentOperation =
-  | CreateFromTemplateOp
-  | CreateWidgetOp
-  | UpdateWidgetOp
-  | DeleteWidgetOp
-  | CreateAnnotationOp
-  | UpdateAnnotationOp
-  | DeleteAnnotationOp
-  | ConnectEdgeOp
-  | DeleteEdgeOp;
+export type {
+  AgentOperation,
+  ConnectEdgeOp,
+  CreateAnnotationOp,
+  CreateFromTemplateOp,
+  CreateWidgetOp,
+  DeleteAnnotationOp,
+  DeleteEdgeOp,
+  DeleteWidgetOp,
+  UpdateAnnotationOp,
+  UpdateWidgetOp,
+};
 
 export interface AgentOpItemResult {
   index: number;
@@ -455,11 +341,11 @@ export function applyAgentOperations(
   const results: AgentOpItemResult[] = [];
 
   for (let i = 0; i < ops.length; i++) {
-    const rawOp = ops[i];
-    if (!rawOp || typeof rawOp !== 'object' || typeof (rawOp as { op?: unknown }).op !== 'string') {
-      return { ok: false, error: `第 ${i} 条操作缺少合法的 op 字段`, failedIndex: i };
+    const parsedOp = parseAgentOperation(ops[i], i);
+    if (!parsedOp.ok) {
+      return { ok: false, error: parsedOp.error, failedIndex: i };
     }
-    const item = rawOp as AgentOperation;
+    const item = parsedOp.op;
 
     switch (item.op) {
       case 'create_from_template': {

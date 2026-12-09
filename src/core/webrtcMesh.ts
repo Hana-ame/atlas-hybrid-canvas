@@ -91,7 +91,15 @@ export class RoomWebRtcMesh {
           t: 'rtc_ice',
           from: this.opts.selfCid,
           to: peerCid,
-          candidate: typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : (ev.candidate as unknown as RTCIceCandidateInit),
+          candidate:
+            typeof ev.candidate.toJSON === 'function'
+              ? ev.candidate.toJSON()
+              : {
+                  candidate: ev.candidate.candidate,
+                  sdpMid: ev.candidate.sdpMid,
+                  sdpMLineIndex: ev.candidate.sdpMLineIndex,
+                  usernameFragment: ev.candidate.usernameFragment,
+                },
         });
       }
     };

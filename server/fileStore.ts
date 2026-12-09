@@ -3,21 +3,27 @@
  * @description 零外部依赖的原子文件持久化引擎（替代进程重启即丢数据的纯内存存储）。
  * - 蓝图底座（BlueprintStore）落盘到 `<dataDir>/blueprint.json`；
  * - 协同房间快照落盘到 `<dataDir>/rooms/<safeName>.json`；
- * - 所有写入均走「串行队列 + 写临时文件 + fs.rename 原子替换」，避免并发写坏或进程崩溃留半截 JSON。
+ * - 所有写入均走「串行队列 + 写临时文件 + fs.rename 原子替换」，避免并发写坏或进程崩溃留半截 JSON；
+ * - 所有磁盘读盘均经 `boundarySchemas.ts` 集中校验，绝不裸做 `JSON.parse(...) as T`。
  */
 
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { BlueprintStore } from '../src/core/apiCore';
+import type { RoomPath } from '../src/core/types';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath';
+import {
+  isPlainRecord,
+  parsePersistedBlueprintFile,
+  parsePersistedHistoryList,
+  type PersistedBlueprintFile,
+  type RoomHistoryAction,
+  type RoomHistoryEntry,
+  type RoomHistoryMeta,
+} from '../src/core/boundarySchemas';
 
-interface PersistedBlueprintFile {
-  roomPath?: string;
-  revision: number;
-  blueprint: unknown;
-  updatedAt: number;
-}
+export type { RoomHistoryAction, RoomHistoryEntry, RoomHistoryMeta };
 
 async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   const dir = path.dirname(filePath);
@@ -28,45 +34,30 @@ async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   await fs.rename(tmpPath, filePath);
 }
 
-async function safeReadJson<T>(filePath: string): Promise<T | null> {
+async function safeReadUnknownJson(filePath: string): Promise<unknown> {
   try {
     const raw = await fs.readFile(filePath, 'utf8');
-    return JSON.parse(raw) as T;
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
   }
 }
 
 /**
- * 将房间路径（支持多级 `/`）映射为防碰撞的安全文件名：
+ * 将已通过 `normalizeRoomPath()` 清洗的 `RoomPath` 映射为防碰撞的安全文件名：
  * - 单段纯 `[a-zA-Z0-9_-]` 保持直观原名（向后兼容老房间快照）；
  * - 含斜杠、中文或特殊字符时附加 8 位 SHA-256 摘要，避免 `team/design` 与 `team_design` 碰撞。
  */
-export function roomPathToFileKey(roomPath: string): string {
-  const normalized = normalizeRoomPath(roomPath);
-  if (/^[a-zA-Z0-9_-]{1,80}$/.test(normalized)) {
-    return normalized;
+export function roomPathToFileKey(roomPath: RoomPath): string {
+  if (/^[a-zA-Z0-9_-]{1,80}$/.test(roomPath)) {
+    return roomPath;
   }
-  const slug = normalized
+  const slug = roomPath
     .replace(/\//g, '__')
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 64) || 'room';
-  const hash = crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 8);
+  const hash = crypto.createHash('sha256').update(roomPath).digest('hex').slice(0, 8);
   return `${slug}__${hash}`;
-}
-
-export type RoomHistoryAction = 'publish' | 'collab' | 'rollback' | 'agent';
-
-export interface RoomHistoryMeta {
-  version: number;
-  ts: number;
-  action: RoomHistoryAction;
-  actor: string;
-  summary: string;
-}
-
-export interface RoomHistoryEntry extends RoomHistoryMeta {
-  blueprint: unknown;
 }
 
 export interface RoomBlueprintStore extends BlueprintStore {
@@ -85,11 +76,11 @@ export interface RoomBlueprintStore extends BlueprintStore {
 const MAX_HISTORY_ENTRIES = 50;
 
 function extractSnapshotNode(blueprint: unknown, nodeId: string): Record<string, unknown> | null {
-  if (!blueprint || typeof blueprint !== 'object') return null;
-  const nodes = (blueprint as { nodes?: unknown }).nodes;
-  if (!nodes || typeof nodes !== 'object') return null;
-  const node = (nodes as Record<string, unknown>)[nodeId];
-  return node && typeof node === 'object' ? (node as Record<string, unknown>) : null;
+  if (!isPlainRecord(blueprint)) return null;
+  const nodes = blueprint.nodes;
+  if (!isPlainRecord(nodes)) return null;
+  const node = nodes[nodeId];
+  return isPlainRecord(node) ? node : null;
 }
 
 function summarizeNodeDiff(
@@ -104,10 +95,11 @@ function summarizeNodeDiff(
   if (prevNode && !curNode) {
     return '删除控件';
   }
+  if (!prevNode || !curNode) return null;
   if (JSON.stringify(prevNode) === JSON.stringify(curNode)) return null;
 
-  const p = prevNode!;
-  const c = curNode!;
+  const p = prevNode;
+  const c = curNode;
   const changed: string[] = [];
   if (p.title !== c.title) changed.push('标题');
   if (p.body !== c.body) changed.push('正文');
@@ -126,7 +118,7 @@ function summarizeNodeDiff(
   return changed.length > 0 ? `修改：${changed.join('、')}` : '更新控件属性';
 }
 
-function createSingleFileBlueprintStore(filePath: string, roomPath: string): RoomBlueprintStore {
+function createSingleFileBlueprintStore(filePath: string, roomPath: RoomPath): RoomBlueprintStore {
   const historyPath = filePath.replace(/\.json$/i, '.history.json');
   let loaded = false;
   let loadPromise: Promise<void> | null = null;
@@ -143,10 +135,9 @@ function createSingleFileBlueprintStore(filePath: string, roomPath: string): Roo
     if (loaded) return;
     if (!loadPromise) {
       loadPromise = (async () => {
-        const saved = await safeReadJson<Partial<PersistedBlueprintFile>>(filePath);
-        if (saved && typeof saved === 'object') {
-          const r = Number(saved.revision);
-          if (Number.isFinite(r) && r >= 1) revision = Math.trunc(r);
+        const saved = parsePersistedBlueprintFile(await safeReadUnknownJson(filePath));
+        if (saved) {
+          revision = saved.revision;
           if (saved.blueprint !== undefined) {
             blueprint = saved.blueprint;
             try {
@@ -168,15 +159,10 @@ function createSingleFileBlueprintStore(filePath: string, roomPath: string): Roo
     if (historyLoaded) return;
     if (!historyLoadPromise) {
       historyLoadPromise = (async () => {
-        const saved = await safeReadJson<RoomHistoryEntry[]>(historyPath);
-        if (Array.isArray(saved)) {
-          historyEntries = saved.filter(
-            (e) => e && typeof e === 'object' && typeof e.version === 'number' && typeof e.ts === 'number'
-          );
-          if (historyEntries.length > MAX_HISTORY_ENTRIES) {
-            historyEntries = historyEntries.slice(-MAX_HISTORY_ENTRIES);
-          }
-        }
+        historyEntries = parsePersistedHistoryList(
+          await safeReadUnknownJson(historyPath),
+          MAX_HISTORY_ENTRIES
+        );
         historyLoaded = true;
       })().finally(() => {
         historyLoadPromise = null;
@@ -392,12 +378,12 @@ export function createRoomBlueprintStoreRegistry(
   cachedCount: () => number;
 } {
   const cap = Math.max(1, Math.floor(maxCachedStores));
-  const stores = new Map<string, RoomBlueprintStore>();
+  const stores = new Map<RoomPath, RoomBlueprintStore>();
   return {
     getStore(roomPath?: string | null): RoomBlueprintStore {
       const normalized = normalizeRoomPath(roomPath);
       const isDefault = normalized === DEFAULT_ROOM_PATH || normalized === 'default';
-      const cacheKey = isDefault ? DEFAULT_ROOM_PATH : normalized;
+      const cacheKey: RoomPath = isDefault ? DEFAULT_ROOM_PATH : normalized;
       const existing = stores.get(cacheKey);
       if (existing) {
         stores.delete(cacheKey);
@@ -431,10 +417,8 @@ export async function listPersistedRooms(dataDir: string): Promise<string[]> {
     const entries = await fs.readdir(roomsDir);
     for (const name of entries) {
       if (name.endsWith('.json') && !name.endsWith('.history.json')) {
-        const parsed = await safeReadJson<Partial<PersistedBlueprintFile>>(path.join(roomsDir, name));
-        const logical = typeof parsed?.roomPath === 'string' && parsed.roomPath.trim()
-          ? parsed.roomPath.trim()
-          : name.slice(0, -5);
+        const parsed = parsePersistedBlueprintFile(await safeReadUnknownJson(path.join(roomsDir, name)));
+        const logical = parsed?.roomPath || name.slice(0, -5);
         rooms.add(logical);
       }
     }
