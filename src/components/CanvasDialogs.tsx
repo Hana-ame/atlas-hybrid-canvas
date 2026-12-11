@@ -249,11 +249,11 @@ export function SaveKeyModal({
           <h3 className="text-sm font-bold">保存到后端（需要管理员密钥）</h3>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600">
-          将你的本地画布修改保存为后端公共版本需要校验 <code className="rounded bg-slate-100 px-1 font-mono">X-Blueprint-Save-Key</code>。没有密钥的访客只能通过控件内预设好的 API 按钮访问后端，个人修改仅保存在本地 IndexedDB。
+          将本地画布修改保存为后端公共版本支持 <code className="rounded bg-slate-100 px-1 font-mono">HttpOnly Cookie</code>（通过 <a href="/auth" className="text-blue-700 underline">/auth</a> 兑换后可留空直接保存）或临时填写 <code className="rounded bg-slate-100 px-1 font-mono">X-Blueprint-Save-Key</code>。
         </p>
 
         <div className="mt-3">
-          <label className="mb-1 block text-xs font-semibold text-slate-700">保存密钥 (Save Key)</label>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">保存密钥 (Save Key，已兑换 Cookie 可留空)</label>
           <input
             type="password"
             autoFocus
@@ -262,7 +262,7 @@ export function SaveKeyModal({
             onKeyDown={(e) => {
               if (e.key === 'Enter') onSave();
             }}
-            placeholder="输入 BLUEPRINT_SAVE_KEY（静态演示密钥：atlas-demo-key）"
+            placeholder="已通过 /auth 兑换 Cookie 可直接回车，或输入 ATLAS_SAVE_KEY"
             className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-blue-600"
           />
         </div>

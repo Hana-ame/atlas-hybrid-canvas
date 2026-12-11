@@ -1,3 +1,4 @@
+import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -70,6 +71,8 @@ test('normalizeBlueprintPayload strips prototype pollution keys and clamps inval
 });
 
 test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, and returns normalized blueprint for audit', async () => {
+  setCanvasJsModeOverride('sandbox');
+  try {
   let capturedInit: RequestInit | undefined;
   const sampleBlueprint = {
     version: 1,
@@ -132,4 +135,7 @@ test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, 
     { fetchImpl: notFoundFetch }
   );
   assert.equal(nfRes.ok, false);
+  } finally {
+    setCanvasJsModeOverride(null);
+  }
 });

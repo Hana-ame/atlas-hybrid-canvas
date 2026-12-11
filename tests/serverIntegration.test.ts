@@ -34,6 +34,7 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
       ATLAS_DATA_DIR: tmpDataDir,
       ATLAS_ENABLE_S3: 'false',
       ATLAS_SESSION_SECRET: 'e2e-session-secret-01',
+      ATLAS_PUBLIC_READONLY: 'false',
       ATLAS_ALLOW_ANONYMOUS_SESSION: 'true',
       ATLAS_SAVE_KEY: 'e2e-admin-key-01',
       ATLAS_AGENT_API_KEY: 'e2e-agent-key-0001',

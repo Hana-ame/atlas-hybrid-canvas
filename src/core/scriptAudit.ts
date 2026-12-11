@@ -5,6 +5,7 @@
  * UI 弹窗见 `src/components/ScriptTrustModal.tsx`。
  */
 import type { BaseBlueprint, ContentLeafBlock } from './types';
+import { getCanvasJsMode } from './runtimeConfig';
 import { validateScriptSafety } from './scriptSandbox';
 
 export interface ScriptAuditEntry {
@@ -59,6 +60,7 @@ function flattenContentBlocks(rawContents: unknown): ContentLeafBlock[] {
 }
 
 export function auditBlueprintScripts(bp: BaseBlueprint): ScriptAuditEntry[] {
+  if (getCanvasJsMode() !== 'sandbox') return [];
   const entries: ScriptAuditEntry[] = [];
   for (const node of Object.values(bp.nodes || {})) {
     if (node.script && node.script.trim()) {

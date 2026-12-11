@@ -368,12 +368,23 @@ export interface BlueprintEdge {
   cid: string;
 }
 
+export interface RoomCordisPluginEntry {
+  /** 该房间启用的 Cordis 插件名称（对应插件目录注册名） */
+  name: string;
+  /** 是否启用（默认 true） */
+  enabled?: boolean;
+  /** 仅属于当前房间的插件独立配置 */
+  config?: Record<string, unknown>;
+}
+
 export interface BaseBlueprint {
   version: number;
   chunkSize: number;
   nodes: Record<string, BlueprintNode>;
   annotations: Record<string, CanvasAnnotation>;
   edges: Record<string, BlueprintEdge>;
+  /** 可选：该房间专属的 Cordis 插件声明清单（不同房间互不共用） */
+  cordisPlugins?: RoomCordisPluginEntry[];
 }
 
 export interface LocalNodePatch {

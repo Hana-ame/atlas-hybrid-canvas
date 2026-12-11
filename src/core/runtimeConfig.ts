@@ -23,14 +23,76 @@ const RAW_FORCE_BACKEND_PROXY = String(
 const RAW_ENABLE_WEBRTC_P2P = String(
   (import.meta.env ?? {} as Record<string, string | undefined>).VITE_ENABLE_WEBRTC_P2P ?? ''
 ).trim();
+const RAW_CANVAS_JS_MODE = String(
+  (import.meta.env ?? {} as Record<string, string | undefined>).VITE_ATLAS_CANVAS_JS_MODE ?? ''
+).trim();
+const RAW_CANVAS_JS_UNRESTRICTED = String(
+  (import.meta.env ?? {} as Record<string, string | undefined>).VITE_ATLAS_CANVAS_JS_UNRESTRICTED ?? ''
+).trim();
+const RAW_GIT_PROXY_URL = String(
+  (import.meta.env ?? {} as Record<string, string | undefined>).VITE_ATLAS_GIT_PROXY_URL ?? ''
+).trim();
+
+export type CanvasJsMode = 'sandbox' | 'worker' | 'unrestricted';
+
+/**
+ * 解析画布 JS 执行与安全策略：
+ * - `sandbox`（默认）：零源 `<iframe sandbox="allow-scripts">` + 词法拦截 + API 剥离 + 信任审计
+ * - `worker`：原生 Web Worker（多线程、无 iframe 隔离、不剥离 API、跳过词法与信任拦截）
+ * - `unrestricted`：彻底关闭对画布 JS 的一切限制（主线程直跑、可访问完整 JS/DOM、跳过词法与信任拦截）
+ * 快捷开关 `VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true` 等价于 `unrestricted`。
+ */
+export function parseCanvasJsMode(
+  rawMode: string | undefined,
+  rawUnrestricted?: string | undefined
+): CanvasJsMode {
+  const unres = String(rawUnrestricted ?? '').trim().toLowerCase();
+  if (unres === 'true' || unres === '1' || unres === 'yes' || unres === 'on') {
+    return 'unrestricted';
+  }
+  const norm = String(rawMode ?? '').trim().toLowerCase();
+  if (norm === 'sandbox' || norm === 'strict') {
+    return 'sandbox';
+  }
+  if (norm === 'worker') {
+    return 'worker';
+  }
+  if (norm === 'unrestricted' || norm === 'off' || norm === 'none' || norm === 'direct') {
+    return 'unrestricted';
+  }
+  if (unres === 'false' || unres === '0' || unres === 'no' || unres === 'off') {
+    return 'sandbox';
+  }
+  // 默认全部开放：可信画布下默认无限制直跑（显式设 sandbox/worker 可按需收紧）
+  return 'unrestricted';
+}
+
+let runtimeCanvasJsModeOverride: CanvasJsMode | null = null;
+
+/** 运行时覆盖画布 JS 模式（用于测试或调试切换；传 null 恢复环境变量）。 */
+export function setCanvasJsModeOverride(mode: CanvasJsMode | null): void {
+  runtimeCanvasJsModeOverride = mode;
+}
+
+/** 当前画布 JS 模式（唯一判定点）。 */
+export function getCanvasJsMode(): CanvasJsMode {
+  if (runtimeCanvasJsModeOverride !== null) return runtimeCanvasJsModeOverride;
+  return parseCanvasJsMode(RAW_CANVAS_JS_MODE, RAW_CANVAS_JS_UNRESTRICTED);
+}
+
+/** 是否已关闭画布 JS 的全部限制（主线程无限制直跑）。 */
+export function isCanvasJsUnrestricted(): boolean {
+  return getCanvasJsMode() === 'unrestricted';
+}
 
 /** 解析是否强制走后端 /api/proxy 的配置值；默认 true，设为 false/0/off/no 时放行直接 CORS/同源请求。 */
 export function parseForceBackendProxy(raw: string | undefined): boolean {
   const norm = String(raw ?? '').trim().toLowerCase();
-  if (norm === 'false' || norm === '0' || norm === 'off' || norm === 'no') {
-    return false;
+  if (norm === 'true' || norm === '1' || norm === 'on' || norm === 'yes') {
+    return true;
   }
-  return true;
+  // 默认全部开放：允许前端直接 fetch / CORS 请求（显式设 true 时才强制走 /api/proxy）
+  return false;
 }
 
 /** 当前构建是否默认强制走后端 /api/proxy（Docker 部署可配置为 false 以直连同源或 CORS 接口）。 */
@@ -135,4 +197,92 @@ export function defaultRoomWsUrl(): string {
     return `ws://${hostname || 'localhost'}:8787/ws`;
   }
   return '';
+}
+
+
+/** 默认 Git Proxy 网关地址（仅在显式配置 VITE_ATLAS_GIT_PROXY_URL 时生效；未配置时保持空串以尊重显式配置）。 */
+export function defaultGitProxyBaseUrl(): string {
+  return RAW_GIT_PROXY_URL.replace(/\/+$/, '');
+}
+
+export type ClientAuthRole = 'admin' | 'member' | 'guest';
+
+export interface ClientAuthCapabilities {
+  role: ClientAuthRole;
+  memberId: string | null;
+  name: string | null;
+  rooms: string[];
+  canReadRoom: boolean;
+  canRunScripts: boolean;
+  canPublish: boolean;
+  gitProxyInteractive: boolean;
+  probed: boolean;
+}
+
+const DEFAULT_CLIENT_AUTH_CAPABILITIES: ClientAuthCapabilities = {
+  role: 'member',
+  memberId: null,
+  name: null,
+  rooms: ['*'],
+  canReadRoom: true,
+  canRunScripts: true,
+  canPublish: true,
+  gitProxyInteractive: true,
+  probed: false,
+};
+
+let currentClientAuthCapabilities: ClientAuthCapabilities = { ...DEFAULT_CLIENT_AUTH_CAPABILITIES };
+
+/** 读取当前客户端在当前房间下的权限能力（用于拦截只读游客运行卡片脚本，同时保持 Git Proxy 默认可互动）。 */
+export function getClientAuthCapabilities(): ClientAuthCapabilities {
+  return currentClientAuthCapabilities;
+}
+
+/** 更新客户端权限状态（供探测结果写入或单元测试使用）。 */
+export function setClientAuthCapabilities(patch: Partial<ClientAuthCapabilities>): ClientAuthCapabilities {
+  currentClientAuthCapabilities = {
+    ...currentClientAuthCapabilities,
+    ...patch,
+    rooms: Array.isArray(patch.rooms) ? [...patch.rooms] : [...currentClientAuthCapabilities.rooms],
+  };
+  return currentClientAuthCapabilities;
+}
+
+/** 重置客户端权限状态为默认本地可信模式。 */
+export function resetClientAuthCapabilities(): void {
+  currentClientAuthCapabilities = { ...DEFAULT_CLIENT_AUTH_CAPABILITIES, rooms: ['*'] };
+}
+
+/**
+ * 向后端 `/api/auth/status?room=...` 探测当前 HttpOnly Cookie 对应的成员/游客权限。
+ * 后端未启用或离线时静默保持当前状态（不影响纯静态演示模式）。
+ */
+export async function refreshClientAuthCapabilities(roomPath?: string): Promise<ClientAuthCapabilities> {
+  if (typeof fetch !== 'function') return currentClientAuthCapabilities;
+  const query = roomPath ? `?room=${encodeURIComponent(roomPath)}` : '';
+  try {
+    const resp = await fetch(`/api/auth/status${query}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    if (!resp.ok) return currentClientAuthCapabilities;
+    const data = (await resp.json()) as Partial<ClientAuthCapabilities> & { ok?: boolean };
+    if (!data || data.ok !== true) return currentClientAuthCapabilities;
+    const role: ClientAuthRole =
+      data.role === 'admin' || data.role === 'member' || data.role === 'guest' ? data.role : 'guest';
+    return setClientAuthCapabilities({
+      role,
+      memberId: typeof data.memberId === 'string' ? data.memberId : null,
+      name: typeof data.name === 'string' ? data.name : null,
+      rooms: Array.isArray(data.rooms) ? data.rooms.map(String) : [],
+      canReadRoom: Boolean(data.canReadRoom),
+      canRunScripts: Boolean(data.canRunScripts),
+      canPublish: Boolean(data.canPublish),
+      gitProxyInteractive: data.gitProxyInteractive !== false,
+      probed: true,
+    });
+  } catch {
+    return currentClientAuthCapabilities;
+  }
 }

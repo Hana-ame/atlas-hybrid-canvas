@@ -117,6 +117,18 @@ export function resolveCspConfig(env: NodeJS.ProcessEnv = process.env): {
 } {
   const rawMode = String(env.ATLAS_CSP_MODE || '').trim().toLowerCase();
   const rawEnforce = String(env.ATLAS_CSP_ENFORCE ?? '').trim();
+  const rawCanvasJsUnrestricted = String(
+    env.ATLAS_CANVAS_JS_UNRESTRICTED ?? env.VITE_ATLAS_CANVAS_JS_UNRESTRICTED ?? ''
+  ).trim();
+  const rawCanvasJsMode = String(
+    env.ATLAS_CANVAS_JS_MODE ?? env.VITE_ATLAS_CANVAS_JS_MODE ?? ''
+  ).trim().toLowerCase();
+  const canvasJsUnrestricted =
+    /^(1|true|yes|on)$/i.test(rawCanvasJsUnrestricted) ||
+    rawCanvasJsMode === 'unrestricted' ||
+    rawCanvasJsMode === 'off' ||
+    rawCanvasJsMode === 'none' ||
+    rawCanvasJsMode === 'direct';
   // Default true (fail-safe enforce); only an explicit falsy value drops to report-only.
   const enforce = rawEnforce === '' ? true : /^(1|true|yes|on)$/i.test(rawEnforce);
 
@@ -124,7 +136,10 @@ export function resolveCspConfig(env: NodeJS.ProcessEnv = process.env): {
   if (rawMode === 'off') mode = 'off';
   else if (rawMode === 'enforce') mode = 'enforce';
   else if (rawMode === 'report') mode = 'report';
-  else mode = enforce ? 'enforce' : 'report';
+  else if (canvasJsUnrestricted) mode = 'off';
+  else if (rawEnforce !== '') mode = enforce ? 'enforce' : 'report';
+  // 默认全部开放：未显式配置 ATLAS_CSP_MODE / ATLAS_CSP_ENFORCE 时关闭 CSP 限制
+  else mode = 'off';
 
   if (mode === 'off') return { headerName: null, headerValue: '' };
 

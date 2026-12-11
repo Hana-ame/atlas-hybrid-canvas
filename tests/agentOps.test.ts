@@ -1,3 +1,4 @@
+import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps.ts';
@@ -66,6 +67,8 @@ test('applyAgentOperations() creates widgets, background annotations, updates va
 });
 
 test('applyAgentOperations() rejects unsafe scripts, unsafe imageUrl, and rolls back atomically on error', () => {
+  setCanvasJsModeOverride('sandbox');
+  try {
   const badScript = applyAgentOperations(null, [
     { op: 'create_widget', title: 'Valid First' },
     { op: 'create_widget', title: 'Evil', script: 'fetch("https://evil.example")' },
@@ -83,6 +86,9 @@ test('applyAgentOperations() rejects unsafe scripts, unsafe imageUrl, and rolls 
   assert.ok(opsTool, 'atlas_canvas_ops tool must exist');
   assert.ok(schema.some((t) => t.name === 'atlas_inspect_room'), 'atlas_inspect_room tool must exist');
   assert.ok((opsTool as any).parameters.properties.ops.items.properties.op.enum.includes('create_annotation'));
+  } finally {
+    setCanvasJsModeOverride(null);
+  }
 });
 
 test('applyAgentOperations() supports create_from_template (widget & annotation), structured blocks, and summarizeBlueprintForAgent()', () => {
@@ -202,6 +208,8 @@ test('summarizeBlueprintForAgent() omits dirty NaN controlPoints instead of emit
 });
 
 test('applyAgentOperations() blocks unsafe URLs in defaultVars.contents and unsafe script in buttons', () => {
+  setCanvasJsModeOverride('sandbox');
+  try {
   const r1 = applyAgentOperations(null, [
     {
       op: 'create_widget',
@@ -219,6 +227,9 @@ test('applyAgentOperations() blocks unsafe URLs in defaultVars.contents and unsa
     },
   ]);
   assert.equal(r2.ok, false);
+  } finally {
+    setCanvasJsModeOverride(null);
+  }
 });
 
 test('connect_edge and summarizeBlueprintForAgent support strokeStyle, strokeWidth, pathType, and animated', () => {

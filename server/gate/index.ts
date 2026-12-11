@@ -10,6 +10,9 @@
 import crypto from 'node:crypto';
 import type express from 'express';
 import {
+  ATLAS_SAVE_COOKIE_NAME,
+  ATLAS_SESSION_COOKIE_NAME,
+  deriveSaveCookieSecret,
   extractWsSubprotocolToken,
   isExplicitNoAuth,
   parseCookieValue,
@@ -22,6 +25,16 @@ import {
   parseTrustedProxies,
   resolveClientIp,
 } from './trustedProxy';
+import {
+  ATLAS_MEMBER_COOKIE_NAME,
+  createRoomPermissionRegistry,
+  deriveMemberCookieSecret,
+  evaluateRoomPermission,
+  type ResolvedRoomIdentity,
+  type RoomAction,
+  type RoomPermissionRegistry,
+} from './roomPermissions';
+import { normalizeRoomPath } from '../../src/core/roomPath';
 
 export interface AtlasGateConfig {
   noAuth: boolean;
@@ -36,6 +49,8 @@ export interface AtlasGateConfig {
   storageFetchKey: string;
   storageAdminKey: string;
   proxyRateLimitPerMin: number;
+  publicReadOnly: boolean;
+  roomMembersJson: string;
 }
 
 export interface AtlasGate {
@@ -48,6 +63,7 @@ export interface AtlasGate {
   readonly extractRequestProxyToken: (req: express.Request) => string;
   readonly verifyProxyClientToken: (provided: string) => boolean;
   readonly verifySaveKey: (providedKey: string) => boolean;
+  readonly verifySaveCookie: (req: express.Request) => boolean;
   readonly verifyAdminAuth: (req: express.Request) => boolean;
   readonly verifyDownloadKey: (req: express.Request) => { ok: boolean; status: number; error?: string };
   readonly requireClientAuth: express.RequestHandler;
@@ -61,6 +77,17 @@ export interface AtlasGate {
   readonly authorizeWsUpgrade: (req: import('node:http').IncomingMessage) => { ok: true; clientIp: string } | { ok: false; status: 401 | 403 };
   readonly resolveApiCoreSaveKey: () => string;
   readonly applyNoAuthHeaders: (headers: Record<string, string>) => void;
+  readonly applyAuthCookieHeaders: (req: express.Request, headers: Record<string, string>) => void;
+  readonly roomPermissions: RoomPermissionRegistry;
+  readonly publicReadOnly: boolean;
+  readonly resolveRequestIdentity: (req: express.Request) => ResolvedRoomIdentity;
+  readonly canAccessRoom: (req: express.Request, roomPath: string, action: RoomAction) => boolean;
+  readonly requireRoomReadAuth: (resolveRoom: (req: express.Request) => string | null) => express.RequestHandler;
+  readonly applyRoomAuthHeaders: (
+    req: express.Request,
+    roomPath: string,
+    headers: Record<string, string>
+  ) => { ok: boolean; status?: number; error?: string; actor?: string };
 }
 
 export function loadAtlasGateConfig(
@@ -111,6 +138,8 @@ export function loadAtlasGateConfig(
     storageFetchKey: (env.ATLAS_STORAGE_FETCH_KEY || blueprintSaveKey || '').trim(),
     storageAdminKey: (env.ATLAS_STORAGE_ADMIN_KEY || blueprintSaveKey || '').trim(),
     proxyRateLimitPerMin: Math.max(1, Number(env.ATLAS_PROXY_RATE_LIMIT_PER_MIN || 30)),
+    publicReadOnly: !/^(0|false|no|off)$/i.test(String(env.ATLAS_PUBLIC_READONLY ?? '').trim()),
+    roomMembersJson: String(env.ATLAS_ROOM_MEMBERS_JSON || '').trim(),
   };
 
   return { config, warnings };
@@ -123,7 +152,11 @@ export function verifyTimingSafeKey(expected: string, provided: string): boolean
   return crypto.timingSafeEqual(a, b);
 }
 
-export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
+export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: string }): AtlasGate {
+  const roomPermissions = createRoomPermissionRegistry({
+    initialMembersJson: config.roomMembersJson,
+    dataDir: opts?.dataDir,
+  });
   let untrustedPeerWarned = false;
   const isTrustedProxyRequest = (req: express.Request): boolean => {
     if (!config.trustProxy) return false;
@@ -185,8 +218,12 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
     const cookieToken = parseCookieValue(req.headers.cookie, 'atlas_session');
     const subprotocolToken = extractWsSubprotocolToken(req.headers['sec-websocket-protocol']);
     const providedToken = String(headerToken || cookieToken || subprotocolToken || '').trim();
-    const valid = !config.authSessionSecret || (Boolean(providedToken) && verifySignedSessionToken(config.authSessionSecret, providedToken).valid);
-    if (!valid) {
+    const hasValidSession =
+      !config.authSessionSecret ||
+      (Boolean(providedToken) && verifySignedSessionToken(config.authSessionSecret, providedToken).valid);
+    const hasMemberCookie = Boolean(parseCookieValue(req.headers.cookie, ATLAS_MEMBER_COOKIE_NAME));
+    const hasSaveCookie = Boolean(parseCookieValue(req.headers.cookie, ATLAS_SAVE_COOKIE_NAME));
+    if (!hasValidSession && !hasMemberCookie && !hasSaveCookie && !config.publicReadOnly) {
       return { ok: false, status: 401 };
     }
     return { ok: true, clientIp };
@@ -205,6 +242,7 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
       extractRequestProxyToken,
       verifyProxyClientToken: () => true,
       verifySaveKey: () => true,
+      verifySaveCookie: () => true,
       verifyAdminAuth: () => true,
       verifyDownloadKey: () => ({ ok: true, status: 200 }),
       requireClientAuth: passthrough,
@@ -221,6 +259,24 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
         if (!headers['x-blueprint-save-key']) {
           headers['x-blueprint-save-key'] = config.blueprintSaveKey || '__atlas_no_auth__';
         }
+      },
+      applyAuthCookieHeaders: () => {},
+      roomPermissions,
+      publicReadOnly: true,
+      resolveRequestIdentity: () => ({
+        role: 'admin',
+        memberId: null,
+        name: 'no-auth',
+        rooms: ['*'],
+        source: 'no_auth',
+      }),
+      canAccessRoom: () => true,
+      requireRoomReadAuth: () => passthrough,
+      applyRoomAuthHeaders: (_req, _roomPath, headers) => {
+        if (!headers['x-blueprint-save-key']) {
+          headers['x-blueprint-save-key'] = config.blueprintSaveKey || '__atlas_no_auth__';
+        }
+        return { ok: true };
       },
     };
   }
@@ -262,15 +318,122 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
     return verifySignedSessionToken(config.authSessionSecret, provided).valid;
   };
 
+  const saveCookieSecret = deriveSaveCookieSecret(config.blueprintSaveKey);
+  const memberCookieSecret = deriveMemberCookieSecret(config.authSessionSecret || config.blueprintSaveKey);
+
   const verifySaveKey = (providedKey: string): boolean =>
     Boolean(config.blueprintSaveKey && verifyTimingSafeKey(config.blueprintSaveKey, providedKey));
+
+  const verifySaveCookie = (req: express.Request): boolean => {
+    if (!saveCookieSecret) return false;
+    const token = parseCookieValue(req.header('cookie'), ATLAS_SAVE_COOKIE_NAME).trim();
+    if (!token) return false;
+    return verifySignedSessionToken(saveCookieSecret, token).valid;
+  };
+
+  const applyAuthCookieHeaders = (req: express.Request, headers: Record<string, string>): void => {
+    if (!headers['x-blueprint-save-key'] && config.blueprintSaveKey && verifySaveCookie(req)) {
+      headers['x-blueprint-save-key'] = config.blueprintSaveKey;
+    }
+  };
+
+  const resolveRequestIdentity = (req: express.Request): ResolvedRoomIdentity => {
+    const headerSaveKey = String(req.header('x-blueprint-save-key') || '').trim();
+    if (headerSaveKey && verifySaveKey(headerSaveKey)) {
+      return { role: 'admin', memberId: null, name: 'admin', rooms: ['*'], source: 'save_key' };
+    }
+    if (verifySaveCookie(req)) {
+      return { role: 'admin', memberId: null, name: 'admin', rooms: ['*'], source: 'save_cookie' };
+    }
+    if (memberCookieSecret) {
+      const member = roomPermissions.resolveMemberFromCookie(memberCookieSecret, req.header('cookie'));
+      if (member) {
+        return {
+          role: member.role,
+          memberId: member.memberId,
+          name: member.name,
+          rooms: member.rooms,
+          source: 'member_cookie',
+        };
+      }
+    }
+    const providedSession = extractRequestProxyToken(req);
+    if (config.authSessionSecret && providedSession && verifySignedSessionToken(config.authSessionSecret, providedSession).valid) {
+      return { role: 'guest', memberId: null, name: 'session-guest', rooms: [], source: 'session_cookie' };
+    }
+    return { role: 'guest', memberId: null, name: 'guest', rooms: [], source: 'guest' };
+  };
+
+  const canAccessRoom = (req: express.Request, roomPath: string, action: RoomAction): boolean => {
+    const identity = resolveRequestIdentity(req);
+    return evaluateRoomPermission(identity, roomPath, action, { publicReadOnly: config.publicReadOnly });
+  };
+
+  const requireRoomReadAuth = (resolveRoom: (req: express.Request) => string | null): express.RequestHandler => {
+    return (req, res, next) => {
+      const targetRoom = resolveRoom(req);
+      if (targetRoom === null) {
+        res.status(400).json({ ok: false, error: '非法房间路径编码' });
+        return;
+      }
+      const identity = resolveRequestIdentity(req);
+      if (identity.role === 'admin') {
+        next();
+        return;
+      }
+      if (identity.source === 'member_cookie') {
+        if (evaluateRoomPermission(identity, targetRoom, 'read', { publicReadOnly: config.publicReadOnly })) {
+          next();
+          return;
+        }
+        res.status(403).json({ ok: false, error: `成员 ${identity.memberId} 无权访问房间 ${targetRoom}` });
+        return;
+      }
+      if (config.publicReadOnly) {
+        next();
+        return;
+      }
+      requireClientAuth(req, res, next);
+    };
+  };
+
+  const applyRoomAuthHeaders = (
+    req: express.Request,
+    roomPath: string,
+    headers: Record<string, string>
+  ): { ok: boolean; status?: number; error?: string; actor?: string } => {
+    const identity = resolveRequestIdentity(req);
+    if (identity.role === 'admin') {
+      if (!headers['x-blueprint-save-key'] && config.blueprintSaveKey) {
+        headers['x-blueprint-save-key'] = config.blueprintSaveKey;
+      }
+      return { ok: true, actor: identity.memberId ? `member:${identity.memberId}` : undefined };
+    }
+    if (identity.source === 'member_cookie') {
+      if (!evaluateRoomPermission(identity, roomPath, 'write', { publicReadOnly: config.publicReadOnly })) {
+        return {
+          ok: false,
+          status: 403,
+          error: `成员 ${identity.memberId} 无权发布到房间 ${roomPath}`,
+        };
+      }
+      if (!headers['x-blueprint-save-key'] && config.blueprintSaveKey) {
+        headers['x-blueprint-save-key'] = config.blueprintSaveKey;
+      }
+      return { ok: true, actor: `member:${identity.memberId}` };
+    }
+    return { ok: true };
+  };
 
   const verifyAdminAuth = (req: express.Request): boolean => {
     if (!config.storageAdminKey) return false;
     const provided = String(
       req.header('x-storage-admin-key') || req.header('x-blueprint-save-key') || ''
     ).trim();
-    return verifyTimingSafeKey(config.storageAdminKey, provided);
+    if (verifyTimingSafeKey(config.storageAdminKey, provided)) return true;
+    if (config.storageAdminKey === config.blueprintSaveKey && verifySaveCookie(req)) return true;
+    if (config.storageAdminKey === config.blueprintSaveKey && resolveRequestIdentity(req).role === 'admin') return true;
+    return false;
   };
 
   const verifyDownloadKey = (req: express.Request): { ok: boolean; status: number; error?: string } => {
@@ -280,7 +443,9 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
     const provided = String(
       req.header('x-storage-fetch-key') || req.header('x-blueprint-save-key') || ''
     ).trim();
-    if (!verifyTimingSafeKey(config.storageFetchKey, provided)) {
+    const okHeader = verifyTimingSafeKey(config.storageFetchKey, provided);
+    const okCookie = Boolean(config.storageFetchKey === config.blueprintSaveKey && verifySaveCookie(req));
+    if (!okHeader && !okCookie) {
       return { ok: false, status: 401, error: '无下载权限：缺少或错误的 X-Storage-Fetch-Key' };
     }
     return { ok: true, status: 200 };
@@ -318,7 +483,7 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
         });
         return;
       }
-      if (!verifyTimingSafeKey(config.blueprintSaveKey, providedAccessKey)) {
+      if (!verifyTimingSafeKey(config.blueprintSaveKey, providedAccessKey) && !verifySaveCookie(req)) {
         res.status(401).json({
           ok: false,
           error: '该代理挂载了上游密钥 ATLAS_PROXY_API_KEY，需要携带 X-Proxy-Access-Key 或 X-Blueprint-Save-Key',
@@ -380,9 +545,19 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
       res.status(403).json({ ok: false, error: '服务端未配置 ATLAS_SAVE_KEY 或 ATLAS_AGENT_API_KEY，禁止回档' });
       return;
     }
-    const okSave = Boolean(config.blueprintSaveKey && verifySaveKey(saveKey));
+    const rawRoomParam = String((req.params as Record<string, string>)?.[0] || req.query.room || req.header('x-room-path') || '').trim();
+    const targetRoom = normalizeRoomPath(rawRoomParam);
+    const identity = resolveRequestIdentity(req);
+    const okMemberRoomWrite =
+      identity.source === 'member_cookie' &&
+      evaluateRoomPermission(identity, targetRoom, 'write', { publicReadOnly: config.publicReadOnly });
+    const okSave = Boolean(config.blueprintSaveKey && (verifySaveKey(saveKey) || verifySaveCookie(req) || identity.role === 'admin' || okMemberRoomWrite));
     const okAgent = Boolean(config.agentApiKey && verifyTimingSafeKey(config.agentApiKey, agentKeyHeader));
     if (!okSave && !okAgent) {
+      if (identity.source === 'member_cookie') {
+        res.status(403).json({ ok: false, error: `成员 ${identity.memberId} 无权回档房间 ${targetRoom}` });
+        return;
+      }
       res.status(401).json({ ok: false, error: '管理员或 Agent 密钥错误，拒绝回档' });
       return;
     }
@@ -444,6 +619,7 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
     extractRequestProxyToken,
     verifyProxyClientToken,
     verifySaveKey,
+    verifySaveCookie,
     verifyAdminAuth,
     verifyDownloadKey,
     requireClientAuth,
@@ -457,6 +633,13 @@ export function createAtlasGate(config: AtlasGateConfig): AtlasGate {
     authorizeWsUpgrade,
     resolveApiCoreSaveKey: () => config.blueprintSaveKey,
     applyNoAuthHeaders: () => {},
+    applyAuthCookieHeaders,
+    roomPermissions,
+    publicReadOnly: config.publicReadOnly,
+    resolveRequestIdentity,
+    canAccessRoom,
+    requireRoomReadAuth,
+    applyRoomAuthHeaders,
   };
 }
 

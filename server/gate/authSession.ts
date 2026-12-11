@@ -14,6 +14,18 @@ export interface SignedSessionPayload {
 }
 
 export const MIN_ATLAS_SECRET_LENGTH = 16;
+export const ATLAS_SESSION_COOKIE_NAME = 'atlas_session';
+export const ATLAS_SAVE_COOKIE_NAME = 'atlas_save_session';
+
+/**
+ * 从 ATLAS_SAVE_KEY 派生用于签发/校验 HttpOnly 保存凭证 Cookie 的域隔离子密钥。
+ * 浏览器 Cookie 仅存放 HMAC-SHA256 签名令牌，绝不存放明文 ATLAS_SAVE_KEY。
+ */
+export function deriveSaveCookieSecret(saveKey: string): string {
+  const trimmed = String(saveKey || '').trim();
+  if (!trimmed) return '';
+  return crypto.createHmac('sha256', trimmed).update('atlas-save-cookie-v1').digest('hex');
+}
 
 /**
  * 显式无门禁模式判定：仅当 `ATLAS_NO_AUTH === 'true'` 或 `ATLAS_NO_AUTH === '1'` 时为 true，默认 false。

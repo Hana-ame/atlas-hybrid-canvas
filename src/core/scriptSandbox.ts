@@ -1,4 +1,6 @@
 import type { LocalAnnotationOverride } from './types';
+import { getCanvasJsMode } from './runtimeConfig';
+import { executeBootstrapInDirectWorker, executeBootstrapInMainThread } from './scriptExecutors';
 
 const BLOCKED_TOKENS = [
   'window', 'document', 'globalThis', 'self', 'caches', 'EventSource', 'BroadcastChannel',
@@ -20,6 +22,9 @@ export function isSafeVarKey(key: string): boolean {
 }
 
 export function validateScriptSafety(code: string): { ok: boolean; reason?: string } {
+  if (getCanvasJsMode() !== 'sandbox') {
+    return { ok: true };
+  }
   if (code.length > 24576) {
     return { ok: false, reason: '脚本超过 24KB 长度上限' };
   }
@@ -391,18 +396,21 @@ export async function runInIsolatedWorker(
     trigger?: ScriptTriggerEvent;
   }
 ): Promise<SandboxExecutionResult> {
-  const check = validateScriptSafety(code);
-  if (!check.ok) {
-    return {
-      ok: false,
-      updatedVars: initialVars,
-      annotationOps: [],
-      widgetOps: [],
-      emitOps: [],
-      edgeOps: [],
-      logs: [],
-      error: check.reason,
-    };
+  const canvasJsMode = getCanvasJsMode();
+  if (canvasJsMode === 'sandbox') {
+    const check = validateScriptSafety(code);
+    if (!check.ok) {
+      return {
+        ok: false,
+        updatedVars: initialVars,
+        annotationOps: [],
+        widgetOps: [],
+        emitOps: [],
+        edgeOps: [],
+        logs: [],
+        error: check.reason,
+      };
+    }
   }
 
   const workerBootstrap = `
@@ -927,6 +935,13 @@ function executeBootstrapInSandboxedIframe(
   initialVars: Record<string, unknown>,
   timeoutMs = MAX_COMPUTE_MS
 ): Promise<SandboxExecutionResult> {
+  const canvasJsMode = getCanvasJsMode();
+  if (canvasJsMode === 'unrestricted') {
+    return executeBootstrapInMainThread(bootstrapCode, payload, initialVars, isSafeVarKey, timeoutMs);
+  }
+  if (canvasJsMode === 'worker') {
+    return executeBootstrapInDirectWorker(bootstrapCode, payload, initialVars, isSafeVarKey, timeoutMs);
+  }
   if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
     return Promise.resolve({
       ok: false,

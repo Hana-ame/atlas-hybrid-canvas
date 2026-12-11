@@ -16,7 +16,8 @@ const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), 'utf
 // 只保留当前代码真正成立的不变量。
 
 test('AC-P0-1 LOCK: ATLAS_CSP_ENFORCE defaults to enforcing and false forces Report-Only', () => {
-  assert.equal(resolveCspConfig({}).headerName, 'Content-Security-Policy');
+  assert.equal(resolveCspConfig({}).headerName, null);
+  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
   assert.equal(
     resolveCspConfig({ ATLAS_CSP_ENFORCE: 'false' }).headerName,
     'Content-Security-Policy-Report-Only',

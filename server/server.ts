@@ -3,6 +3,7 @@ import { registerRoomRoutes } from './routes/roomRoutes';
 import { registerAgentRoutes } from './routes/agentRoutes';
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -104,7 +105,7 @@ async function startServer() {
   for (const warnMsg of startupWarnings) {
     console.warn(warnMsg);
   }
-  const gate = createAtlasGate(gateConfig);
+  const gate = createAtlasGate(gateConfig, { dataDir: DATA_DIR });
   const {
     noAuth,
     trustProxy,
@@ -167,6 +168,44 @@ async function startServer() {
     res.status(200).send(
       `<!doctype html><html><head><meta charset="utf-8"><title>Atlas Sandbox</title></head><body><script nonce="${runnerNonce}" src="/sandbox-runner.js"></script></body></html>`
     );
+  });
+
+  // Dedicated minimal static key-exchange page (/auth#key=...) for converting Atlas keys to HttpOnly cookies.
+  // Served before global CSP & Vite/SPA fallback with per-request nonce CSP, no-store, and no-referrer.
+  const readAuthStaticAsset = (filename: string): string | null => {
+    const roots = [path.resolve(__dirname, '..'), path.resolve(__dirname, '../..'), process.cwd()];
+    for (const root of roots) {
+      for (const sub of ['public', 'dist']) {
+        const candidate = path.join(root, sub, filename);
+        if (fs.existsSync(candidate)) {
+          return fs.readFileSync(candidate, 'utf8');
+        }
+      }
+    }
+    return null;
+  };
+  app.get(['/auth', '/auth.html'], (_req, res) => {
+    const authNonce = crypto.randomBytes(16).toString('base64');
+    const htmlRaw = readAuthStaticAsset('auth.html');
+    const jsRaw = readAuthStaticAsset('auth.js');
+    if (!htmlRaw || !jsRaw) {
+      res.status(404).type('text/plain').send('Auth page assets not found');
+      return;
+    }
+    const safeInlineJs = jsRaw.replace(/<\/script/gi, '<\\/script');
+    const renderedHtml = htmlRaw
+      .replace('<style>', `<style nonce="${authNonce}">`)
+      .replace('<script src="./auth.js"></script>', `<script nonce="${authNonce}">\n${safeInlineJs}\n</script>`);
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'none'; script-src 'nonce-${authNonce}'; style-src 'nonce-${authNonce}'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none';`
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.status(200).send(renderedHtml);
   });
   if (cspConfig.headerName) {
     app.use((_req, res, next) => {
@@ -426,6 +465,7 @@ async function startServer() {
       else if (Array.isArray(v)) headers[k] = v.join(', ');
     }
     gate.applyNoAuthHeaders(headers);
+    gate.applyAuthCookieHeaders(req, headers);
     let body = new Uint8Array(0);
     // express.json / express.raw 已经把体解析好了；这里统一还原成字节，
     // 让 apiCore 只面对一种输入形态。
@@ -553,8 +593,44 @@ async function startServer() {
     }
   };
 
-  registerAuthRoutes({ app, noAuth, authSessionSecret, corsAllowedOrigins, trustProxy, isTrustedProxyRequest, checkProxyRateLimit, getRealClientIp, verifyTimingSafeKey });
-  registerRoomRoutes({ app, DATA_DIR, getRoomServer: () => roomServer, requireClientAuth, verifyAdminAuth, asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps, runSerializedForRoom, writeApiResult, roomBlueprintRegistry, listPersistedRooms, getRealClientIp });
+  registerAuthRoutes({
+    app,
+    noAuth,
+    authSessionSecret,
+    blueprintSaveKey: gateConfig.blueprintSaveKey,
+    publicReadOnly: gate.publicReadOnly,
+    corsAllowedOrigins,
+    trustProxy,
+    isTrustedProxyRequest,
+    checkProxyRateLimit,
+    getRealClientIp,
+    verifyTimingSafeKey,
+    verifySaveKey: gate.verifySaveKey,
+    verifySaveCookie: gate.verifySaveCookie,
+    verifyAdminAuth: gate.verifyAdminAuth,
+    extractRequestProxyToken: gate.extractRequestProxyToken,
+    verifyProxyClientToken: gate.verifyProxyClientToken,
+    roomPermissions: gate.roomPermissions,
+    resolveRequestIdentity: gate.resolveRequestIdentity,
+  });
+  registerRoomRoutes({
+    app,
+    DATA_DIR,
+    getRoomServer: () => roomServer,
+    requireClientAuth,
+    requireRoomReadAuth: gate.requireRoomReadAuth,
+    applyRoomAuthHeaders: gate.applyRoomAuthHeaders,
+    verifyAdminAuth,
+    asyncHandler,
+    safeDecodeRoomParam,
+    toApiRequest,
+    resolveRoomApiDeps,
+    runSerializedForRoom,
+    writeApiResult,
+    roomBlueprintRegistry,
+    listPersistedRooms,
+    getRealClientIp,
+  });
   registerAgentRoutes({
     app, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
@@ -570,7 +646,11 @@ async function startServer() {
     '/api/proxy',
   ]) {
     const authMiddleware: express.RequestHandler =
-      routePath === '/api/proxy' ? (_req, _res, next) => next() : requireClientAuth;
+      routePath === '/api/proxy'
+        ? (_req, _res, next) => next()
+        : routePath === '/api/blueprint'
+          ? gate.requireRoomReadAuth((req) => normalizeRoomPath(String(req.query.room || req.header('x-room-path') || '').trim()))
+          : requireClientAuth;
     app.all(routePath, authMiddleware, asyncHandler(async (req, res) => {
       const requestedRoom = String(req.query.room || req.header('x-room-path') || '').trim();
       const targetRoom = normalizeRoomPath(requestedRoom);
@@ -579,7 +659,17 @@ async function startServer() {
           (routePath === '/api/blueprint' || routePath === '/api/blueprint/publish') && requestedRoom
             ? resolveRoomApiDeps(requestedRoom)
             : apiDeps;
-        const result = await handleApiRequest(deps, toApiRequest(req));
+        const apiReq = toApiRequest(req);
+        let publishActor: string | undefined;
+        if (routePath === '/api/blueprint/publish') {
+          const authCheck = gate.applyRoomAuthHeaders(req, targetRoom, apiReq.headers);
+          if (!authCheck.ok) {
+            res.status(authCheck.status || 403).json({ ok: false, error: authCheck.error || '无权发布到此房间' });
+            return;
+          }
+          publishActor = authCheck.actor;
+        }
+        const result = await handleApiRequest(deps, apiReq);
         if (!result) {
           res.status(404).json({ ok: false, error: `未实现的接口：${routePath}` });
           return;
@@ -588,8 +678,8 @@ async function startServer() {
           const bp = (req.body as { blueprint?: unknown } | undefined)?.blueprint;
           if (bp) {
             await roomBlueprintRegistry.getStore(targetRoom).recordHistory('publish', {
-              actor: getRealClientIp(req),
-              summary: '管理员发布蓝图',
+              actor: publishActor || getRealClientIp(req),
+              summary: publishActor ? `成员 ${publishActor} 发布蓝图` : '管理员发布蓝图',
               blueprint: bp,
             });
             roomServer?.syncPublishedBlueprint(targetRoom, bp);

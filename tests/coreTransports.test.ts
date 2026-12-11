@@ -240,8 +240,8 @@ test('mockApi: static mode isolates blueprints per roomPath via getRoomStore (P1
 });
 
 test('runtimeConfig: parseForceBackendProxy & shouldUseBackendProxy support configurable direct CORS mode', () => {
-  assert.equal(parseForceBackendProxy(undefined), true);
-  assert.equal(parseForceBackendProxy(''), true);
+  assert.equal(parseForceBackendProxy(undefined), false);
+  assert.equal(parseForceBackendProxy(''), false);
   assert.equal(parseForceBackendProxy('true'), true);
   assert.equal(parseForceBackendProxy('false'), false);
   assert.equal(parseForceBackendProxy('0'), false);

@@ -1,3 +1,4 @@
+import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
 /**
  * @file cordisPluginInstall.test.ts
  * @description 端到端分层插件安装测试：
@@ -197,6 +198,8 @@ test('Cordis enforces inject dependencies and rolls back partial effects on plug
 });
 
 test('Security locks: scriptAudit, agentOps, and EsmPluginBlock enforce plugin URL & trust boundaries', () => {
+  setCanvasJsModeOverride('sandbox');
+  try {
   const bp: BaseBlueprint = {
     version: 1,
     updatedAt: new Date().toISOString(),
@@ -252,4 +255,133 @@ test('Security locks: scriptAudit, agentOps, and EsmPluginBlock enforce plugin U
   assert.equal(isAllowedEsmEntryUrl('blob:https://atlas.local/id', 'https://atlas.local').ok, true);
   assert.equal(isAllowedEsmEntryUrl('https://evil.example/a.js', 'https://atlas.local').ok, false);
   assert.equal(isAllowedEsmEntryUrl('javascript:alert(1)', 'https://atlas.local').ok, false);
+  } finally {
+    setCanvasJsModeOverride(null);
+  }
+});
+
+
+test('RoomCordisManager isolates Cordis plugins per room (distinct plugins, services, overlays, blocks & guest readonly guard)', () => {
+  const host = new CanvasHost();
+  const activeBlocks = new Map<string, unknown>();
+  const registerBlock = (type: string, renderer: unknown) => {
+    activeBlocks.set(type, renderer);
+    return () => {
+      if (activeBlocks.get(type) === renderer) activeBlocks.delete(type);
+    };
+  };
+
+  const mounted = host.install(cordisCanvasPlugin, { registerContentBlock: registerBlock });
+  const rooms = mounted.exports!.rooms;
+
+  const eventsSeen: string[] = [];
+  const lifecycleLog: string[] = [];
+
+  // 注册一个目录插件（可通过各房间蓝图 cordisPlugins 按需启用并传不同配置）
+  rooms.registerCatalogPlugin<{ badge: string }>('room-badge', {
+    name: 'room-badge',
+    inject: ['canvas.roomPath'],
+    apply(ctx, cfg) {
+      const room = ctx.inject<string>('canvas.roomPath')!;
+      lifecycleLog.push(`mount:badge:${room}:${cfg.badge}`);
+      ctx.registerOverlay({
+        id: `badge:${room}`,
+        render: () => ({ room, badge: cfg.badge }),
+      });
+      ctx.effect(() => {
+        lifecycleLog.push(`dispose:badge:${room}`);
+      });
+    },
+  });
+
+  // 房间 A 专属插件：提供房间内局部服务 + 注册自定义卡片块 + 监听事件
+  rooms.setRoomPlugins('team-a/demo', [
+    {
+      plugin: {
+        name: 'plugin-alpha',
+        inject: ['canvas.registerContentBlock', 'canvas.roomPath'],
+        apply(ctx) {
+          const room = ctx.inject<string>('canvas.roomPath')!;
+          assert.equal(room, 'team-a/demo');
+          ctx.provide('room.alphaSecret', 'only-in-team-a');
+          const reg = ctx.inject<typeof registerBlock>('canvas.registerContentBlock')!;
+          ctx.effect(reg('alpha-card', () => 'alpha'));
+          ctx.registerOverlay({ id: 'overlay-alpha', render: () => 'alpha' });
+          ctx.on('agent/status', (ev) => eventsSeen.push(`alpha:${ev.status}`));
+          ctx.effect(() => lifecycleLog.push('dispose:alpha'));
+        },
+      },
+    },
+  ]);
+
+  // 房间 B 专属插件：验证读不到房间 A 的局部服务，拥有独立卡片块与浮层
+  let betaSawAlphaSecret: unknown = 'unset';
+  rooms.setRoomPlugins('team-b/demo', [
+    {
+      plugin: {
+        name: 'plugin-beta',
+        inject: ['canvas.registerContentBlock', 'canvas.roomPath'],
+        apply(ctx) {
+          const room = ctx.inject<string>('canvas.roomPath')!;
+          assert.equal(room, 'team-b/demo');
+          betaSawAlphaSecret = ctx.inject('room.alphaSecret');
+          const reg = ctx.inject<typeof registerBlock>('canvas.registerContentBlock')!;
+          ctx.effect(reg('beta-card', () => 'beta'));
+          ctx.registerOverlay({ id: 'overlay-beta', render: () => 'beta' });
+          ctx.on('agent/status', (ev) => eventsSeen.push(`beta:${ev.status}`));
+          ctx.effect(() => lifecycleLog.push('dispose:beta'));
+        },
+      },
+    },
+  ]);
+
+  // 1. 进入房间 A（带蓝图声明的 room-badge）
+  const scopeA = rooms.activateRoom('team-a/demo', [{ name: 'room-badge', config: { badge: 'A' } }]);
+  assert.ok(scopeA);
+  assert.deepEqual(rooms.listActivePlugins(), ['plugin-alpha', 'room-badge']);
+  assert.equal(scopeA.inject('room.alphaSecret'), 'only-in-team-a');
+  assert.equal(mounted.exports!.ctx.inject('room.alphaSecret'), undefined, '房间局部服务绝不能泄漏到根 Cordis 容器');
+  assert.equal(activeBlocks.has('alpha-card'), true);
+  assert.equal(activeBlocks.has('beta-card'), false);
+  assert.deepEqual(
+    host.getOverlays().map((o) => o.id).sort(),
+    ['badge:team-a/demo', 'overlay-alpha']
+  );
+
+  host.emit('agent/status', { nodeId: 'n1', status: 'ping-a' });
+  assert.deepEqual(eventsSeen, ['alpha:ping-a']);
+
+  // 2. 切换到房间 B：房间 A 的插件/浮层/卡片块/事件监听必须自动清零，仅挂载房间 B 的插件
+  const scopeB = rooms.activateRoom('team-b/demo', [{ name: 'room-badge', config: { badge: 'B' } }]);
+  assert.ok(scopeB);
+  assert.equal(scopeA.isDisposed, true);
+  assert.equal(betaSawAlphaSecret, undefined, '房间 B 绝不能读取到房间 A 的局部服务');
+  assert.deepEqual(rooms.listActivePlugins(), ['plugin-beta', 'room-badge']);
+  assert.equal(activeBlocks.has('alpha-card'), false);
+  assert.equal(activeBlocks.has('beta-card'), true);
+  assert.deepEqual(
+    host.getOverlays().map((o) => o.id).sort(),
+    ['badge:team-b/demo', 'overlay-beta']
+  );
+
+  host.emit('agent/status', { nodeId: 'n1', status: 'ping-b' });
+  assert.deepEqual(eventsSeen, ['alpha:ping-a', 'beta:ping-b']);
+
+  // 3. 只读游客模式（canRunPlugins: false）：自动卸载原房间插件且不挂载任何新插件
+  const guestScope = rooms.activateRoom(
+    'team-a/demo',
+    [{ name: 'room-badge', config: { badge: 'A' } }],
+    { canRunPlugins: false }
+  );
+  assert.equal(guestScope, null);
+  assert.equal(scopeB.isDisposed, true);
+  assert.deepEqual(rooms.listActivePlugins(), []);
+  assert.equal(activeBlocks.size, 0);
+  assert.equal(host.getOverlays().length, 0);
+
+  // 确认房间 A 与 B 的插件都已完整卸载
+  assert.ok(lifecycleLog.includes('dispose:alpha'));
+  assert.ok(lifecycleLog.includes('dispose:beta'));
+
+  mounted.dispose();
 });

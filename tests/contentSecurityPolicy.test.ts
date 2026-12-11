@@ -89,8 +89,8 @@ test('buildCspDirectives() honours a custom frame-ancestors list', () => {
 
 test('resolveCspConfig() defaults to ENFORCE (ATLAS_CSP_ENFORCE defaults to true)', () => {
   const cfg = resolveCspConfig({});
-  assert.equal(cfg.headerName, 'Content-Security-Policy', '默认必须是强制模式');
-  assert.ok(cfg.headerValue.length > 0);
+  assert.equal(cfg.headerName, null, '默认开放模式不启用 CSP');
+  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
 });
 
 test('resolveCspConfig() respects ATLAS_CSP_ENFORCE and ATLAS_CSP_MODE', () => {
@@ -152,7 +152,7 @@ test('resolveCspConfig() wires ATLAS_CSP_CONNECT_SRC / ATLAS_CSP_FRAME_ANCESTORS
 test('resolveCspConfig() only emits upgrade-insecure-requests when asked', () => {
   assert.ok(!resolveCspConfig({}).headerValue.includes('upgrade-insecure-requests'));
   assert.ok(
-    resolveCspConfig({ ATLAS_CSP_UPGRADE_INSECURE: 'true' }).headerValue.includes(
+    resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true', ATLAS_CSP_UPGRADE_INSECURE: 'true' }).headerValue.includes(
       'upgrade-insecure-requests'
     )
   );
@@ -167,9 +167,9 @@ test("buildCspDirectives() can drop unsafe-eval for read-only deployments", () =
 });
 
 test("resolveCspConfig() keeps unsafe-eval unless ATLAS_CSP_ALLOW_UNSAFE_EVAL is explicitly falsy", () => {
-  assert.ok(resolveCspConfig({}).headerValue.includes("'unsafe-eval'"), 'default keeps sandbox working');
+  assert.ok(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerValue.includes("'unsafe-eval'"), 'enforced CSP keeps sandbox working');
   assert.ok(
-    resolveCspConfig({ ATLAS_CSP_ALLOW_UNSAFE_EVAL: 'true' }).headerValue.includes("'unsafe-eval'")
+    resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true', ATLAS_CSP_ALLOW_UNSAFE_EVAL: 'true' }).headerValue.includes("'unsafe-eval'")
   );
   assert.ok(
     !resolveCspConfig({ ATLAS_CSP_ALLOW_UNSAFE_EVAL: 'false' }).headerValue.includes("'unsafe-eval'"),

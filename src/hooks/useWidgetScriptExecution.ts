@@ -12,6 +12,7 @@ import {
   type ScriptTriggerEvent,
 } from '../core/scriptSandbox';
 import { executeHttpButtonAction } from '../core/httpButton';
+import { getClientAuthCapabilities } from '../core/runtimeConfig';
 import {
   type BlueprintEdge,
   type BlueprintNode,
@@ -45,6 +46,10 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       if (untrustedScriptKeysRef.current.has(`${nodeId}:${btn.id}`)) {
         setTrustModalState((s) => ({ ...s, open: true }));
         setStatusLog('该外部按钮脚本尚未获得信任授权，请先在审计弹窗中审阅');
+        return;
+      }
+      if (btn.actionType === 'script' && !getClientAuthCapabilities().canRunScripts) {
+        setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
         return;
       }
       if (btn.actionType === 'script' && btn.code) {
@@ -202,6 +207,12 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
       const entity = effectiveNodesRef.current[nodeId];
       if (!entity || !entity.script) return;
+      if (!getClientAuthCapabilities().canRunScripts) {
+        if (trigger.kind !== 'render') {
+          setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
+        }
+        return;
+      }
       if (untrustedScriptKeysRef.current.has(`${nodeId}:__script__`)) {
         if (trigger.kind !== 'render') {
           setTrustModalState((s) => ({ ...s, open: true }));

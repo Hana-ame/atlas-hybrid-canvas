@@ -1,9 +1,12 @@
+import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { auditBlueprintScripts } from '../src/core/scriptAudit.ts';
 import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
 
 test('auditBlueprintScripts() detects unified scripts, classic script buttons, and proxy_http buttons', () => {
+  setCanvasJsModeOverride('sandbox');
+  try {
   const bp = createSeedBlueprint();
   const entries = auditBlueprintScripts(bp);
   const keys = new Set(entries.map((e) => e.key));
@@ -16,6 +19,9 @@ test('auditBlueprintScripts() detects unified scripts, classic script buttons, a
   assert.equal(keys.has('node-world-hub:btn-proxy'), true);
   // Plain checklist node has no scripts
   assert.equal(entries.some((e) => e.nodeId === 'demo-flow-checklist'), false);
+  } finally {
+    setCanvasJsModeOverride(null);
+  }
 });
 
 test('auditBlueprintScripts() returns empty array for blueprint with only passive text/checklist nodes', () => {

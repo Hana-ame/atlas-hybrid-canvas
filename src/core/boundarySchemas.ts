@@ -803,12 +803,19 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
 
 // ── 边界 4：远端 / 外部蓝图 JSON 信封 ────────────────────────────────────────
 
+export interface ParsedRoomCordisPluginEntry {
+  name: string;
+  enabled?: boolean;
+  config?: Record<string, unknown>;
+}
+
 export interface ParsedBlueprintEnvelope {
   version: number;
   chunkSize: number;
   nodes: Record<string, Record<string, unknown>>;
   annotations: Record<string, Record<string, unknown>>;
   edges: Record<string, Record<string, unknown>>;
+  cordisPlugins?: ParsedRoomCordisPluginEntry[];
 }
 
 export type ParseBlueprintEnvelopeResult =
@@ -835,6 +842,18 @@ export function parseRemoteBlueprintEnvelope(raw: unknown): ParseBlueprintEnvelo
   }
   const versionNum = toFiniteNumber(raw.version);
   const chunkSizeNum = toFiniteNumber(raw.chunkSize);
+  const cordisPlugins: ParsedRoomCordisPluginEntry[] = [];
+  if (Array.isArray(raw.cordisPlugins)) {
+    for (const item of raw.cordisPlugins.slice(0, 64)) {
+      if (!isPlainRecord(item)) continue;
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      if (!name) continue;
+      const entry: ParsedRoomCordisPluginEntry = { name };
+      if (typeof item.enabled === 'boolean') entry.enabled = item.enabled;
+      if (isPlainRecord(item.config)) entry.config = sanitizePlainRecord(item.config);
+      cordisPlugins.push(entry);
+    }
+  }
   return {
     ok: true,
     envelope: {
@@ -843,6 +862,7 @@ export function parseRemoteBlueprintEnvelope(raw: unknown): ParseBlueprintEnvelo
       nodes: sanitizeEntityRecordMap(raw.nodes),
       annotations: sanitizeEntityRecordMap(raw.annotations),
       edges: sanitizeEntityRecordMap(raw.edges),
+      ...(cordisPlugins.length > 0 ? { cordisPlugins } : {}),
     },
   };
 }

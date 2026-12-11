@@ -104,7 +104,8 @@ import { useBlueprintHistory } from './hooks/useBlueprintHistory';
 import { useOverlaySync } from './hooks/useOverlaySync';
 import { proxyHeaders, waitForAuthSessionReady } from './core/apiClient';
 import { executeHttpButtonAction } from './core/httpButton';
-import { defaultRoomWsUrl, hasBackend } from './core/runtimeConfig';
+import { defaultRoomWsUrl, getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from './core/runtimeConfig';
+import { syncActiveRoomCordis } from './plugins/cordisPlugin';
 import { createSeedBlueprint, spawnStressChunks } from './core/seedBlueprint';
 import {
   BUILTIN_TEMPLATES,
@@ -231,19 +232,18 @@ function HybridCanvasWorkspace() {
 
   const handleRollbackVersion = async (version: number): Promise<boolean> => {
     const key = saveKeyInput.trim();
-    if (!key) {
-      setRollbackError('回档同样需要输入管理员保存密钥 (X-Blueprint-Save-Key)');
-      return false;
-    }
     setIsSavingBase(true);
     setRollbackError(null);
     try {
+      const reqHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (key) {
+        reqHeaders['X-Blueprint-Save-Key'] = key;
+      }
       const res = await fetch(buildRoomRollbackUrl(roomNameRef.current), {
         method: 'POST',
-        headers: proxyHeaders({
-          'Content-Type': 'application/json',
-          'X-Blueprint-Save-Key': key,
-        }),
+        headers: proxyHeaders(reqHeaders),
         credentials: 'same-origin',
         body: JSON.stringify({ version }),
       });
@@ -515,6 +515,11 @@ function HybridCanvasWorkspace() {
     void (async () => {
       await waitForAuthSessionReady();
       if (!active) return;
+      if (hasBackend()) {
+        void refreshClientAuthCapabilities(roomName).then((caps) =>
+          syncActiveRoomCordis(roomName, baseRef.current.cordisPlugins, { canRunPlugins: caps.canRunScripts })
+        );
+      }
       try {
         const resp = await fetch(buildRoomBlueprintUrl(roomName), {
           headers: proxyHeaders(),
@@ -541,6 +546,10 @@ function HybridCanvasWorkspace() {
       active = false;
     };
   }, [roomName]);
+
+  useEffect(() => {
+    syncActiveRoomCordis(roomName, base.cordisPlugins, { canRunPlugins: getClientAuthCapabilities().canRunScripts });
+  }, [roomName, base.cordisPlugins]);
 
   // 本地叠加层 300ms 防抖写盘 + beforeunload 刷盘 + BroadcastChannel 跨页签防回环同步
   const handleRemoteOverlayApplied = useCallback(() => setChunkSyncTick((t) => t + 1), []);

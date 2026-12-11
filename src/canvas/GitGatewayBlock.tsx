@@ -10,6 +10,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, ExternalLink, FileText, GitPullRequest, Loader2, RefreshCw } from 'lucide-react';
 import { isSafeHttpUrl } from '../core/urlSafety';
+import { defaultGitProxyBaseUrl } from '../core/runtimeConfig';
 
 export interface GitGatewayRepoItem {
   id: string;
@@ -108,7 +109,8 @@ function GitGatewayBlockInner({
   onChangeAutoRefreshSec,
   onSyncState,
 }: GitGatewayBlockProps) {
-  const [baseDraft, setBaseDraft] = useState(baseUrl);
+  const resolvedBaseUrl = baseUrl || defaultGitProxyBaseUrl();
+  const [baseDraft, setBaseDraft] = useState(resolvedBaseUrl);
   const [repoDraft, setRepoDraft] = useState(selectedRepo);
   const [tab, setTab] = useState<'prs' | 'todo'>(activeTab === 'todo' ? 'todo' : 'prs');
   const [refreshSec, setRefreshSec] = useState(() => normalizeRefreshSec(autoRefreshSec));
@@ -158,8 +160,8 @@ function GitGatewayBlockInner({
   }, []);
 
   useEffect(() => {
-    setBaseDraft(baseUrl);
-  }, [baseUrl]);
+    setBaseDraft(resolvedBaseUrl);
+  }, [resolvedBaseUrl]);
 
   useEffect(() => {
     setRepoDraft(selectedRepo);

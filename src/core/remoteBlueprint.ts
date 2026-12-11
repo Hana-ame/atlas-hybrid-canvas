@@ -196,6 +196,9 @@ export function normalizeBlueprintPayload(raw: unknown): NormalizeBlueprintResul
     nodes: safeNodes,
     annotations: safeAnnotations,
     edges: safeEdges,
+    ...(envelope.cordisPlugins && envelope.cordisPlugins.length > 0
+      ? { cordisPlugins: envelope.cordisPlugins }
+      : {}),
   };
 
   return { ok: true, blueprint };

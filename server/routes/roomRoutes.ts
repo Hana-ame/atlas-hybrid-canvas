@@ -14,6 +14,12 @@ export interface RoomRoutesDeps {
    */
   getRoomServer: () => RoomServerHandle | null;
   requireClientAuth: express.RequestHandler;
+  requireRoomReadAuth?: (resolveRoom: (req: express.Request) => string | null) => express.RequestHandler;
+  applyRoomAuthHeaders?: (
+    req: express.Request,
+    roomPath: string,
+    headers: Record<string, string>
+  ) => { ok: boolean; status?: number; error?: string; actor?: string };
   verifyAdminAuth: (req: express.Request) => boolean;
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>) => express.RequestHandler;
   safeDecodeRoomParam: (raw: string) => string | null;
@@ -28,11 +34,14 @@ export interface RoomRoutesDeps {
 
 export function registerRoomRoutes(deps: RoomRoutesDeps): void {
   const {
-    app, DATA_DIR, getRoomServer, requireClientAuth, verifyAdminAuth,
+    app, DATA_DIR, getRoomServer, requireClientAuth, requireRoomReadAuth, applyRoomAuthHeaders, verifyAdminAuth,
     asyncHandler, safeDecodeRoomParam, toApiRequest, resolveRoomApiDeps,
     runSerializedForRoom, writeApiResult, roomBlueprintRegistry, listPersistedRooms,
     getRealClientIp,
   } = deps;
+  const readRoomGuard = requireRoomReadAuth
+    ? requireRoomReadAuth((req) => safeDecodeRoomParam(String((req.params as Record<string, string>)[0] || '')))
+    : requireClientAuth;
   app.get('/api/room/stats', requireClientAuth, (_req, res) => {
     const roomServer = getRoomServer();
     if (!roomServer) {
@@ -62,7 +71,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     });
   }));
 
-  app.get(/^\/api\/rooms\/(.+)\/blueprint$/, requireClientAuth, asyncHandler(async (req, res) => {
+  app.get(/^\/api\/rooms\/(.+)\/blueprint$/, readRoomGuard, asyncHandler(async (req, res) => {
     const roomPath = safeDecodeRoomParam(String((req.params as Record<string, string>)[0] || ''));
     if (!roomPath) {
       res.status(400).json({ ok: false, error: '非法房间路径编码' });
@@ -88,6 +97,13 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     }
     await runSerializedForRoom(roomPath, async () => {
       const apiReq = toApiRequest(req);
+      const authCheck = applyRoomAuthHeaders
+        ? applyRoomAuthHeaders(req, roomPath, apiReq.headers)
+        : { ok: true };
+      if (!authCheck.ok) {
+        res.status(authCheck.status || 403).json({ ok: false, error: authCheck.error || '无权发布到此房间' });
+        return;
+      }
       const result = await handleApiRequest(resolveRoomApiDeps(roomPath), {
         ...apiReq,
         path: '/api/blueprint/publish',
@@ -100,8 +116,8 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
         const bp = (req.body as { blueprint?: unknown } | undefined)?.blueprint;
         if (bp) {
           await roomBlueprintRegistry.getStore(roomPath).recordHistory('publish', {
-            actor: getRealClientIp(req),
-            summary: '管理员发布蓝图',
+            actor: authCheck.actor || getRealClientIp(req),
+            summary: authCheck.actor ? `成员 ${authCheck.actor} 发布蓝图` : '管理员发布蓝图',
             blueprint: bp,
           });
           getRoomServer()?.syncPublishedBlueprint(roomPath, bp);
@@ -111,7 +127,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     });
   }));
 
-  app.get(/^\/api\/rooms\/(.+)\/history$/, requireClientAuth, asyncHandler(async (req, res) => {
+  app.get(/^\/api\/rooms\/(.+)\/history$/, readRoomGuard, asyncHandler(async (req, res) => {
     const roomPath = safeDecodeRoomParam(String((req.params as Record<string, string>)[0] || ''));
     if (!roomPath) {
       res.status(400).json({ ok: false, error: '非法房间路径编码' });
@@ -122,7 +138,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     res.json({ ok: true, room: roomPath, entries });
   }));
 
-  app.get('/api/history', requireClientAuth, asyncHandler(async (req, res) => {
+  app.get('/api/history', readRoomGuard, asyncHandler(async (req, res) => {
     const roomPath = normalizeRoomPath(String(req.query.room || req.header('x-room-path') || ''));
     const nodeId = typeof req.query.nodeId === 'string' && req.query.nodeId.trim() ? req.query.nodeId.trim() : undefined;
     const entries = await roomBlueprintRegistry.getStore(roomPath).listHistory(nodeId ? { nodeId } : undefined);

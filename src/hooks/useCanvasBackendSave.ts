@@ -49,28 +49,31 @@ export function useCanvasBackendSave(params: CanvasBackendSaveParams) {
 
   const handleSaveToBackend = useCallback(async () => {
     const key = saveKeyInput.trim();
-    if (!key) {
-      setSaveKeyError('请输入保存密钥（无密钥仅可使用控件内置 API 访问后端）');
-      return;
-    }
     setIsSavingBase(true);
     setSaveKeyError(null);
     const merged = applyOverlayToBase(base, overlay, SELF_CID);
     try {
       const publishUrl = buildRoomBlueprintPublishUrl(roomNameRef.current);
+      const reqHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (key) {
+        reqHeaders['X-Blueprint-Save-Key'] = key;
+      }
       const res = await fetch(publishUrl, {
         method: 'POST',
-        headers: proxyHeaders({
-          'Content-Type': 'application/json',
-          'X-Blueprint-Save-Key': key,
-        }),
+        headers: proxyHeaders(reqHeaders),
         credentials: 'same-origin',
         body: JSON.stringify({ blueprint: merged }),
       });
       const json = (await res.json()) as { ok: boolean; serverRevision?: number; error?: string };
       if (!res.ok || !json.ok) {
-        setSaveKeyError(json.error || `保存被拒绝 (HTTP ${res.status})`);
-        setStatusLog(`保存失败：${json.error || res.status}`);
+        const errMsg =
+          !key && (res.status === 401 || res.status === 403)
+            ? '未检测到有效保存凭证：请输入保存密钥，或前往 /auth 兑换 HttpOnly Cookie'
+            : json.error || `保存被拒绝 (HTTP ${res.status})`;
+        setSaveKeyError(errMsg);
+        setStatusLog(`保存失败：${errMsg}`);
         return;
       }
       const publishedNodeIds = new Set(Object.keys(overlay.nodePatches));
@@ -96,7 +99,7 @@ export function useCanvasBackendSave(params: CanvasBackendSaveParams) {
       setChunkSyncTick((t) => t + 1);
       setSaveModalOpen(false);
       if (historyDrawerOpen) void loadRoomHistory();
-      setStatusLog(`已通过密钥校验并保存到后端 (rev #${json.serverRevision})`);
+      setStatusLog(`已通过凭证校验并保存到后端 (rev #${json.serverRevision})`);
     } catch {
       setSaveKeyError('无法连接到后端保存接口，当前修改仍安全保留在本地 IndexedDB');
     } finally {
