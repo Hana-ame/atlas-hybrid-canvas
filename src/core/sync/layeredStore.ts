@@ -240,6 +240,7 @@ export const RESERVED_WIDGET_PROP_VARS = new Set([
   'x',
   'y',
   'locked',
+  'dataLocked',
   'input',
   'output',
 ]);
@@ -290,6 +291,9 @@ function extractVarDrivenProps(vars: Record<string, unknown>): Partial<LocalNode
   if (typeof vars.locked === 'boolean') {
     out.locked = vars.locked;
   }
+  if (typeof vars.dataLocked === 'boolean') {
+    out.dataLocked = vars.dataLocked;
+  }
   return out;
 }
 
@@ -319,6 +323,7 @@ export function clearConflictingRuntimeVars(
   }
   if ('color' in patch && 'color' in next) { delete next.color; changed = true; }
   if ('locked' in patch && 'locked' in next) { delete next.locked; changed = true; }
+  if ('dataLocked' in patch && 'dataLocked' in next) { delete next.dataLocked; changed = true; }
   return changed ? next : rtVars;
 }
 
@@ -338,6 +343,7 @@ export function pickLocalNodePatch(patch: Partial<EffectiveBlueprintNode>): Loca
   if (patch.buttons !== undefined) out.buttons = patch.buttons;
   if (patch.script !== undefined) out.script = patch.script;
   if (patch.locked !== undefined) out.locked = patch.locked;
+  if (patch.dataLocked !== undefined) out.dataLocked = patch.dataLocked;
   if (patch.inputPorts !== undefined) out.inputPorts = patch.inputPorts;
   if (patch.outputPorts !== undefined) out.outputPorts = patch.outputPorts;
   return out;

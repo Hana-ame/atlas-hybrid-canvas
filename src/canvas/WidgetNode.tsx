@@ -9,7 +9,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { Copy, Globe, History, Loader2, Lock, Play, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
+import { Copy, Globe, History, Loader2, Lock, Pin, PinOff, Play, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary, SmartNodeResizer, WidgetHistoryPopover } from './widgetNodeChrome';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
 import { DEFAULT_INPUT_PORTS, DEFAULT_OUTPUT_PORTS } from '../core/graph/edgePath';
@@ -35,6 +35,7 @@ export interface WidgetNodeData extends Record<string, unknown> {
   onBatchUpdateVars?: (nodeId: string, patch: Record<string, unknown>, notifyDownstream?: boolean) => void;
   onScriptInputSubmit: (nodeId: string, inputId: string, value: string) => void;
   onToggleLock: (nodeId: string) => void;
+  onToggleDataLock?: (nodeId: string) => void;
   onResetLocal: (nodeId: string) => void;
   onEditTitle: (nodeId: string, nextTitle: string) => void;
   onEditBody: (nodeId: string, nextBody: string) => void;
@@ -81,6 +82,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
     onBatchUpdateVars,
     onScriptInputSubmit,
     onToggleLock,
+    onToggleDataLock,
     onResetLocal,
     onEditTitle,
     onEditBody,
@@ -379,6 +381,27 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
           >
             <History className="h-3.5 w-3.5" />
           </button>
+          {onToggleDataLock && (
+            <button
+              type="button"
+              title={
+                entity.dataLocked
+                  ? '数据锁已开启（Pin：冻结输出防上游/轮询覆写，点此解除；也可在脚本中改 vars.dataLocked）'
+                  : '开启数据锁（Pin 当前数据与输出，与位置锁独立）'
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleDataLock(entity.id);
+              }}
+              className={`rounded p-1 ${
+                entity.dataLocked
+                  ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300'
+                  : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+              }`}
+            >
+              {entity.dataLocked ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+            </button>
+          )}
           <button
             type="button"
             title={entity.locked ? '已锁定位置（点此解锁拖动）' : '锁定控件位置（防止误拖）'}

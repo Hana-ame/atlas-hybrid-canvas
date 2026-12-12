@@ -1,3 +1,5 @@
+import { planLiveVarPropagation } from '../src/core/graph/widgetScriptGraph';
+import { resolveEffectiveNodes } from '../src/core/sync/layeredStore';
 /**
  * @file tests/zonePermissions.test.ts
  * @description 验证：
@@ -301,4 +303,32 @@ test('待办外置记忆卡 (tpl-watch-canvas-tasks)：in 接 Agent 输出合并
   assert.match(String(res.updatedVars['out-1']), /任务B/);
   assert.match(String(res.updatedVars['out-1']), /任务C/);
   assert.doesNotMatch(String(res.updatedVars['out-1']), /任务A/);
+});
+
+test('数据锁 dataLocked 与 UI 锁 locked 独立：支持 vars.dataLocked 代码开关且阻止上游传播覆写', () => {
+  const base = {
+    nodes: {
+      src: { id: 'src', title: '源', body: '', x: 0, y: 0, width: 200, height: 120, color: '#000', outputPorts: [{ id: 'out-1', label: '出口1' }], defaultVars: { '出口1': 1 }, rev: 1, cid: 'u' },
+      dst: { id: 'dst', title: '目标', body: '', x: 300, y: 0, width: 200, height: 120, color: '#000', inputPorts: [{ id: 'in-1', label: '入口1' }], defaultVars: { '入口1': 99 }, rev: 1, cid: 'u' },
+    },
+    edges: {
+      e1: { id: 'e1', source: 'src', target: 'dst', sourceHandle: 'out-1', targetHandle: 'in-1', rev: 1, cid: 'u' },
+    },
+    annotations: {},
+  };
+  const overlay = {
+    nodePatches: {},
+    runtimeVars: { dst: { '入口1': 99, dataLocked: true } },
+    edgeRuntime: {},
+    annotationOverrides: {},
+  };
+  const effective = resolveEffectiveNodes(base as any, overlay as any);
+  // 通过 vars.dataLocked = true 开启数据锁，UI 锁 locked 仍为假
+  assert.equal(effective.dst.dataLocked, true);
+  assert.equal(Boolean(effective.dst.locked), false);
+
+  // 上游源变化时，planLiveVarPropagation 不得覆写 dataLocked 目标节点
+  const plan = planLiveVarPropagation('src', { '出口1': 42 }, effective, base.edges as any, overlay.runtimeVars);
+  assert.equal(plan.mergedTargetVars.dst, undefined);
+  assert.equal(plan.downstreamNodeIds.includes('dst'), false);
 });

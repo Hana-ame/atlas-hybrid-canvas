@@ -289,8 +289,10 @@ export interface BlueprintNode {
   color: string;
   /** 统一脚本：可动态产出 vars.contents（含文本/按钮/输入框/行排布），支持 on/onSubmit/emit/broadcast/widgets/canvas */
   script?: string;
-  /** 锁定后不可拖拽，但内部按钮与输入框仍可正常交互 */
+  /** UI 锁：锁定后不可拖拽/缩放/删除，但内部按钮与输入框仍可正常交互 */
   locked?: boolean;
+  /** 数据锁（Pin Data）：与 UI 锁独立，开启后冻结本节点数据与输出不被上游/轮询/自动重跑覆写，支持在脚本中通过 vars.dataLocked 开关 */
+  dataLocked?: boolean;
   /** 临时悬空连线插头节点标记（不参与业务计算，插回真实端口后自动清理） */
   danglingPlug?: boolean;
   defaultVars: Record<string, unknown>;
@@ -404,6 +406,7 @@ export interface LocalNodePatch {
   color?: string;
   script?: string;
   locked?: boolean;
+  dataLocked?: boolean;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];

@@ -55,6 +55,7 @@ export interface UseCanvasRfNodesSyncOptions {
   handleBatchUpdateRuntimeVars: WidgetNodeData['onBatchUpdateVars'];
   handleScriptInputSubmit: WidgetNodeData['onScriptInputSubmit'];
   handleToggleLock: WidgetNodeData['onToggleLock'];
+  handleToggleDataLock?: WidgetNodeData['onToggleDataLock'];
   handleResetNodeLocal: WidgetNodeData['onResetLocal'];
   handleEditTitle: WidgetNodeData['onEditTitle'];
   handleEditBody: WidgetNodeData['onEditBody'];
@@ -103,6 +104,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
     handleBatchUpdateRuntimeVars,
     handleScriptInputSubmit,
     handleToggleLock,
+    handleToggleDataLock,
     handleResetNodeLocal,
     handleEditTitle,
     handleEditBody,
@@ -216,6 +218,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
             onBatchUpdateVars: handleBatchUpdateRuntimeVars,
             onScriptInputSubmit: handleScriptInputSubmit,
             onToggleLock: handleToggleLock,
+            onToggleDataLock: handleToggleDataLock,
             onResetLocal: handleResetNodeLocal,
             onEditTitle: handleEditTitle,
             onEditBody: handleEditBody,
@@ -255,6 +258,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
     handleBatchUpdateRuntimeVars,
     handleScriptInputSubmit,
     handleToggleLock,
+    handleToggleDataLock,
     handleResetNodeLocal,
     handleEditTitle,
     handleEditBody,

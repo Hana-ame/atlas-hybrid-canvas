@@ -142,7 +142,8 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
           nextEdges[id] = nextEdge;
           setBase((prev) => (prev.edges[id] ? { ...prev, edges: { ...prev.edges, [id]: { ...prev.edges[id], name: sem.edgeNames[id] } } } : prev));
         }
-        if (sem.targetVarPatches[target]) {
+        // 数据锁（Pin Data）：目标节点已冻结数据时不得因新建连线覆写其运行时变量。
+        if (sem.targetVarPatches[target] && !effectiveNodesRef.current[target]?.dataLocked) {
           const curTVars = overlayRef.current.runtimeVars[target] ?? effectiveNodesRef.current[target]?.effectiveVars ?? {};
           nextTargetVars = { ...curTVars, ...sem.targetVarPatches[target] };
           setOverlay((prev) => ({ ...prev, runtimeVars: { ...prev.runtimeVars, [target]: nextTargetVars! } }));
@@ -253,6 +254,8 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
       for (const tid of affectedTargets) {
         const tNode = effectiveNodesRef.current[tid];
         if (!tNode || tNode.danglingPlug) continue;
+        // 数据锁（Pin Data）：改连不得覆写已冻结目标的运行时变量。
+        if (tNode.dataLocked) continue;
         const semPatch = recomputeTargetSemanticInputs(tid, effectiveNodesRef.current, nextEdges);
         if (Object.keys(semPatch).length > 0) {
           const curVars = overlayRef.current.runtimeVars[tid] ?? tNode.effectiveVars ?? {};
@@ -339,7 +342,13 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
         }));
 
         // 悬空边立即退出原目标计算：重算目标的语义入口并触发脚本刷新
-        if (prevTargetId && prevTargetId !== plugId && effectiveNodesRef.current[prevTargetId]) {
+        if (
+          prevTargetId &&
+          prevTargetId !== plugId &&
+          effectiveNodesRef.current[prevTargetId] &&
+          // 数据锁（Pin Data）：拔出插头同样不得覆写已冻结目标。
+          !effectiveNodesRef.current[prevTargetId]?.dataLocked
+        ) {
           const semPatch = recomputeTargetSemanticInputs(prevTargetId, effectiveNodesRef.current, nextEdges);
           const curVars = overlayRef.current.runtimeVars[prevTargetId] ?? effectiveNodesRef.current[prevTargetId]?.effectiveVars ?? {};
           const mergedVars = { ...curVars, ...semPatch };

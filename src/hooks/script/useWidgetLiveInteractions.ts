@@ -243,6 +243,10 @@ export function useWidgetLiveInteractions(
 
   const handleBatchUpdateRuntimeVars = useCallback(
     (nodeId: string, patch: Record<string, unknown>, notifyDownstream = true) => {
+      const curEntity = effectiveNodesRef.current[nodeId];
+      if (curEntity?.dataLocked && patch.dataLocked !== false) {
+        return;
+      }
       pushHistory();
       const baseVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
       const nextVars = { ...baseVars, ...patch };
@@ -292,6 +296,20 @@ export function useWidgetLiveInteractions(
     commitInteractiveNodePatches({ [nodeId]: { locked: nextLocked } });
     setChunkSyncTick((t) => t + 1);
     setStatusLog(nextLocked ? `已锁定「${cur.title}」（防误拖，按钮与输入框仍可操作）` : `已解锁「${cur.title}」`);
+  }, [commitInteractiveNodePatches, pushHistory]);
+
+  const handleToggleDataLock = useCallback((nodeId: string) => {
+    const cur = effectiveNodesRef.current[nodeId];
+    if (!cur) return;
+    pushHistory();
+    const nextDataLocked = !cur.dataLocked;
+    commitInteractiveNodePatches({ [nodeId]: { dataLocked: nextDataLocked } });
+    setChunkSyncTick((t) => t + 1);
+    setStatusLog(
+      nextDataLocked
+        ? `已开启数据锁「${cur.title}」（Pin：冻结变量与输出，防上游/轮询覆写；可在脚本用 vars.dataLocked 开关）`
+        : `已解除数据锁「${cur.title}」`
+    );
   }, [commitInteractiveNodePatches, pushHistory]);
 
   const handleRunScriptRefresh = useCallback(
@@ -345,6 +363,7 @@ export function useWidgetLiveInteractions(
     handleScriptInputSubmit,
     commitInteractiveNodePatches,
     handleToggleLock,
+    handleToggleDataLock,
     handleRunScriptRefresh,
     handleResetNodeLocal,
   };

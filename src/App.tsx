@@ -569,7 +569,7 @@ function HybridCanvasWorkspace() {
   const {
     handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit,
     handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars,
-    handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal,
+    handleScriptInputSubmit, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal,
     // 脚本调度器与协同 patch 提交器在 hook 内部实现，节点操作 hook 与 App 自身都要用，这里统一取出后回灌 ctx
     executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches,
   } = useWidgetScriptExecution(canvasCtx);
@@ -584,7 +584,7 @@ function HybridCanvasWorkspace() {
     setRfNodes, setBase, setChunkSyncTick, pushHistory, commitInteractiveNodePatches,
     handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange,
     handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleResetNodeLocal,
+    handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleToggleDataLock, handleResetNodeLocal,
     handleEditTitle, handleEditBody, handleResizeNode, handleOpenInspector,
     handleDuplicateNode, handleDeleteNode, handleRemoveDanglingPlug, handleOpenWidgetHistory,
     handleUpdateAnnotation, handleDeleteAnnotation,

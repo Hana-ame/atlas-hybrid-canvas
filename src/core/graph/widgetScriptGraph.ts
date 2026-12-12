@@ -88,13 +88,14 @@ export function planLiveVarPropagation(
 
   const mergedTargetVars: Record<string, Record<string, unknown>> = {};
   for (const [tid, patch] of Object.entries(sem.targetVarPatches)) {
+    if (effectiveNodes[tid]?.dataLocked) continue;
     const cur = runtimeVars[tid] ?? effectiveNodes[tid]?.effectiveVars ?? {};
     mergedTargetVars[tid] = { ...cur, ...patch };
   }
 
   const downstreamSet = new Set<string>([
     ...Object.keys(mergedTargetVars),
-    ...getReactiveTargetNodeIds(activeEdges, nodeId),
+    ...getReactiveTargetNodeIds(activeEdges, nodeId).filter((tid) => !effectiveNodes[tid]?.dataLocked),
   ]);
   downstreamSet.delete(nodeId);
 

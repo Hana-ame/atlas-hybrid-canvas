@@ -58,6 +58,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
       const entity = effectiveNodesRef.current[nodeId];
       if (!entity || !entity.script) return;
+      if (entity.dataLocked && (trigger.kind === 'render' || trigger.kind === 'message')) return;
       if (!getClientAuthCapabilities().canRunScripts) {
         if (trigger.kind !== 'render') {
           setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
@@ -504,9 +505,10 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     handleScriptInputSubmit,
     commitInteractiveNodePatches,
     handleToggleLock,
+    handleToggleDataLock,
     handleRunScriptRefresh,
     handleResetNodeLocal,
   } = useWidgetLiveInteractions(ctx, executeUnifiedWidgetScript);
 
-  return { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleRunScriptRefresh, handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches };
+  return { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches };
 }
