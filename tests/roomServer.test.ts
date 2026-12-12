@@ -648,3 +648,36 @@ test('roomServer: WS 握手走 resolveClientIp（优先 CF-Connecting-IP，垃�
   });
   assert.equal(seenIps.at(-1), '127.0.0.1');
 });
+
+test('focus_node broadcasts peer_focus to other peers in the same room', async (t) => {
+  const server = http.createServer();
+  const handle = attachRoomServer(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  t.after(async () => {
+    handle.close();
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const wsA = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?room=focus-room&cid=alice`);
+  const wsB = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?room=focus-room&cid=bob`);
+  const clientA = new Client(wsA);
+  const clientB = new Client(wsB);
+  try {
+    await Promise.all([
+      new Promise<void>((res, rej) => { wsA.once('open', () => res()); wsA.once('error', rej); }),
+      new Promise<void>((res, rej) => { wsB.once('open', () => res()); wsB.once('error', rej); }),
+    ]);
+    await clientA.waitFor((m: any) => m.t === 'peer_joined' && m.cid === 'bob');
+
+    clientA.send({ t: 'focus_node', nodeId: 'node-script-1' });
+    const received = await clientB.waitFor((m: any) => m.t === 'peer_focus');
+    assert.equal(received.cid, 'alice');
+    assert.equal(received.nodeId, 'node-script-1');
+  } finally {
+    clientA.close();
+    clientB.close();
+  }
+});

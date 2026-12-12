@@ -20,6 +20,8 @@ export interface CanvasStoreState {
   revision: number;
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
+  activeEditingNodeId: string | null;
+  peerFocusByCid: Record<string, string>;
   activePluginNames: string[];
   authCapabilities: ClientAuthCapabilities;
 }
@@ -48,6 +50,8 @@ function defaultCanvasStoreState(): CanvasStoreState {
     revision: 0,
     selectedNodeId: null,
     selectedEdgeId: null,
+    activeEditingNodeId: null,
+    peerFocusByCid: {},
     activePluginNames: [],
     authCapabilities: getClientAuthCapabilities(),
   };
@@ -61,6 +65,8 @@ function shallowChanged(prev: CanvasStoreState, next: CanvasStoreState): boolean
     prev.revision !== next.revision ||
     prev.selectedNodeId !== next.selectedNodeId ||
     prev.selectedEdgeId !== next.selectedEdgeId ||
+    prev.activeEditingNodeId !== next.activeEditingNodeId ||
+    prev.peerFocusByCid !== next.peerFocusByCid ||
     prev.activePluginNames !== next.activePluginNames ||
     prev.authCapabilities !== next.authCapabilities
   );

@@ -10,6 +10,7 @@ import { CollaborativeRoomClient, mergeRemoteBlueprintCRDT, type RoomStatus } fr
 import { auditBlueprintScripts, type ScriptAuditEntry } from '../../core/runtime/scriptAudit';
 import type { BaseBlueprint, LocalOverlayState } from '../../core/types';
 import type { ScriptConsoleEntry } from '../../core/types';
+import { canvasStore } from '../../store/canvasStore';
 
 export interface TrustModalState {
   open: boolean;
@@ -294,6 +295,18 @@ export function useRoomCollaboration({
             });
             setChunkSyncTick((t) => t + 1);
           }
+
+          if (msg.t === 'peer_focus') {
+            const focusCid = msg.cid ? String(msg.cid) : '';
+            if (!focusCid || focusCid === selfCid) return;
+            const focusNodeId = msg.nodeId ? String(msg.nodeId) : null;
+            canvasStore.setState((prev) => {
+              const nextFocus = { ...prev.peerFocusByCid };
+              if (focusNodeId) nextFocus[focusCid] = focusNodeId;
+              else delete nextFocus[focusCid];
+              return { peerFocusByCid: nextFocus };
+            });
+          }
         }
       );
     }
@@ -352,6 +365,23 @@ export function useRoomCollaboration({
     for (const edge of edgeDiff.upserts) roomClientRef.current.send({ t: 'upsert_edge', edge: trackSent('edge', edge) });
     for (const id of edgeDiff.deletes) roomClientRef.current.send({ t: 'delete_edge', id });
   }, [base, roomStatus, selfCid]);
+
+  // 本端「正在编辑哪个节点」广播给房间其他成员：先补发当前值（覆盖重连期间的变化），
+  // 再订阅本地选中态变化。断线时清掉远端焦点，避免显示一堆已离线的 "正在编辑"。
+  useEffect(() => {
+    if (roomStatus !== 'connected') {
+      canvasStore.setState({ peerFocusByCid: {} });
+      return;
+    }
+    const currentEditing = canvasStore.getState().activeEditingNodeId;
+    roomClientRef.current?.sendFocusNode(currentEditing);
+    return canvasStore.subscribeSelector(
+      (s) => s.activeEditingNodeId,
+      (nextNodeId) => {
+        roomClientRef.current?.sendFocusNode(nextNodeId);
+      }
+    );
+  }, [roomStatus]);
 
   return { roomClientRef, handleConnectRoom };
 }

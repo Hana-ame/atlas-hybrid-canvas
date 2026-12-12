@@ -151,6 +151,7 @@ export type ParsedWireMessage =
   | { t: 'delete_ann'; id: string; rev?: number; cid?: string }
   | { t: 'upsert_edge'; edge: VersionedRecord }
   | { t: 'delete_edge'; id: string; rev?: number; cid?: string }
+  | { t: 'focus_node'; nodeId: string | null }
   | { t: 'rtc_offer'; from?: string; to: string; sdp: unknown }
   | { t: 'rtc_answer'; from?: string; to: string; sdp: unknown }
   | { t: 'rtc_ice'; from?: string; to: string; candidate: unknown }
@@ -273,6 +274,14 @@ export function parseWireMessage(raw: unknown): ParseWireMessageResult {
           sdp: raw.sdp,
         },
       };
+    }
+
+    case 'focus_node': {
+      const nodeId =
+        raw.nodeId === null || raw.nodeId === undefined || raw.nodeId === ''
+          ? null
+          : String(raw.nodeId).slice(0, MAX_ENTITY_ID_LEN);
+      return { ok: true, message: { t: 'focus_node', nodeId } };
     }
 
     case 'rtc_ice': {

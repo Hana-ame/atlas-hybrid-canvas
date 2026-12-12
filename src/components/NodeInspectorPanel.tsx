@@ -1,3 +1,4 @@
+import { canvasStore, useCanvasStore } from '../store/canvasStore';
 import { useEffect, useState } from 'react';
 import { BookmarkPlus, Copy, Plus, RotateCcw, Terminal, Trash2, X } from 'lucide-react';
 import { validateScriptSafety, validateScriptSyntax } from '../core/scriptSandbox';
@@ -47,6 +48,22 @@ export function NodeInspectorPanel({
   onSaveAsTemplate,
 }: NodeInspectorPanelProps) {
   const [newVarKey, setNewVarKey] = useState('');
+  const peerFocusByCid = useCanvasStore((s) => s.peerFocusByCid);
+  const activeNodeId = node?.id ?? null;
+  const editingPeers = activeNodeId
+    ? Object.entries(peerFocusByCid)
+        .filter(([, nid]) => nid === activeNodeId)
+        .map(([cid]) => cid)
+    : [];
+
+  useEffect(() => {
+    canvasStore.setState({ activeEditingNodeId: activeNodeId });
+    return () => {
+      if (activeNodeId && canvasStore.getState().activeEditingNodeId === activeNodeId) {
+        canvasStore.setState({ activeEditingNodeId: null });
+      }
+    };
+  }, [activeNodeId]);
   const [newVarVal, setNewVarVal] = useState('');
   const [logFilter, setLogFilter] = useState<'all' | 'error'>('all');
 
@@ -160,6 +177,12 @@ vars.updatedAt = lib.now();`,
             />
           </div>
         </div>
+
+        {editingPeers.length > 0 && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+            协作者（{editingPeers.join(', ')}）正在编辑此节点，同字段后写会覆盖先写，请避免同时修改同一脚本。
+          </div>
+        )}
 
         {/* 统一脚本（Code-as-UI：vars.contents / on / onSubmit / widgets / emit / canvas） */}
         <div className="border-t border-slate-100 pt-3">

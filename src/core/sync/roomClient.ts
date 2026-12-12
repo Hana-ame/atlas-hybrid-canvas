@@ -26,6 +26,8 @@ export type RoomWireMessage =
   | { t: 'peer_joined'; cid: string }
   | { t: 'peer_left'; cid: string }
   | { t: 'peers'; peers: string[] }
+  | { t: 'focus_node'; nodeId: string | null }
+  | { t: 'peer_focus'; cid: string; nodeId: string | null }
   | RtcSignalMessage;
 
 const MAX_OFFLINE_QUEUE = 200;
@@ -256,6 +258,11 @@ export class CollaborativeRoomClient {
     for (const m of pending) {
       ws.send(JSON.stringify(m));
     }
+  }
+
+  sendFocusNode(nodeId: string | null): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.sendImmediate(this.ws, { t: 'focus_node', nodeId });
   }
 
   send(msg: RoomWireMessage): void {

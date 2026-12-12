@@ -382,6 +382,10 @@ export function attachRoomServer(
         }
         return;
       }
+      case 'focus_node': {
+        broadcast(room, { t: 'peer_focus', cid: currentMember.cid, nodeId: msg.nodeId }, socket);
+        return;
+      }
       case 'upsert_node': {
         if (!state.upsert('nodes', msg.node)) return;
         schedulePersistRoom(room.name);
