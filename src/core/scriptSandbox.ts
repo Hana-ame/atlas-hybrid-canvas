@@ -495,9 +495,9 @@ export async function runInIsolatedWorker(
         evalJs: (src, scope) => {
           const body = String(src || '').trim();
           if (!body) return undefined;
-          // 这里的源码在 worker 内才被 `new Function` 编译，外层 validateScriptSafety
-          // 看不见它 —— 不补这道检查，`lib.evalJs('return this')` 就能拿到 worker 全局，
-          // 把 BLOCKED_TOKENS 的 self / globalThis 封禁整条绕过。
+          // 这段源码在 worker 内才被 new Function 编译，外层 validateScriptSafety
+          // 看不见它 —— 不补这道检查，一句 lib.evalJs('return this') 就能拿到
+          // worker 全局，把 BLOCKED_TOKENS 里 self / globalThis 的封禁整条绕过。
           if (body.length > 4096) throw new Error('evalJs 源码超过 4KB 上限');
           const bannedTokens = [
             'self', 'globalThis', 'window', 'document', 'importScripts', 'fetch',
