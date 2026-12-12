@@ -133,7 +133,7 @@ test('独立⑤：源码级守护——无原生弹窗、IME 组合期不提交�
   const appSrc = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   // 连线标签的内联编辑（提交/取消/一次性关闭标志）在拆分后由 useCanvasEdgeOps 持有，
   // App 只负责把 selectedEdgeIds / editingEdgeLabelId 接到面板上。
-  const edgeOpsSrc = fs.readFileSync(new URL('../src/hooks/useCanvasEdgeOps.ts', import.meta.url), 'utf8');
+  const edgeOpsSrc = fs.readFileSync(new URL('../src/hooks/canvas/useCanvasEdgeOps.ts', import.meta.url), 'utf8');
 
   // 文件头注释里会出现「绝不调用 window.alert / window.prompt」这段说明，
   // 因此只匹配真正的调用形态 window.prompt( / window.alert(，避免把注释当代码。

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveCspConfig } from '../server/contentSecurityPolicy.ts';
-import { isPrivateOrReservedIP } from '../server/proxySecurity.ts';
+import { resolveCspConfig } from '../server/security/contentSecurityPolicy.ts';
+import { isPrivateOrReservedIP } from '../server/security/proxySecurity.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
@@ -49,11 +49,11 @@ test('V7-LOCKS: /api/rooms admin gate, Dockerfile WebRTC ENV + no poppler-utils,
   assert.ok(dfSrc.includes('ENV VITE_ENABLE_WEBRTC_P2P=${VITE_ENABLE_WEBRTC_P2P}'));
   assert.ok(!dfSrc.includes('poppler-utils'));
 
-  const piBlock = read('../src/canvas/PiAgentBlock.tsx');
+  const piBlock = read('../src/canvas/blocks/integrations/PiAgentBlock.tsx');
   assert.ok(piBlock.includes("const SESSION_ADMIN_KEY_STORAGE = 'atlas-pi-admin-key';"));
   assert.ok(piBlock.includes('/fn/setup/install-pi?async=1'));
 
-  const fnBlock = read('../src/canvas/ElyfnRunnerBlock.tsx');
+  const fnBlock = read('../src/canvas/blocks/integrations/ElyfnRunnerBlock.tsx');
   assert.ok(fnBlock.includes('resolveBaseOrigin(baseDraft)'));
 });
 
@@ -65,7 +65,7 @@ test('NEW-4 LOCK: deprecated server/pdfUnpack.ts and /api/pdf/* stub are fully r
 });
 
 test('AC-P1-5 LOCK: fileStore.ts propagates persist errors instead of swallowing them', () => {
-  const storeSrc = read('../server/fileStore.ts');
+  const storeSrc = read('../server/storage/fileStore.ts');
   assert.ok(storeSrc.includes('throw err;'));
   assert.ok(storeSrc.includes('writeChain = nextWrite.catch(() => {});'));
 });

@@ -9,7 +9,7 @@ import {
   parseTrustedProxies,
   readClientIpHeader,
   resolveClientIp,
-} from '../server/trustedProxy.ts';
+} from '../server/gate/trustedProxy.ts';
 
 test('trustedProxy: normalizeIp 剥离 IPv4-mapped 前缀与 IPv6 zone id', () => {
   assert.equal(normalizeIp('::ffff:10.1.2.3'), '10.1.2.3');

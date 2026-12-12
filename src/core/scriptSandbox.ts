@@ -1,6 +1,6 @@
 import type { LocalAnnotationOverride } from './types';
-import { getCanvasJsMode } from './runtimeConfig';
-import { executeBootstrapInDirectWorker, executeBootstrapInMainThread } from './scriptExecutors';
+import { getCanvasJsMode } from './runtime/runtimeConfig';
+import { executeBootstrapInDirectWorker, executeBootstrapInMainThread } from './runtime/scriptExecutors';
 
 const BLOCKED_TOKENS = [
   'window', 'document', 'globalThis', 'self', 'caches', 'EventSource', 'BroadcastChannel',

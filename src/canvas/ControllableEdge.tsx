@@ -20,7 +20,7 @@ import {
   MAX_EDGE_CONTROL_POINTS,
   removeControlPoint,
   sanitizeControlPoints,
-} from '../core/edgePath';
+} from '../core/graph/edgePath';
 
 export interface ControllableEdgeData extends Record<string, unknown> {
   controlPoints?: EdgeControlPoint[];

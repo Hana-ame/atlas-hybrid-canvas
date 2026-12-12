@@ -32,7 +32,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSP_FILE = path.join(ROOT, 'server/contentSecurityPolicy.ts');
+const CSP_FILE = path.join(ROOT, 'server/security/contentSecurityPolicy.ts');
 const TEST_CMD = 'npx tsx --test tests/contentSecurityPolicy.test.ts';
 const SNAPSHOTS = new Map();
 

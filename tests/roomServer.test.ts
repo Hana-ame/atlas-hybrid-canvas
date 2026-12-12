@@ -388,7 +388,7 @@ test('roomServer: 服务端 RoomState.upsert 按 fieldRevs 合并并发非冲突
 });
 
 test('roomServer: verifyToken 拒绝无凭证连接并放行 Sec-WebSocket-Protocol 子协议令牌', async (t) => {
-  const { extractWsSubprotocolToken } = await import('../server/authSession.ts');
+  const { extractWsSubprotocolToken } = await import('../server/gate/authSession.ts');
   const server = http.createServer((_req, res) => res.end('ok'));
   const handle = attachRoomServer(server, '/ws', undefined, undefined, (tok) => tok === 'valid-ws-secret');
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

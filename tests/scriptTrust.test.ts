@@ -1,8 +1,8 @@
-import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
+import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditBlueprintScripts } from '../src/core/scriptAudit.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+import { auditBlueprintScripts } from '../src/core/runtime/scriptAudit.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('auditBlueprintScripts() detects unified scripts, classic script buttons, and proxy_http buttons', () => {
   setCanvasJsModeOverride('sandbox');

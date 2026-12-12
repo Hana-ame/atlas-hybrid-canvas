@@ -18,14 +18,16 @@ import {
   sanitizeProxyHeaders,
   sanitizeBinaryProxyContentType,
   validateProxyTargetUrl,
-} from './proxySecurity';
+} from './security/proxySecurity';
 import { attachRoomServer, type RoomServerHandle, type RpcHandler } from './roomServer';
-import { createRoomBlueprintStoreRegistry, listPersistedRooms } from './fileStore';
-import { S3StorageClient } from './s3StorageClient';
+import { createRoomBlueprintStoreRegistry, listPersistedRooms as listLegacyPersistedRooms } from './storage/fileStore';
+import { createUnifiedRoomBlueprintRegistry } from './storage/unifiedStore';
+import { createServerHttpFetcher, pinnedOutboundRequest } from './net/pinnedOutbound';
+import { S3StorageClient } from './storage/s3StorageClient';
 import { parseEnvBool } from './envUtils';
-import { registerStorageAndProxyGates } from './storageRoutes';
-import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath';
-import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps';
+import { registerStorageAndProxyGates } from './routes/storageRoutes';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/sync/roomPath';
+import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/runtime/agentOps';
 import { createAtlasGate, loadAtlasGateConfig } from './gate';
 import {
   handleApiRequest,
@@ -33,8 +35,8 @@ import {
   type ApiRequest,
   type ApiResult,
   type HttpFetcher,
-} from '../src/core/apiCore';
-import { resolveCspConfig } from './contentSecurityPolicy';
+} from '../src/core/net/apiCore';
+import { resolveCspConfig } from './security/contentSecurityPolicy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,7 +72,11 @@ const PDF_UPLOAD_MAX_LABEL = '50MB';
 
 // 权威底座与协同房间持久化目录（默认 .atlas-data/，可通过 ATLAS_DATA_DIR 覆盖）。
 const DATA_DIR = path.resolve(process.env.ATLAS_DATA_DIR || path.join(__dirname, '../.atlas-data'));
-const roomBlueprintRegistry = createRoomBlueprintStoreRegistry(DATA_DIR);
+const STORAGE_ENGINE = String(process.env.ATLAS_STORAGE_ENGINE || 'unified').trim().toLowerCase();
+const unifiedRegistry = STORAGE_ENGINE === 'file' ? null : createUnifiedRoomBlueprintRegistry(DATA_DIR);
+const roomBlueprintRegistry = unifiedRegistry ?? createRoomBlueprintStoreRegistry(DATA_DIR);
+const listPersistedRooms = (dir: string): Promise<string[]> =>
+  unifiedRegistry ? unifiedRegistry.listPersistedRooms() : listLegacyPersistedRooms(dir);
 const sharedStore = roomBlueprintRegistry.getStore();
 
 // 房间服务实例。必须在 httpServer 建好之后才能 attach，而 stats 路由又要注册在
@@ -277,170 +283,14 @@ async function startServer() {
    * - 通过自定义 lookup 将 TCP 连接严格钉死在已校验 IP，同时保留 TLS SNI (servername) 与 Host 头；
    * - 不跟随 3xx 重定向，流式累计字节并在超限时立即销毁连接防 OOM。
    */
-  const pinnedOutboundRequest = async (
-    targetUrl: URL,
-    opts: {
-      method: string;
-      headers: Record<string, string>;
-      body?: Uint8Array;
-      maxBytes: number;
-      timeoutMs?: number;
-    }
-  ): Promise<
-    | { ok: true; status: number; headers: Record<string, string>; buffer: Buffer }
-    | { ok: false; kind: 'dns_blocked' | 'dns_failed' | 'too_large' | 'network'; error: string }
-  > => {
-    const lookupHost = targetUrl.hostname.replace(/^\[|\]$/g, '');
-    let records: Array<{ address: string; family: number }>;
-    try {
-      records = await dns.lookup(lookupHost, { all: true });
-    } catch {
-      return { ok: false, kind: 'dns_failed', error: '目标域名解析失败' };
-    }
-    if (records.length === 0 || records.some((r) => isPrivateOrReservedIP(r.address))) {
-      return {
-        ok: false,
-        kind: 'dns_blocked',
-        error: '安全限制：目标域名解析到受保护的内网或元数据地址，已拒绝代理',
-      };
-    }
-    const pinned = records[0];
-    const isHttps = targetUrl.protocol === 'https:';
-    const port = targetUrl.port ? Number(targetUrl.port) : isHttps ? 443 : 80;
-    const reqHeaders: Record<string, string | number> = {
-      ...opts.headers,
-      host: targetUrl.host,
-    };
-    const bodyBuf = opts.body && opts.body.byteLength > 0 ? Buffer.from(opts.body) : undefined;
-    if (bodyBuf) reqHeaders['content-length'] = bodyBuf.byteLength;
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (
-        result:
-          | { ok: true; status: number; headers: Record<string, string>; buffer: Buffer }
-          | { ok: false; kind: 'dns_blocked' | 'dns_failed' | 'too_large' | 'network'; error: string }
-      ) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(result);
-      };
-
-      const pinnedLookup = (
-        _hostname: string,
-        lookupOpts: unknown,
-        cb: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void
-      ) => {
-        const wantsAll =
-          typeof lookupOpts === 'object' &&
-          lookupOpts !== null &&
-          Boolean((lookupOpts as { all?: boolean }).all);
-        if (wantsAll) {
-          cb(null, [{ address: pinned.address, family: pinned.family }]);
-        } else {
-          cb(null, pinned.address, pinned.family);
-        }
-      };
-
-      const reqFn = isHttps ? https.request : http.request;
-      const req = reqFn(
-        {
-          hostname: lookupHost,
-          port,
-          path: `${targetUrl.pathname}${targetUrl.search}`,
-          method: opts.method,
-          headers: reqHeaders,
-          lookup: pinnedLookup as unknown as typeof import('node:dns').lookup,
-          ...(isHttps && net.isIP(lookupHost) === 0 ? { servername: lookupHost } : {}),
-        },
-        (res) => {
-          const contentLen = Number(res.headers['content-length'] || 0);
-          if (Number.isFinite(contentLen) && contentLen > opts.maxBytes) {
-            res.destroy();
-            done({ ok: false, kind: 'too_large', error: '上游响应体超过安全上限' });
-            return;
-          }
-          const chunks: Buffer[] = [];
-          let total = 0;
-          res.on('data', (chunk: Buffer) => {
-            total += chunk.length;
-            if (total > opts.maxBytes) {
-              res.destroy();
-              done({ ok: false, kind: 'too_large', error: '上游响应体超过安全上限' });
-              return;
-            }
-            chunks.push(chunk);
-          });
-          res.on('end', () => {
-            const outHeaders: Record<string, string> = {};
-            for (const [k, v] of Object.entries(res.headers)) {
-              if (v === undefined) continue;
-              outHeaders[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
-            }
-            done({
-              ok: true,
-              status: res.statusCode ?? 502,
-              headers: outHeaders,
-              buffer: Buffer.concat(chunks),
-            });
-          });
-          res.on('error', (err) => {
-            done({ ok: false, kind: 'network', error: err.message || '上游读取失败' });
-          });
-        }
-      );
-
-      const timer = setTimeout(() => {
-        req.destroy(new Error('上游请求超时'));
-      }, opts.timeoutMs ?? PROXY_DEFAULT_TIMEOUT_MS);
-
-      req.on('error', (err) => {
-        done({ ok: false, kind: 'network', error: err.message || '上游请求失败' });
-      });
-
-      if (bodyBuf) req.write(bodyBuf);
-      req.end();
-    });
-  };
-
-  const serverFetcher: HttpFetcher = {
-    async fetch(url, init) {
-      // a) 目标 URL 形状与白名单（复用 proxySecurity，别在这里重写一份）
-      const target = validateProxyTargetUrl(url, { upstreamBaseUrl, allowedHosts });
-      if (!target.ok) throw new Error(target.error);
-
-      // b) 头净化（去掉 Host / Cookie 这类不该透传的）
-      const headerCheck = sanitizeProxyHeaders(init.headers);
-      if (!headerCheck.ok) throw new Error(headerCheck.error);
-
-      // c) 按配置注入上游密钥。调用方自己带了同名头就不覆盖。
-      const outboundHeaders: Record<string, string> = { ...headerCheck.headers };
-      if (proxyApiKey && target.injectSecret) {
-        const hasClientOverride = Object.keys(outboundHeaders).some(
-          (k) => k.toLowerCase() === proxyApiKeyHeader.toLowerCase()
-        );
-        if (!hasClientOverride) {
-          outboundHeaders[proxyApiKeyHeader] = `${proxyApiKeyPrefix}${proxyApiKey}`;
-        }
-      }
-
-      // d) 固定已校验 IP 发请求（防 DNS rebinding + 不跟随 3xx + 2MB 流式上限）
-      const out = await pinnedOutboundRequest(target.url, {
-        method: init.method,
-        headers: outboundHeaders,
-        body: init.body,
-        maxBytes: 2 * 1024 * 1024,
-      });
-      if (!out.ok) {
-        if (out.kind === 'too_large') {
-          throw new Error('上游响应体超过 2MB 安全上限，已中止读取');
-        }
-        throw new Error(out.error);
-      }
-      return { status: out.status, headers: out.headers, body: new Uint8Array(out.buffer) };
-    },
-  };
+  const serverFetcher: HttpFetcher = createServerHttpFetcher({
+    upstreamBaseUrl,
+    allowedHosts,
+    proxyApiKey,
+    proxyApiKeyHeader,
+    proxyApiKeyPrefix,
+    defaultTimeoutMs: PROXY_DEFAULT_TIMEOUT_MS,
+  });
 
   const apiDeps: ApiDeps = {
     store: sharedStore,

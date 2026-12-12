@@ -34,7 +34,7 @@ import {
   type RoomAction,
   type RoomPermissionRegistry,
 } from './roomPermissions';
-import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../../src/core/roomPath';
+import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../../src/core/sync/roomPath';
 
 export interface AtlasGateConfig {
   noAuth: boolean;

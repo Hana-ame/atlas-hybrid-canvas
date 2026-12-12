@@ -5,7 +5,7 @@ import {
   idbCacheDelete,
   idbCacheGet,
   idbCacheSet,
-} from '../src/core/idbStorage.ts';
+} from '../src/core/sync/idbStorage.ts';
 
 test('idbCacheSet / idbCacheGet / idbCacheDelete support roundtrip storage and deletion', async () => {
   const key = 'test-cache:item-1';

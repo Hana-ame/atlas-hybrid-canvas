@@ -193,3 +193,27 @@ test('Phase 2: migrateLegacyJson 幂等导入旧版 rooms/*.json、history 与 r
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Phase 6: createUnifiedRoomBlueprintRegistry 自动迁移旧数据并兼容 cachedCount / listPersistedRooms', async () => {
+  const { createUnifiedRoomBlueprintRegistry } = await import('../server/storage/unifiedStore');
+  const { SQLITE_SCHEMA_DDL } = await import('../server/storage/sqliteBackend');
+
+  assert.match(SQLITE_SCHEMA_DDL, /PRAGMA journal_mode = WAL/);
+  assert.match(SQLITE_SCHEMA_DDL, /CREATE TABLE IF NOT EXISTS rooms/);
+  assert.match(SQLITE_SCHEMA_DDL, /CREATE TABLE IF NOT EXISTS room_history/);
+  assert.match(SQLITE_SCHEMA_DDL, /CREATE TABLE IF NOT EXISTS room_members/);
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-unified-reg-'));
+  try {
+    const reg = createUnifiedRoomBlueprintRegistry(dir);
+    const s1 = reg.getStore('prod/alpha');
+    assert.equal(reg.cachedCount(), 1);
+    await s1.writeBlueprint({ version: 1, nodes: { a: { id: 'a' } }, edges: {} });
+    await s1.recordHistory('publish', { actor: 'ops', summary: 'init' });
+    const rooms = await reg.listPersistedRooms();
+    assert.deepEqual(rooms, ['prod/alpha']);
+    await reg.engine.close();
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

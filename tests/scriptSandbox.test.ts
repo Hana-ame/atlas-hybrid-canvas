@@ -1,4 +1,4 @@
-import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
+import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 import fs from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import test from 'node:test';
@@ -11,8 +11,8 @@ import {
   validateScriptSafety,
   validateScriptSyntax,
 } from '../src/core/scriptSandbox.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
-import { BUILTIN_TEMPLATES } from '../src/core/widgetTemplates.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
+import { BUILTIN_TEMPLATES } from '../src/core/templates/widgetTemplates.ts';
 
 test('validateScriptSafety() blocks dangerous browser globals', () => {
   setCanvasJsModeOverride('sandbox');

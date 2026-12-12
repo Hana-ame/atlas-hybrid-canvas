@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChunkTileCache } from '../src/core/chunkTileCache.ts';
-import type { ChunkRecord } from '../src/core/chunkManager.ts';
+import { ChunkTileCache } from '../src/core/graph/chunkTileCache.ts';
+import type { ChunkRecord } from '../src/core/graph/chunkManager.ts';
 
 function withMockDocument<T>(fn: () => T): T {
   const prev = (globalThis as Record<string, unknown>).document;

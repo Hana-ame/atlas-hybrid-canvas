@@ -1,9 +1,9 @@
-import { useCanvasDragDrop } from './hooks/useCanvasDragDrop';
-import { useWidgetScriptExecution } from './hooks/useWidgetScriptExecution';
-import { useCanvasNodeOps } from './hooks/useCanvasNodeOps';
-import { useCanvasEdgeOps } from './hooks/useCanvasEdgeOps';
-import { useCanvasEdgeConnections } from './hooks/useCanvasEdgeConnections';
-import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasNodeOpsCtx } from './hooks/canvasCtx';
+import { useCanvasDragDrop } from './hooks/canvas/useCanvasDragDrop';
+import { useWidgetScriptExecution } from './hooks/script/useWidgetScriptExecution';
+import { useCanvasNodeOps } from './hooks/canvas/useCanvasNodeOps';
+import { useCanvasEdgeOps } from './hooks/canvas/useCanvasEdgeOps';
+import { useCanvasEdgeConnections } from './hooks/canvas/useCanvasEdgeConnections';
+import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasNodeOpsCtx } from './hooks/canvas/canvasCtx';
 /**
  * @file App.tsx
  * @description Atlas Hybrid Canvas 顶层工作台容器。
@@ -15,8 +15,8 @@ import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasN
  * 5. 提供左侧所见即所得拖放模板库、右侧属性脚本编辑器及带 X-Blueprint-Save-Key 鉴权的保存弹窗。
  */
 
-import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from './core/roomPath';
-import { isSafeImageUrl } from './core/mediaHelper';
+import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from './core/sync/roomPath';
+import { isSafeImageUrl } from './core/media/mediaHelper';
 import {
   Suspense,
   lazy,
@@ -53,38 +53,40 @@ import {
 import { AnnotationNode, type AnnotationNodeData } from './canvas/AnnotationNode';
 import { DanglingPlugNode, type DanglingPlugNodeData } from './canvas/DanglingPlugNode';
 import { ControllableEdge } from './canvas/ControllableEdge';
-import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from './core/edgePath';
+import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from './core/graph/edgePath';
 import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
 import { NodeInspectorPanel } from './components/NodeInspectorPanel';
 import { EdgeInspectorPanel } from './components/EdgeInspectorPanel';
-import { auditBlueprintScripts } from './core/scriptAudit';
-import { getReactiveTargetNodeIds } from './core/edgeGraph';
-import { useCanvasShortcuts } from './hooks/useCanvasShortcuts';
-import { useCanvasToolbarState } from './hooks/useCanvasToolbarState';
-import { useCanvasUiState } from './hooks/useCanvasUiState';
-import { useRoomVersionHistory } from './hooks/useRoomVersionHistory';
-import { useRoomCollaboration } from './hooks/useRoomCollaboration';
-import { useBlueprintIO } from './hooks/useBlueprintIO';
-import { useTheme } from './hooks/useTheme';
+import { auditBlueprintScripts } from './core/runtime/scriptAudit';
+import { getReactiveTargetNodeIds } from './core/graph/edgeGraph';
+import { useCanvasShortcuts } from './hooks/canvas/useCanvasShortcuts';
+import { useCanvasToolbarState } from './hooks/canvas/useCanvasToolbarState';
+import { useCanvasUiState } from './hooks/canvas/useCanvasUiState';
+import { useRoomVersionHistory } from './hooks/room/useRoomVersionHistory';
+import { useRoomCollaboration } from './hooks/room/useRoomCollaboration';
+import { useBlueprintIO } from './hooks/script/useBlueprintIO';
+import { useTheme } from './hooks/canvas/useTheme';
 
 // 弹窗与右侧属性面板按需分包，降低首屏主包体积
 // NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
 // EdgeInspectorPanel 已改为同步直载
-import type { RoomStatus } from './core/roomClient';
+import type { RoomStatus } from './core/sync/roomClient';
 import { ConnectedFloatingToolbar, LOD_LABELS, toFiniteNum } from './components/CanvasChrome';
 import { DiagnosticsPopover } from './components/CanvasDialogs';
 import { CanvasTopBar } from './components/CanvasTopBar';
 import { CanvasWorkspaceProvider, type CanvasActionsContextValue, type CanvasUiContextValue } from './components/CanvasWorkspaceContext';
 import { CanvasSideDrawers } from './components/CanvasSideDrawers';
 import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
-import { buildReactFlowEdges } from './core/rfEdgeBuilder';
-import { useCanvasBackendSave } from './hooks/useCanvasBackendSave';
-import { useTemplateInstantiation } from './hooks/useTemplateInstantiation';
-import { useRoomUrlSync } from './hooks/useRoomUrlSync';
-import { ChunkManager } from './core/chunkManager';
-import { ChunkTileCache } from './core/chunkTileCache';
-import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from './core/viewportCulling';
+import { buildReactFlowEdges } from './core/graph/rfEdgeBuilder';
+import { useCanvasBackendSave } from './hooks/room/useCanvasBackendSave';
+import { useCanvasRfNodesSync } from './hooks/canvas/useCanvasRfNodesSync';
+import { useWorkspaceBindings } from './hooks/canvas/useWorkspaceBindings';
+import { useTemplateInstantiation } from './hooks/script/useTemplateInstantiation';
+import { useRoomUrlSync } from './hooks/room/useRoomUrlSync';
+import { ChunkManager } from './core/graph/chunkManager';
+import { ChunkTileCache } from './core/graph/chunkTileCache';
+import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from './core/graph/viewportCulling';
 import {
   applyNodePatchesToBase,
   applyNodePatchesToOverlay,
@@ -94,27 +96,28 @@ import {
   pickLocalNodePatch,
   resolveEffectiveAnnotations,
   resolveEffectiveNodes,
-} from './core/layeredStore';
+} from './core/sync/layeredStore';
 import {
   type EdgeSnapshot,
   type PeerWidgetSnapshot,
   type ScriptTriggerEvent,
 } from './core/scriptSandbox';
-import { useBlueprintHistory } from './hooks/useBlueprintHistory';
-import { useOverlaySync } from './hooks/useOverlaySync';
-import { proxyHeaders, waitForAuthSessionReady } from './core/apiClient';
-import { executeHttpButtonAction } from './core/httpButton';
-import { defaultRoomWsUrl, getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from './core/runtimeConfig';
-import { syncActiveRoomCordis } from './plugins/cordisPlugin';
+import { useBlueprintHistory } from './hooks/script/useBlueprintHistory';
+import { useOverlaySync } from './hooks/room/useOverlaySync';
+import { proxyHeaders, waitForAuthSessionReady } from './core/net/apiClient';
+import { executeHttpButtonAction } from './core/net/httpButton';
+import { defaultRoomWsUrl, getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from './core/runtime/runtimeConfig';
+import { syncActiveRoomCordisAsync } from './plugins/cordisPlugin';
 import { canvasStore } from './store/canvasStore';
-import { normalizeRoomPath } from './core/roomPath';
-import { createSeedBlueprint, spawnStressChunks } from './core/seedBlueprint';
+import { createDefaultRoomTransport } from './core/sync/roomTransport';
+import { normalizeRoomPath } from './core/sync/roomPath';
+import { createSeedBlueprint, spawnStressChunks } from './core/templates/seedBlueprint';
 import {
   BUILTIN_TEMPLATES,
   loadCustomTemplates,
   nodeToCustomTemplate,
   saveCustomTemplates,
-} from './core/widgetTemplates';
+} from './core/templates/widgetTemplates';
 import type {
   BaseBlueprint,
   BlueprintEdge,
@@ -237,29 +240,17 @@ function HybridCanvasWorkspace() {
     setIsSavingBase(true);
     setRollbackError(null);
     try {
-      const reqHeaders: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (key) {
-        reqHeaders['X-Blueprint-Save-Key'] = key;
-      }
-      const res = await fetch(buildRoomRollbackUrl(roomNameRef.current), {
-        method: 'POST',
-        headers: proxyHeaders(reqHeaders),
-        credentials: 'same-origin',
-        body: JSON.stringify({ version }),
+      const transport = createDefaultRoomTransport({
+        hasBackend: hasBackend(),
+        getHeaders: proxyHeaders,
       });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        blueprint?: BaseBlueprint;
-        error?: string;
-      };
-      if (!res.ok || !json.ok || !json.blueprint) {
-        setRollbackError(json.error || `回档失败 (HTTP ${res.status})`);
+      const res = await transport.rollback(roomNameRef.current, version, key ? { saveKey: key } : undefined);
+      if (!res.ok || !res.blueprint) {
+        setRollbackError(res.error || `回档失败 (HTTP ${res.status})`);
         return false;
       }
       renderedScriptsRef.current.clear();
-      setBase(json.blueprint);
+      setBase(res.blueprint as BaseBlueprint);
       setChunkSyncTick((t) => t + 1);
       setStatusLog(`已回档至版本 v${version}`);
       void loadRoomHistory();
@@ -520,20 +511,21 @@ function HybridCanvasWorkspace() {
       if (hasBackend()) {
         void refreshClientAuthCapabilities(roomName).then((caps) => {
           canvasStore.setState({ roomName: normalizeRoomPath(roomName), authCapabilities: caps });
-          syncActiveRoomCordis(roomName, baseRef.current.cordisPlugins, { canRunPlugins: caps.canRunScripts });
+          void syncActiveRoomCordisAsync(roomName, baseRef.current.cordisPlugins, { canRunPlugins: caps.canRunScripts }).then((names) => canvasStore.setState({ activePluginNames: names }));
         });
       }
       try {
-        const resp = await fetch(buildRoomBlueprintUrl(roomName), {
-          headers: proxyHeaders(),
-          credentials: 'same-origin',
+        const transport = createDefaultRoomTransport({
+          hasBackend: hasBackend(),
+          getHeaders: proxyHeaders,
         });
-        if (resp.ok) {
-          const data = (await resp.json()) as { ok?: boolean; blueprint?: BaseBlueprint | null };
+        const loaded = await transport.loadBlueprint(roomName);
+        if (loaded.ok) {
           if (!active) return;
-          if (data.ok && data.blueprint && data.blueprint.nodes) {
+          const bp = loaded.blueprint as BaseBlueprint | null;
+          if (bp && bp.nodes) {
             renderedScriptsRef.current.clear();
-            setBase(data.blueprint);
+            setBase(bp);
             setChunkSyncTick((t) => t + 1);
           } else if (!isInitial) {
             renderedScriptsRef.current.clear();
@@ -553,7 +545,7 @@ function HybridCanvasWorkspace() {
   useEffect(() => {
     const activeCaps = getClientAuthCapabilities();
     canvasStore.setState({ roomName: normalizeRoomPath(roomName), authCapabilities: activeCaps });
-    syncActiveRoomCordis(roomName, base.cordisPlugins, { canRunPlugins: activeCaps.canRunScripts });
+    void syncActiveRoomCordisAsync(roomName, base.cordisPlugins, { canRunPlugins: activeCaps.canRunScripts }).then((names) => canvasStore.setState({ activePluginNames: names }));
   }, [roomName, base.cordisPlugins]);
 
   // 本地叠加层 300ms 防抖写盘 + beforeunload 刷盘 + BroadcastChannel 跨页签防回环同步
@@ -584,163 +576,19 @@ function HybridCanvasWorkspace() {
   const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript };
   const { handlePatchNode, handleEditTitle, handleEditBody, handleRemoveDanglingPlug, handleOpenInspector, handleResizeNode, handleUpdateDefaultVar, handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleSaveAsTemplate, handleDeleteCustomTemplate, handleUpdateAnnotation, handleDeleteAnnotation } = useCanvasNodeOps(nodeOpsCtx);
 
-  // 关键防闪烁同步：将可见 Chunk 的节点增量合入 rfNodes，严格保留每个已有节点的 measured / dragging / selected！
-  useEffect(() => {
-    if (lod === 'macro' || !chunkManagerRef.current) {
-      setRfNodes((prev) => (prev.length === 0 ? prev : []));
-      return;
-    }
-
-    const visibleChunks = chunkManagerRef.current.queryVisibleChunks(threeRingBounds.domPreloadBounds);
-    const visibleIds = new Set<string>();
-    const visibleAnnIds = new Set<string>();
-    for (const c of visibleChunks) {
-      for (const id of c.nodeIds) visibleIds.add(id);
-      if (annotationEditMode) {
-        for (const aid of c.annotationIds) visibleAnnIds.add(aid);
-      }
-    }
-    for (const id of draggingNodeIdsRef.current) {
-      if (id.startsWith('ann-node:')) {
-        visibleAnnIds.add(id.slice('ann-node:'.length));
-      } else {
-        visibleIds.add(id);
-      }
-    }
-
-    setRfNodes((prev) => {
-      const prevMap = new Map<string, Node>();
-      for (const n of prev) prevMap.set(n.id, n);
-
-      const next: Node[] = [];
-
-      if (annotationEditMode) {
-        for (const aid of visibleAnnIds) {
-          const ann = effectiveAnnotations[aid];
-          if (!ann) continue;
-          const rfId = `ann-node:${ann.id}`;
-          const existing = prevMap.get(rfId);
-          const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(rfId);
-          next.push({
-            ...(existing ?? {}),
-            id: rfId,
-            type: 'annotation',
-            position: isDragging && existing ? existing.position : { x: ann.x, y: ann.y },
-            zIndex: 0,
-            data: {
-              annotation: ann,
-              onUpdateAnnotation: handleUpdateAnnotation,
-              onDeleteAnnotation: handleDeleteAnnotation,
-            } satisfies AnnotationNodeData,
-          });
-        }
-      }
-
-      for (const id of visibleIds) {
-        const entity = effectiveNodes[id];
-        if (!entity) continue;
-        const existing = prevMap.get(entity.id);
-        if (entity.danglingPlug) {
-          const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(entity.id);
-          const linkedEdge = Object.values(edgesRef.current).find(
-            (e) => e.source === entity.id || e.target === entity.id
-          );
-          next.push({
-            ...(existing ?? {}),
-            id: entity.id,
-            type: 'plug',
-            position: isDragging && existing ? existing.position : { x: entity.x, y: entity.y },
-            width: 32,
-            height: 32,
-            zIndex: 25,
-            data: {
-              plugId: entity.id,
-              edgeId: linkedEdge?.id || '',
-              end: linkedEdge?.danglingEnd || 'target',
-              color: linkedEdge?.color || '#F59E0B',
-              onRemovePlug: handleRemoveDanglingPlug,
-            } satisfies DanglingPlugNodeData,
-          });
-          continue;
-        }
-        const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(entity.id);
-        next.push({
-          ...(existing ?? {}),
-          id: entity.id,
-          type: 'widget',
-          draggable: !entity.locked,
-          // 拖动过程中绝对保留 React Flow 自己的 position 与 measured，彻底杜绝闪烁消失！
-          position: isDragging && existing ? existing.position : { x: entity.x, y: entity.y },
-          zIndex: widgetHistoryNodeId === entity.id ? 60 : 10,
-          data: {
-            entity,
-            onRunButton: handleRunButton,
-            onRunScriptClick: handleRunScriptClick,
-            onScriptInputChange: handleScriptInputChange,
-            onSliderChange: handleSliderChange,
-            onSliderCommit: handleSliderCommit,
-            onPad2DChange: handlePad2DChange,
-            onPad2DCommit: handlePad2DCommit,
-            onImageButtonTrigger: handleImageButtonTrigger,
-            onBatchUpdateVars: handleBatchUpdateRuntimeVars,
-            onScriptInputSubmit: handleScriptInputSubmit,
-            onToggleLock: handleToggleLock,
-            onResetLocal: handleResetNodeLocal,
-            onEditTitle: handleEditTitle,
-            onEditBody: handleEditBody,
-            onResizeNode: handleResizeNode,
-            onOpenInspector: handleOpenInspector,
-            onDuplicateNode: handleDuplicateNode,
-            onDeleteNode: handleDeleteNode,
-            onOpenWidgetHistory: handleOpenWidgetHistory,
-            widgetHistoryOpen: widgetHistoryNodeId === entity.id,
-            widgetHistoryEntries: widgetHistoryNodeId === entity.id ? widgetHistory : [],
-            widgetHistoryLoading: widgetHistoryNodeId === entity.id ? widgetHistoryLoading : false,
-            busyButtonKey,
-            mediaActive: isBoxIntersecting(
-              { minX: entity.x, minY: entity.y, maxX: entity.x + entity.width, maxY: entity.y + entity.height },
-              threeRingBounds.mediaActiveBounds
-            ),
-          } satisfies WidgetNodeData,
-        });
-      }
-
-      return next;
-    });
-  }, [
-    lod,
-    viewportBucketKey,
-    effectiveNodes,
-    effectiveAnnotations,
-    annotationEditMode,
-    handleRunButton,
-    handleRunScriptClick,
-    handleScriptInputChange,
-    handleSliderChange,
-    handleSliderCommit,
-    handlePad2DChange,
-    handlePad2DCommit,
-    handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars,
-    handleScriptInputSubmit,
-    handleToggleLock,
-    handleResetNodeLocal,
-    handleEditTitle,
-    handleEditBody,
-    handleResizeNode,
-    handleDuplicateNode,
-    handleDeleteNode,
-    handleRemoveDanglingPlug,
-    handleOpenInspector,
-    handleOpenWidgetHistory,
-    widgetHistoryNodeId,
-    widgetHistory,
-    widgetHistoryLoading,
-    handleUpdateAnnotation,
-    handleDeleteAnnotation,
-    busyButtonKey,
-    renderVersion,
-  ]);
+  const { onNodesChange } = useCanvasRfNodesSync({
+    SELF_CID, lod, viewportBucketKey, renderVersion, threeRingBounds,
+    chunkManagerRef, draggingNodeIdsRef, edgesRef, rfNodesRef, effectiveNodesRef,
+    effectiveNodes, effectiveAnnotations, annotationEditMode,
+    widgetHistoryNodeId, widgetHistory, widgetHistoryLoading, busyButtonKey,
+    setRfNodes, setBase, setChunkSyncTick, pushHistory, commitInteractiveNodePatches,
+    handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange,
+    handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger,
+    handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleResetNodeLocal,
+    handleEditTitle, handleEditBody, handleResizeNode, handleOpenInspector,
+    handleDuplicateNode, handleDeleteNode, handleRemoveDanglingPlug, handleOpenWidgetHistory,
+    handleUpdateAnnotation, handleDeleteAnnotation,
+  });
 
   const mountedWidgetIdSet = useMemo(() => {
     const s = new Set<string>();
@@ -789,83 +637,6 @@ function HybridCanvasWorkspace() {
     ]
   );
 
-  // 关键修复：onNodesChange 直接交给 applyNodeChanges 处理拖动/测量/选中，
-  // 拖动过程中不触碰 overlay/base，只在松手（dragging === false）时一次性落盘，0 闪烁！
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
-    const widgetFinals: Array<{ id: string; x: number; y: number }> = [];
-    const annFinals: Array<{ id: string; x: number; y: number }> = [];
-    const widgetRemovals: string[] = [];
-    const annRemovals: string[] = [];
-    const safeChanges: NodeChange[] = [];
-    const curNodes = rfNodesRef.current;
-
-    for (const ch of changes) {
-      if (ch.type === 'remove') {
-        if (ch.id.startsWith('ann-node:')) {
-          annRemovals.push(ch.id.slice('ann-node:'.length));
-          safeChanges.push(ch);
-        } else if (!effectiveNodesRef.current[ch.id]?.locked) {
-          widgetRemovals.push(ch.id);
-          safeChanges.push(ch);
-        }
-        continue;
-      }
-      safeChanges.push(ch);
-      if (ch.type === 'position') {
-        if (ch.dragging === true) {
-          draggingNodeIdsRef.current.add(ch.id);
-        } else if (ch.dragging === false) {
-          draggingNodeIdsRef.current.delete(ch.id);
-          const node = curNodes.find((n) => n.id === ch.id);
-          const pos = ch.position ?? node?.position;
-          if (pos) {
-            const x = Math.round(pos.x);
-            const y = Math.round(pos.y);
-            if (ch.id.startsWith('ann-node:')) {
-              annFinals.push({ id: ch.id.slice('ann-node:'.length), x, y });
-            } else {
-              widgetFinals.push({ id: ch.id, x, y });
-            }
-          }
-        }
-      }
-    }
-
-    setRfNodes((prev) => applyNodeChanges(safeChanges, prev));
-
-    for (const wid of widgetRemovals) {
-      handleDeleteNode(wid);
-    }
-    for (const aid of annRemovals) {
-      handleDeleteAnnotation(aid);
-    }
-
-    if (widgetFinals.length > 0 || annFinals.length > 0) {
-      pushHistory();
-    }
-
-    if (widgetFinals.length > 0) {
-      const dragPatches: Record<string, LocalNodePatch> = {};
-      for (const u of widgetFinals) {
-        dragPatches[u.id] = { x: u.x, y: u.y };
-      }
-      commitInteractiveNodePatches(dragPatches);
-      setChunkSyncTick((t) => t + 1);
-    }
-
-    if (annFinals.length > 0) {
-      setBase((b) => {
-        const nextAnns = { ...b.annotations };
-        for (const u of annFinals) {
-          const cur = nextAnns[u.id];
-          if (cur) nextAnns[u.id] = { ...cur, x: u.x, y: u.y, rev: cur.rev + 1, cid: SELF_CID };
-        }
-        return { ...b, version: b.version + 1, annotations: nextAnns };
-      });
-      setChunkSyncTick((t) => t + 1);
-    }
-  }, [commitInteractiveNodePatches, pushHistory, handleDeleteNode, handleDeleteAnnotation]);
-
   const edgeConnectionsCtx: CanvasEdgeConnectionsCtx = {
     ...canvasCtx,
     ...nodeOpsCtx,
@@ -909,121 +680,36 @@ function HybridCanvasWorkspace() {
   const trustModalEntriesRef = useRef(trustModalState.entries);
   trustModalEntriesRef.current = trustModalState.entries;
 
-  const workspaceUi: CanvasUiContextValue = useMemo(
-    () => ({
+  useEffect(() => {
+    canvasStore.setState({
+      roomName: normalizeRoomPath(roomName),
+      roomStatus,
+      revision: base.version,
+      selectedNodeId: inspectingNodeId,
+      selectedEdgeId: inspectingEdgeId,
+    });
+  }, [roomName, roomStatus, base.version, inspectingNodeId, inspectingEdgeId]);
+
+  const { workspaceUi, workspaceActions } = useWorkspaceBindings({
+    ui: {
       templateDrawerOpen, templateCount: allTemplates.length, lod, canUndo: historyMeta.canUndo,
       canRedo: historyMeta.canRedo, historyDrawerOpen, roomStatus, allTemplates, inspectingNode,
       scriptLogsByNode, roomName, roomHistory, historyLoading, isSavingBase, saveKeyInput,
       saveKeyError, rollbackError, inspectingEdge, inspectingEdgeSourceTitle, inspectingEdgeTargetTitle,
       statusLog, searchOpen, quickAddPos, trustModalState, roomModalOpen, roomWsUrl, saveModalOpen,
       showMinimap, annotationEditMode, showDiagnostics, isDark,
-    }),
-    [
-      templateDrawerOpen, allTemplates, lod, historyMeta.canUndo, historyMeta.canRedo,
-      historyDrawerOpen, roomStatus, inspectingNode, scriptLogsByNode, roomName, roomHistory,
-      historyLoading, isSavingBase, saveKeyInput, saveKeyError, rollbackError, inspectingEdge,
-      inspectingEdgeSourceTitle, inspectingEdgeTargetTitle, statusLog, searchOpen, quickAddPos,
-      trustModalState, roomModalOpen, roomWsUrl, saveModalOpen, showMinimap, annotationEditMode,
-      showDiagnostics, isDark,
-    ]
-  );
-
-  const workspaceActions: CanvasActionsContextValue = useMemo(
-    () => ({
-      onToggleTemplateDrawer: () =>
-        setTemplateDrawerOpen((v) => {
-          const next = !v;
-          if (next && typeof window !== 'undefined' && window.innerWidth < 768) setInspectingNodeId(null);
-          return next;
-        }),
-      onCreateBlankWidget: () =>
-        handleCreateTemplateCenter(BUILTIN_TEMPLATES.find((t) => t.id === 'tpl-blank-widget') ?? BUILTIN_TEMPLATES[0]),
-      onUndo: handleUndo, onRedo: handleRedo, onOpenSearch: () => setSearchOpen(true),
-      onToggleHistoryDrawer: () => {
-        setRollbackError(null);
-        setHistoryDrawerOpen((v) => {
-          const next = !v;
-          if (next) {
-            setInspectingNodeId(null);
-            if (typeof window !== 'undefined' && window.innerWidth < 768) setTemplateDrawerOpen(false);
-          }
-          return next;
-        });
-      },
-      onOpenRoomModal: () => setRoomModalOpen(true),
-      onOpenSaveModal: () => { setSaveKeyError(null); setSaveModalOpen(true); },
-      onCloseTemplateDrawer: () => setTemplateDrawerOpen(false),
-      onCreateCenter: handleCreateTemplateCenter, onDeleteCustomTemplate: handleDeleteCustomTemplate,
-      onClearScriptLogs: handleClearScriptLogs, onCloseInspector: () => setInspectingNodeId(null),
-      onPatchNode: handlePatchNode, onRunScriptRefresh: handleRunScriptRefresh,
-      onUpdateDefaultVar: handleUpdateDefaultVar, onDeleteDefaultVar: handleDeleteDefaultVar,
-      onDuplicateNode: handleDuplicateNode, onDeleteNode: handleDeleteNode,
-      onResetLocal: handleResetNodeLocal, onSaveAsTemplate: handleSaveAsTemplate,
-      onChangeSaveKey: (nextKey: string) => {
-        setSaveKeyInput(nextKey);
-        setRollbackError((prev) => (prev ? null : prev));
-      },
-      onRefreshHistory: () => void loadRoomHistory(), onRollbackVersion: handleRollbackVersion,
-      onCloseHistoryDrawer: () => setHistoryDrawerOpen(false), onUpdateEdge: handleUpdateEdge,
-      onDeleteEdgeById: handleDeleteEdgeById, onCloseEdgeInspector: () => setInspectingEdgeId(null),
-      onSelectQuickAdd: (tpl) => handleCreateTemplateCenter(tpl), onCloseQuickAdd: () => setQuickAddPos(null),
-      onCloseSearch: () => setSearchOpen(false),
-      onJumpToPoint: (wx, wy, z, selectId) => {
-        rf.setCenter(wx, wy, { zoom: z ?? 0.95, duration: 350 });
-        if (selectId) setInspectingNodeId(selectId);
-      },
-      onKeepScriptsLocked: () => {
-        setTrustModalState((s) => ({ ...s, open: false }));
-        setStatusLog('外部脚本保持禁用锁定态（安全只读）');
-      },
-      onTrustAllScripts: () => {
-        const approvedKeys = new Set(trustModalEntriesRef.current.map((e) => e.key));
-        setUntrustedScriptKeys((prev) => {
-          const next = new Set(prev);
-          for (const k of approvedKeys) next.delete(k);
-          return next;
-        });
-        setTrustModalState({ open: false, sourceLabel: '', entries: [] });
-        renderedScriptsRef.current.clear();
-        setChunkSyncTick((t) => t + 1);
-        setStatusLog('已信任并启用已审阅的外部脚本');
-      },
-      onChangeRoomWsUrl: setRoomWsUrl, onChangeRoomName: setRoomName,
-      onDisconnectRoom: () => { roomClientRef.current?.disconnect(); setRoomModalOpen(false); },
-      onCloseRoomModal: () => setRoomModalOpen(false), onConnectRoom: handleConnectRoom,
-      onOpenHistoryFromSave: () => {
-        setSaveModalOpen(false); setInspectingNodeId(null); setRollbackError(null); setHistoryDrawerOpen(true);
-        if (typeof window !== 'undefined' && window.innerWidth < 768) setTemplateDrawerOpen(false);
-      },
-      onCloseSaveModal: () => setSaveModalOpen(false),
-      onSaveToBackend: () => void handleSaveToBackend(),
-      getSearchTargets: () => ({ nodes: effectiveNodesRef.current, annotations: effectiveAnnotationsRef.current }),
-      onZoomIn: () => void rf.zoomIn({ duration: 180 }),
-      onZoomOut: () => void rf.zoomOut({ duration: 180 }),
-      onFitView: () => void rf.fitView({ padding: 0.16, duration: 240 }),
-      onToggleMinimap: () => setShowMinimap((v) => !v),
-      onToggleAnnotationMode: () => {
-        setAnnotationEditMode((v) => {
-          const next = !v;
-          setStatusLog(next ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释' : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片');
-          return next;
-        });
-      },
-      onToggleDiagnostics: () => setShowDiagnostics((v) => !v),
-      onToggleTheme: () => {
-        const next = toggleTheme();
-        setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
-      },
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      handleCreateTemplateCenter, handleUndo, handleRedo, handleDeleteCustomTemplate,
-      handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
-      handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
-      handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
-      handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
-    ]
-  );
+    },
+    rf, effectiveNodesRef, effectiveAnnotationsRef, trustModalEntriesRef, renderedScriptsRef, roomClientRef,
+    setTemplateDrawerOpen, setInspectingNodeId, setInspectingEdgeId, setSearchOpen, setRollbackError,
+    setHistoryDrawerOpen, setRoomModalOpen, setSaveKeyError, setSaveModalOpen, setSaveKeyInput,
+    setQuickAddPos, setTrustModalState, setUntrustedScriptKeys, setChunkSyncTick, setStatusLog,
+    setRoomWsUrl, setRoomName, setShowMinimap, setAnnotationEditMode, setShowDiagnostics,
+    handleCreateTemplateCenter, handleUndo, handleRedo, handleDeleteCustomTemplate,
+    handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
+    handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
+    handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
+    handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
+  });
 
   return (
     <CanvasWorkspaceProvider ui={workspaceUi} actions={workspaceActions}>

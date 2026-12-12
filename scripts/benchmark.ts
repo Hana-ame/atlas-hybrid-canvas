@@ -3,9 +3,9 @@
  * @description 可复现的画布空间索引、视口裁剪与蓝图序列化基准脚本（1,000 / 3,000 / 5,000 节点）。
  */
 
-import { ChunkManager } from '../src/core/chunkManager';
-import { computeThreeRingBounds, filterVisibleEdges } from '../src/core/viewportCulling';
-import { summarizeBlueprintForAgent } from '../src/core/agentOps';
+import { ChunkManager } from '../src/core/graph/chunkManager';
+import { computeThreeRingBounds, filterVisibleEdges } from '../src/core/graph/viewportCulling';
+import { summarizeBlueprintForAgent } from '../src/core/runtime/agentOps';
 import type { BaseBlueprint, BlueprintEdge, BlueprintNode } from '../src/core/types';
 
 function generateSyntheticBlueprint(nodeCount: number): BaseBlueprint {

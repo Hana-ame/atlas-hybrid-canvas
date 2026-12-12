@@ -11,7 +11,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { hasBackend } from '../core/runtimeConfig';
+import { hasBackend } from '../core/runtime/runtimeConfig';
 
 export interface DiagnosticsPopoverProps {
   open: boolean;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
-import { registerAuthRoutes } from '../server/routes/authRoutes.ts';
+import { registerAuthRoutes } from '../server/gate/authRoutes.ts';
 
 /**
  * 审计结论的"锁"（v0.121.0）：

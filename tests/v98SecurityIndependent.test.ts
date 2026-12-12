@@ -1,4 +1,4 @@
-import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
+import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 /**
  * @file v98SecurityIndependent.test.ts
  * @description v98 安全/并发修复的独立测试（不复用上游 tests/*.test.ts 的断言口径）。
@@ -16,10 +16,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { validateScriptSafety } from '../src/core/scriptSandbox.ts';
-import { applyAgentOperations } from '../src/core/agentOps.ts';
-import { computeRecordDiff, mergeRecordFieldsLWW } from '../src/core/crdt.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
-import { createRoomBlueprintStoreRegistry } from '../server/fileStore.ts';
+import { applyAgentOperations } from '../src/core/runtime/agentOps.ts';
+import { computeRecordDiff, mergeRecordFieldsLWW } from '../src/core/sync/crdt.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
+import { createRoomBlueprintStoreRegistry } from '../server/storage/fileStore.ts';
 
 test('独立A：动态 import() 被词边界拦截，important/importance 不误伤', () => {
   setCanvasJsModeOverride('sandbox');

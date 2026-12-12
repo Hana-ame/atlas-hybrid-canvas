@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame.ts';
+import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/net/rpcBinaryFrame.ts';
 
 test('encodeBinaryRpcFrame() & decodeBinaryRpcFrame() roundtrip header and raw binary payload with zero base64', () => {
   const pdfMagic = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x00, 0xff]);

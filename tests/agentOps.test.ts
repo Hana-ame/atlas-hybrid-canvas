@@ -1,7 +1,7 @@
-import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
+import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/agentOps.ts';
+import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/runtime/agentOps.ts';
 
 test('applyAgentOperations() creates widgets, background annotations, updates vars, connects edges, and cleans dangling edges on delete', () => {
   const res = applyAgentOperations(null, [

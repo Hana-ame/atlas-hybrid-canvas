@@ -8,10 +8,10 @@
 
 import { useSyncExternalStore } from 'react';
 import type { RoomPath } from '../core/types';
-import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../core/roomPath';
-import { getClientAuthCapabilities, type ClientAuthCapabilities } from '../core/runtimeConfig';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../core/sync/roomPath';
+import { getClientAuthCapabilities, type ClientAuthCapabilities } from '../core/runtime/runtimeConfig';
 
-export type RoomConnectionStatus = 'offline' | 'connecting' | 'connected';
+export type RoomConnectionStatus = 'offline' | 'disconnected' | 'connecting' | 'reconnecting' | 'connected' | 'error';
 
 export interface CanvasStoreState {
   roomName: RoomPath;
@@ -19,6 +19,7 @@ export interface CanvasStoreState {
   peerCount: number;
   revision: number;
   selectedNodeId: string | null;
+  selectedEdgeId: string | null;
   activePluginNames: string[];
   authCapabilities: ClientAuthCapabilities;
 }
@@ -46,6 +47,7 @@ function defaultCanvasStoreState(): CanvasStoreState {
     peerCount: 0,
     revision: 0,
     selectedNodeId: null,
+    selectedEdgeId: null,
     activePluginNames: [],
     authCapabilities: getClientAuthCapabilities(),
   };
@@ -58,6 +60,7 @@ function shallowChanged(prev: CanvasStoreState, next: CanvasStoreState): boolean
     prev.peerCount !== next.peerCount ||
     prev.revision !== next.revision ||
     prev.selectedNodeId !== next.selectedNodeId ||
+    prev.selectedEdgeId !== next.selectedEdgeId ||
     prev.activePluginNames !== next.activePluginNames ||
     prev.authCapabilities !== next.authCapabilities
   );
@@ -122,6 +125,7 @@ export function createCanvasStore(initial?: Partial<CanvasStoreState>): CanvasSt
       this.setState({
         roomName: normalized,
         selectedNodeId: null,
+        selectedEdgeId: null,
         peerCount: 0,
         activePluginNames: [],
       });

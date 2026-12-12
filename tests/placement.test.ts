@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findNonOverlappingPosition, hasAnyOverlap, rectsOverlap, type RectBox } from '../src/core/placement.ts';
+import { findNonOverlappingPosition, hasAnyOverlap, rectsOverlap, type RectBox } from '../src/core/graph/placement.ts';
 
 test('findNonOverlappingPosition() returns exact desired coordinates when space is free', () => {
   const existing: RectBox[] = [{ x: 0, y: 0, width: 200, height: 120 }];

@@ -7,8 +7,8 @@ import {
   createRoomBlueprintStoreRegistry,
   listPersistedRooms,
   roomPathToFileKey,
-} from '../server/fileStore.ts';
-import { DEFAULT_ROOM_PATH } from '../src/core/roomPath.ts';
+} from '../server/storage/fileStore.ts';
+import { DEFAULT_ROOM_PATH } from '../src/core/sync/roomPath.ts';
 
 test('createRoomBlueprintStoreRegistry() persists blueprint & revision atomically across restarts', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-filestore-'));

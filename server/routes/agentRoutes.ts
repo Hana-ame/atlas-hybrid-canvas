@@ -1,13 +1,13 @@
 import express from 'express';
-import type { createRoomBlueprintStoreRegistry } from '../fileStore';
+import type { createRoomBlueprintStoreRegistry } from '../storage/fileStore';
 type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
-import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/roomPath';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/sync/roomPath';
 import type {
   applyAgentOperations as applyAgentOperationsFn,
   getAgentToolSchema as getAgentToolSchemaFn,
   listAgentTemplates as listAgentTemplatesFn,
   summarizeBlueprintForAgent as summarizeBlueprintForAgentFn,
-} from '../../src/core/agentOps';
+} from '../../src/core/runtime/agentOps';
 import type { RoomServerHandle } from '../roomServer';
 
 export interface AgentRoutesDeps {

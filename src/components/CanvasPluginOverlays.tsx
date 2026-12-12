@@ -7,7 +7,7 @@ import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import {
   getCanvasOverlaysSnapshot,
   subscribeCanvasOverlays,
-} from '../core/canvasHost';
+} from '../core/runtime/canvasHost';
 
 export function CanvasPluginOverlays() {
   const overlays = useSyncExternalStore(

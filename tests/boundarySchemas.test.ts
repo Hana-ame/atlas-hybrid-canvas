@@ -12,8 +12,8 @@ import {
   parseRemoteBlueprintEnvelope,
   parseWireMessage,
 } from '../src/core/boundarySchemas.ts';
-import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/roomPath.ts';
-import { roomPathToFileKey } from '../server/fileStore.ts';
+import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/sync/roomPath.ts';
+import { roomPathToFileKey } from '../server/storage/fileStore.ts';
 
 test('Branded ID parsers reject empty, oversized, non-string, and prototype-pollution keys', () => {
   assert.equal(parseNodeId('node-1'), 'node-1');

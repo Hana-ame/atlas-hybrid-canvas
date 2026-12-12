@@ -9,7 +9,7 @@ import {
   createHttpRoomTransport,
   createLocalRoomTransport,
   type RoomTransport,
-} from '../src/core/roomTransport';
+} from '../src/core/sync/roomTransport';
 
 async function runTransportContractSuite(transport: RoomTransport): Promise<void> {
   const room = 'team-a/roadmap';
@@ -104,4 +104,12 @@ test('Phase 4: HttpRoomTransport 完整满足 RoomTransport 契约并正确路�
   const httpTransport = createHttpRoomTransport({ baseUrl: 'http://localhost', fetchImpl: mockFetch });
   assert.equal(httpTransport.kind, 'http');
   await runTransportContractSuite(httpTransport);
+});
+
+test('Phase 7: createIndexedDbRoomStorage 适配器在 Node/无 IDB 环境下安全降级并通过契约测试', async () => {
+  const { createIndexedDbRoomStorage } = await import('../src/core/sync/roomTransport');
+  const storage = createIndexedDbRoomStorage('test-phase7');
+  const transport = createLocalRoomTransport({ storage });
+  assert.equal(transport.kind, 'local');
+  await runTransportContractSuite(transport);
 });

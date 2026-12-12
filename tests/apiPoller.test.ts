@@ -11,7 +11,7 @@ import {
   MIN_POLL_INTERVAL_SEC,
   normalizePollIntervalSec,
   normalizePollMethod,
-} from '../src/core/apiPoller.ts';
+} from '../src/core/net/apiPoller.ts';
 
 test('normalizePollIntervalSec() clamps zero, negative, NaN, Infinity, and huge values safely', () => {
   assert.equal(normalizePollIntervalSec(0), DEFAULT_POLL_INTERVAL_SEC);

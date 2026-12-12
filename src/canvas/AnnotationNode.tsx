@@ -6,7 +6,7 @@
  */
 
 import { memo, useEffect, useState } from 'react';
-import { isSafeImageUrl } from '../core/mediaHelper';
+import { isSafeImageUrl } from '../core/media/mediaHelper';
 import type { NodeProps } from '@xyflow/react';
 import { SmartNodeResizer } from './SmartNodeResizer';
 import { ImagePlus, Trash2 } from 'lucide-react';

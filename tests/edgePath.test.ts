@@ -13,8 +13,8 @@ import {
   MAX_EDGE_CONTROL_POINTS,
   removeControlPoint,
   sanitizeControlPoints,
-} from '../src/core/edgePath.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+} from '../src/core/graph/edgePath.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('buildControlPointEdgePath() renders Bezier without controlPoints and smooth multi-segment spline with controlPoints', () => {
   const plain = buildControlPointEdgePath(0, 0, 200, 100);

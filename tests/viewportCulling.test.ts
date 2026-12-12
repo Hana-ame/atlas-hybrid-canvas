@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from '../src/core/viewportCulling.ts';
+import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from '../src/core/graph/viewportCulling.ts';
 import type { BlueprintEdge } from '../src/core/types.ts';
 
 test('computeThreeRingBounds() expands Ring 0 < Ring 1 < Ring 2 and biases lookahead along pan direction', () => {

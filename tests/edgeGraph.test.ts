@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getReactiveTargetNodeIds } from '../src/core/edgeGraph.ts';
+import { getReactiveTargetNodeIds } from '../src/core/graph/edgeGraph.ts';
 import type { BlueprintEdge } from '../src/core/types.ts';
 
 function makeEdge(

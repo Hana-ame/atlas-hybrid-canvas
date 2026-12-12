@@ -12,23 +12,23 @@ import { NodeInspectorPanel } from '../src/components/NodeInspectorPanel.tsx';
 import { VersionHistoryDrawer } from '../src/components/VersionHistoryDrawer.tsx';
 import { WidgetHistoryPopover } from '../src/components/WidgetHistoryPopover.tsx';
 import { EdgeInspectorPanel } from '../src/components/EdgeInspectorPanel.tsx';
-import { ElyfnRunnerBlock } from '../src/canvas/ElyfnRunnerBlock.tsx';
-import { GitGatewayBlock } from '../src/canvas/GitGatewayBlock.tsx';
-import { buildControlPointEdgePath, resolveEdgeStrokeDasharray } from '../src/core/edgePath.ts';
-import { ImageNodeBlock } from '../src/canvas/ImageNodeBlock.tsx';
-import { VideoNodeBlock } from '../src/canvas/VideoNodeBlock.tsx';
-import { SliderControlBlock } from '../src/canvas/SliderControlBlock.tsx';
-import { Pad2DControlBlock } from '../src/canvas/Pad2DControlBlock.tsx';
-import { ImageButtonBlock } from '../src/canvas/ImageButtonBlock.tsx';
-import { ApiPollerBlock } from '../src/canvas/ApiPollerBlock.tsx';
-import { PdfViewerBlock } from '../src/canvas/PdfViewerBlock.tsx';
+import { ElyfnRunnerBlock } from '../src/canvas/blocks/integrations/ElyfnRunnerBlock.tsx';
+import { GitGatewayBlock } from '../src/canvas/blocks/integrations/GitGatewayBlock.tsx';
+import { buildControlPointEdgePath, resolveEdgeStrokeDasharray } from '../src/core/graph/edgePath.ts';
+import { ImageNodeBlock } from '../src/canvas/blocks/media/ImageNodeBlock.tsx';
+import { VideoNodeBlock } from '../src/canvas/blocks/media/VideoNodeBlock.tsx';
+import { SliderControlBlock } from '../src/canvas/blocks/controls/SliderControlBlock.tsx';
+import { Pad2DControlBlock } from '../src/canvas/blocks/controls/Pad2DControlBlock.tsx';
+import { ImageButtonBlock } from '../src/canvas/blocks/controls/ImageButtonBlock.tsx';
+import { ApiPollerBlock } from '../src/canvas/blocks/integrations/ApiPollerBlock.tsx';
+import { PdfViewerBlock } from '../src/canvas/blocks/media/PdfViewerBlock.tsx';
 import { SmartNodeResizer } from '../src/canvas/SmartNodeResizer.tsx';
 import { WidgetNode, computeHorizontalDragScrollLeft } from '../src/canvas/WidgetNode.tsx';
 import { AnnotationNode } from '../src/canvas/AnnotationNode.tsx';
 import { ChunkUnderlayCanvas } from '../src/canvas/ChunkUnderlayCanvas.tsx';
 import { renderContentBlock } from '../src/canvas/contentBlockRegistry.tsx';
 import App from '../src/App.tsx';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('CanvasErrorBoundary renders children normally and derives error state for app & node variants', () => {
   const okHtml = renderToStaticMarkup(
@@ -679,8 +679,8 @@ test('ElyfnRunnerBlock and GitGatewayBlock render controls and last state cleanl
 });
 
 test('P0-3: GitGatewayBlock stays idle when baseUrl is empty and normalizes /<owner> prefix', async () => {
-  const { isGitGatewayConfigured, normalizeBaseUrl, buildRepoUrl } = await import('../src/canvas/GitGatewayBlock.tsx');
-  const { normalizeBaseUrl: normFn } = await import('../src/canvas/ElyfnRunnerBlock.tsx');
+  const { isGitGatewayConfigured, normalizeBaseUrl, buildRepoUrl } = await import('../src/canvas/blocks/integrations/GitGatewayBlock.tsx');
+  const { normalizeBaseUrl: normFn } = await import('../src/canvas/blocks/integrations/ElyfnRunnerBlock.tsx');
   assert.equal(isGitGatewayConfigured(''), false);
   assert.equal(isGitGatewayConfigured('   '), false);
   assert.equal(isGitGatewayConfigured('/Hana-ame'), true);

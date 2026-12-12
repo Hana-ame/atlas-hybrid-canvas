@@ -14,7 +14,7 @@ import {
   refreshClientAuthCapabilities,
   resetClientAuthCapabilities,
   setClientAuthCapabilities,
-} from '../src/core/runtimeConfig';
+} from '../src/core/runtime/runtimeConfig';
 
 function extractCookiePairs(setCookieHeaders: string[]): string {
   const map = new Map<string, string>();

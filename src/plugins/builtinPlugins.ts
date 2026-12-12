@@ -112,3 +112,36 @@ export function registerBuiltinRoomPlugins(
     }
   };
 }
+
+/**
+ * 以动态 `import()` 方式注册 5 个内置重型卡片的按房异步加载器：
+ * 仅当某个房间在 `cordisPlugins` 中启用对应插件时，才会动态加载该卡片模块，
+ * 切房时自动 LIFO 回收并配合 `activateRoomAsync` 防竞态泄漏。
+ */
+export function registerBuiltinAsyncRoomPlugins(
+  manager: RoomCordisManager,
+  loaders?: Partial<Record<string, () => Promise<unknown>>>
+): Disposer {
+  const defaultLoaders: Record<string, () => Promise<unknown>> = {
+    git_gateway: () => import('../canvas/blocks/integrations/GitGatewayBlock').then((m) => m.GitGatewayBlock),
+    pdf_viewer: () => import('../canvas/blocks/media/PdfViewerBlock').then((m) => m.PdfViewerBlock),
+    pi_agent: () => import('../canvas/blocks/integrations/PiAgentBlock').then((m) => m.PiAgentBlock),
+    api_poller: () => import('../canvas/blocks/integrations/ApiPollerBlock').then((m) => m.ApiPollerBlock),
+    elyfn_runner: () => import('../canvas/blocks/integrations/ElyfnRunnerBlock').then((m) => m.ElyfnRunnerBlock),
+  };
+  const disposers: Disposer[] = [];
+  for (const spec of BUILTIN_BLOCK_SPECS) {
+    const loadRenderer = loaders?.[spec.blockType] ?? defaultLoaders[spec.blockType];
+    disposers.push(
+      manager.registerAsyncPluginLoader(spec.pluginName, async () => {
+        const renderer = loadRenderer ? await loadRenderer() : undefined;
+        return createBuiltinBlockPlugin(spec, renderer);
+      })
+    );
+  }
+  return () => {
+    for (let i = disposers.length - 1; i >= 0; i -= 1) {
+      disposers[i]();
+    }
+  };
+}

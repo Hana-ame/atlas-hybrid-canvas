@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef } from 'react';
 import { useStoreApi } from '@xyflow/react';
-import type { ChunkManager } from '../core/chunkManager';
+import type { ChunkManager } from '../core/graph/chunkManager';
 import { formatTaskTextForCanvas } from '../core/taskList';
 import { adaptAnnotationTextColor, getCanvasThemePalette } from '../core/theme';
-import type { ChunkTileCache } from '../core/chunkTileCache';
-import { computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../core/edgePath';
+import type { ChunkTileCache } from '../core/graph/chunkTileCache';
+import { computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../core/graph/edgePath';
 import type {
   BlueprintEdge,
   CanvasAnnotation,

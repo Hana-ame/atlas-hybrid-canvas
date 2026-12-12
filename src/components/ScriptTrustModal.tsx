@@ -6,10 +6,10 @@
  */
 import { useState } from 'react';
 import { ShieldAlert, ShieldCheck, X } from 'lucide-react';
-import type { ScriptAuditEntry } from '../core/scriptAudit';
+import type { ScriptAuditEntry } from '../core/runtime/scriptAudit';
 
-export { auditBlueprintScripts } from '../core/scriptAudit';
-export type { ScriptAuditEntry } from '../core/scriptAudit';
+export { auditBlueprintScripts } from '../core/runtime/scriptAudit';
+export type { ScriptAuditEntry } from '../core/runtime/scriptAudit';
 
 interface ScriptTrustModalProps {
   open: boolean;

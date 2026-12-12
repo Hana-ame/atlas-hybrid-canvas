@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomWebRtcMesh, shouldInitiateRtcOffer, type RtcSignalMessage } from '../src/core/webrtcMesh.ts';
+import { RoomWebRtcMesh, shouldInitiateRtcOffer, type RtcSignalMessage } from '../src/core/sync/webrtcMesh.ts';
 
 class MockDataChannel {
   readyState: RTCDataChannelState = 'connecting';

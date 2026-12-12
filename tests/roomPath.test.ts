@@ -12,8 +12,8 @@ import {
   extractRoomPathFromBrowserLocation,
   extractRoomPathFromWsPathname,
   normalizeRoomPath,
-} from '../src/core/roomPath.ts';
-import { createRoomBlueprintStoreRegistry, roomPathToFileKey } from '../server/fileStore.ts';
+} from '../src/core/sync/roomPath.ts';
+import { createRoomBlueprintStoreRegistry, roomPathToFileKey } from '../server/storage/fileStore.ts';
 
 test('normalizeRoomPath() preserves nested paths, blocks traversal, and defaults empty to atlas-main', () => {
   assert.equal(normalizeRoomPath(''), DEFAULT_ROOM_PATH);

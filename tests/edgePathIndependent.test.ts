@@ -23,9 +23,9 @@ import {
   MAX_EDGE_CONTROL_POINTS,
   removeControlPoint,
   sanitizeControlPoints,
-} from '../src/core/edgePath.ts';
-import { applyAgentOperations } from '../src/core/agentOps.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+} from '../src/core/graph/edgePath.ts';
+import { applyAgentOperations } from '../src/core/runtime/agentOps.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 interface Pt {
   x: number;

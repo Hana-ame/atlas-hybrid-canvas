@@ -12,7 +12,7 @@
  * - 卸载 `cordisCanvasPlugin` 时，会按逆序自动卸载所有房间作用域与子插件，且绝不影响 Canvas 本体与其他非 Cordis 原生插件。
  */
 
-export type { Disposer } from '../core/canvasHost';
+export type { Disposer } from '../core/runtime/canvasHost';
 import {
   canvasHost,
   type CanvasEventMap,
@@ -20,8 +20,8 @@ import {
   type CanvasOverlayRenderer,
   type Disposer,
   type NativeCanvasPlugin,
-} from '../core/canvasHost';
-import { normalizeRoomPath } from '../core/roomPath';
+} from '../core/runtime/canvasHost';
+import { normalizeRoomPath } from '../core/sync/roomPath';
 import type { RoomCordisPluginEntry } from '../core/types';
 
 export type CordisPluginFn<TConfig = Record<string, unknown>> = (
@@ -627,4 +627,18 @@ export function syncActiveRoomCordis(
   const manager = getActiveRoomCordisManager();
   if (!manager) return;
   manager.activateRoom(roomPath, blueprintPlugins, opts);
+}
+
+/**
+ * 异步同步当前房间的 Cordis 插件作用域（支持按房懒加载的异步插件目录项）。
+ */
+export async function syncActiveRoomCordisAsync(
+  roomPath: string,
+  blueprintPlugins?: readonly RoomCordisPluginEntry[] | null,
+  opts?: ActivateRoomOptions
+): Promise<string[]> {
+  const manager = getActiveRoomCordisManager();
+  if (!manager) return [];
+  await manager.activateRoomAsync(roomPath, blueprintPlugins, opts);
+  return manager.listActivePlugins();
 }

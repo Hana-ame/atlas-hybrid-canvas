@@ -9,8 +9,8 @@ import {
   mapPadValuesToPercent,
   resolveImageButtonSrc,
   resolveImageButtonState,
-} from '../src/core/mediaHelper.ts';
-import { sanitizeEphemeralBlobVars } from '../src/core/layeredStore.ts';
+} from '../src/core/media/mediaHelper.ts';
+import { sanitizeEphemeralBlobVars } from '../src/core/sync/layeredStore.ts';
 
 test('isSafeImageUrl() allows external http/https, /api/, and lightweight inline SVG while rejecting blob:/binary data:', () => {
   assert.equal(isSafeImageUrl('https://example.com/photo.png'), true);

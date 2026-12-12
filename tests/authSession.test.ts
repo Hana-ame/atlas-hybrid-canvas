@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { issueSignedSessionToken, verifySignedSessionToken } from '../server/authSession.ts';
+import { issueSignedSessionToken, verifySignedSessionToken } from '../server/gate/authSession.ts';
 
 test('issueSignedSessionToken() & verifySignedSessionToken() validate signature and subject', () => {
   const secret = 'atlas-test-secret-key-2026';
@@ -26,7 +26,7 @@ test('verifySignedSessionToken() rejects expired tokens', () => {
 });
 
 test('isExplicitNoAuth() and validateStartupSecrets() enforce fail-closed startup and explicit no-auth', async () => {
-  const { isExplicitNoAuth, isValidAtlasSecret, validateStartupSecrets } = await import('../server/authSession.ts');
+  const { isExplicitNoAuth, isValidAtlasSecret, validateStartupSecrets } = await import('../server/gate/authSession.ts');
   assert.equal(isExplicitNoAuth({}), false);
   assert.equal(isExplicitNoAuth({ ATLAS_NO_AUTH: 'false' }), false);
   assert.equal(isExplicitNoAuth({ ATLAS_NO_AUTH: 'yes' }), false);

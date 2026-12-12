@@ -6,7 +6,7 @@
  * 高频画布数据（rfNodes / rfEdges / threeRingBounds）不进 Context，留在 ReactFlow 局部层避免全屏重渲染。
  */
 import React, { createContext, useContext } from 'react';
-import type { RoomStatus } from '../core/roomClient';
+import type { RoomStatus } from '../core/sync/roomClient';
 import type {
   BlueprintEdge,
   BlueprintTemplate,
@@ -15,7 +15,7 @@ import type {
   LODLevel,
   ScriptConsoleEntry,
 } from '../core/types';
-import type { TrustModalState } from '../hooks/canvasCtx';
+import type { TrustModalState } from '../hooks/canvas/canvasCtx';
 import type { RoomHistoryEntryItem } from './VersionHistoryDrawer';
 
 export interface CanvasUiContextValue {

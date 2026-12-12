@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { useBlueprintHistory } from '../src/hooks/useBlueprintHistory.ts';
-import { useBlueprintIO } from '../src/hooks/useBlueprintIO.ts';
-import { useCanvasShortcuts } from '../src/hooks/useCanvasShortcuts.ts';
-import { useOverlaySync } from '../src/hooks/useOverlaySync.ts';
-import { useRoomCollaboration } from '../src/hooks/useRoomCollaboration.ts';
-import { createEmptyOverlay, getOverlayStorageKey, saveLocalOverlay, subscribeCrossTabOverlay } from '../src/core/layeredStore.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+import { useBlueprintHistory } from '../src/hooks/script/useBlueprintHistory.ts';
+import { useBlueprintIO } from '../src/hooks/script/useBlueprintIO.ts';
+import { useCanvasShortcuts } from '../src/hooks/canvas/useCanvasShortcuts.ts';
+import { useOverlaySync } from '../src/hooks/room/useOverlaySync.ts';
+import { useRoomCollaboration } from '../src/hooks/room/useRoomCollaboration.ts';
+import { createEmptyOverlay, getOverlayStorageKey, saveLocalOverlay, subscribeCrossTabOverlay } from '../src/core/sync/layeredStore.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import type { BaseBlueprint, LocalOverlayState } from '../src/core/types.ts';
 
 test('subscribeCrossTabOverlay forwards fromUnload metadata cleanly for reload toast suppression', async () => {

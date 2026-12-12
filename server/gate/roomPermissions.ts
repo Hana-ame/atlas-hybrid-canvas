@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeRoomPath } from '../../src/core/roomPath';
+import { normalizeRoomPath } from '../../src/core/sync/roomPath';
 import { parseCookieValue } from './authSession';
 
 export const ATLAS_MEMBER_COOKIE_NAME = 'atlas_member_session';

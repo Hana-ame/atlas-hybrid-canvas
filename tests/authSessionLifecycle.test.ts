@@ -9,13 +9,13 @@ import {
   refreshAuthSession,
   setRuntimeProxyToken,
   stopAuthSessionRefresh,
-} from '../src/core/apiClient.ts';
+} from '../src/core/net/apiClient.ts';
 import {
   issueSignedSessionToken,
   extractWsSubprotocolToken,
   parseCookieValue,
   verifySignedSessionToken,
-} from '../server/authSession.ts';
+} from '../server/gate/authSession.ts';
 
 test('refreshAuthSession exchanges signed token, deduplicates concurrent calls, and NEVER leaks token into URL query', async () => {
   setRuntimeProxyToken('');

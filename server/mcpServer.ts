@@ -16,8 +16,8 @@
  */
 
 import readline from 'node:readline';
-import { getAgentToolSchema, listAgentTemplates } from '../src/core/agentOps';
-import { DEFAULT_ROOM_PATH, encodeRoomPathForUrl, normalizeRoomPath } from '../src/core/roomPath';
+import { getAgentToolSchema, listAgentTemplates } from '../src/core/runtime/agentOps';
+import { DEFAULT_ROOM_PATH, encodeRoomPathForUrl, normalizeRoomPath } from '../src/core/sync/roomPath';
 
 export interface McpRuntimeConfig {
   baseUrl: string;
@@ -107,7 +107,7 @@ export async function handleMcpJsonRpcRequest(
       result: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'atlas-hybrid-canvas-mcp', version: '0.136.0' },
+        serverInfo: { name: 'atlas-hybrid-canvas-mcp', version: '0.137.0' },
       },
     };
   }

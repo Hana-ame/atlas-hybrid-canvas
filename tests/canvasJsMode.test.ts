@@ -5,10 +5,10 @@ import {
   isCanvasJsUnrestricted,
   parseCanvasJsMode,
   setCanvasJsModeOverride,
-} from '../src/core/runtimeConfig';
+} from '../src/core/runtime/runtimeConfig';
 import { runInIsolatedWorker, validateScriptSafety } from '../src/core/scriptSandbox';
-import { auditBlueprintScripts } from '../src/core/scriptAudit';
-import { resolveCspConfig } from '../server/contentSecurityPolicy';
+import { auditBlueprintScripts } from '../src/core/runtime/scriptAudit';
+import { resolveCspConfig } from '../server/security/contentSecurityPolicy';
 import type { BaseBlueprint } from '../src/core/types';
 
 test('parseCanvasJsMode parses sandbox, worker, unrestricted, and shorthand flag cleanly', () => {

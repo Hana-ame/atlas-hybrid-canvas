@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { useCanvasToolbarState } from '../src/hooks/useCanvasToolbarState.ts';
-import { useRoomVersionHistory } from '../src/hooks/useRoomVersionHistory.ts';
-import { useCanvasEdgeConnections } from '../src/hooks/useCanvasEdgeConnections.ts';
-import * as blockUrlSafety from '../src/core/blockUrlSafety.ts';
-import { parseRemoteBlueprintQuery } from '../src/core/remoteBlueprint.ts';
+import { useCanvasToolbarState } from '../src/hooks/canvas/useCanvasToolbarState.ts';
+import { useRoomVersionHistory } from '../src/hooks/room/useRoomVersionHistory.ts';
+import { useCanvasEdgeConnections } from '../src/hooks/canvas/useCanvasEdgeConnections.ts';
+import * as blockUrlSafety from '../src/core/net/blockUrlSafety.ts';
+import { parseRemoteBlueprintQuery } from '../src/core/sync/remoteBlueprint.ts';
 
 test('modular hooks & core facades expose callable runtime APIs and enforce boundary behavior', () => {
   assert.equal(typeof useCanvasToolbarState, 'function');

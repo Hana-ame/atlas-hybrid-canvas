@@ -1,4 +1,4 @@
-import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
+import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 /**
  * @file cordisPluginInstall.test.ts
  * @description 端到端分层插件安装测试：
@@ -12,11 +12,11 @@ import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CanvasHost, type NativeCanvasPlugin } from '../src/core/canvasHost';
+import { CanvasHost, type NativeCanvasPlugin } from '../src/core/runtime/canvasHost';
 import { cordisCanvasPlugin, type CordisPluginObject } from '../src/plugins/cordisPlugin';
-import { auditBlueprintScripts } from '../src/core/scriptAudit';
-import { applyAgentOperations } from '../src/core/agentOps';
-import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/canvas/EsmPluginBlock';
+import { auditBlueprintScripts } from '../src/core/runtime/scriptAudit';
+import { applyAgentOperations } from '../src/core/runtime/agentOps';
+import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/canvas/blocks/integrations/EsmPluginBlock';
 import type { BaseBlueprint } from '../src/core/types';
 
 test('Clean Canvas -> Native non-Cordis plugin -> Install Cordis -> Dynamically install & unload external dsh-pet (大肥鱼) via Cordis', () => {
@@ -387,7 +387,7 @@ test('RoomCordisManager isolates Cordis plugins per room (distinct plugins, serv
 });
 
 test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且切房 LIFO 回收', async () => {
-  const { CanvasHost } = await import('../src/core/canvasHost');
+  const { CanvasHost } = await import('../src/core/runtime/canvasHost');
   const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
   const { BUILTIN_BLOCK_SPECS, registerBuiltinRoomPlugins } = await import('../src/plugins/builtinPlugins');
 
@@ -440,7 +440,7 @@ test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且�
 });
 
 test('Phase 5: registerAsyncPluginLoader + activateRoomAsync 支持异步懒加载并防快速切房竞态泄漏', async () => {
-  const { CanvasHost } = await import('../src/core/canvasHost');
+  const { CanvasHost } = await import('../src/core/runtime/canvasHost');
   const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
 
   const host = new CanvasHost();
@@ -487,4 +487,50 @@ test('Phase 5: registerAsyncPluginLoader + activateRoomAsync 支持异步懒加�
 
   mounted.dispose();
   assert.deepEqual(events, ['mount-b:room/b', 'dispose-b']);
+});
+
+test('Phase 9: registerBuiltinAsyncRoomPlugins 支持按房动态加载重型卡片并 LIFO 回收', async () => {
+  const { CanvasHost } = await import('../src/core/runtime/canvasHost');
+  const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
+  const { registerBuiltinAsyncRoomPlugins } = await import('../src/plugins/builtinPlugins');
+
+  const host = new CanvasHost();
+  const blocks = new Map<string, unknown>();
+  const loadedTypes: string[] = [];
+  const mounted = host.install(cordisCanvasPlugin, {
+    registerContentBlock: (type, renderer) => {
+      blocks.set(type, renderer);
+      return () => {
+        if (blocks.get(type) === renderer) blocks.delete(type);
+      };
+    },
+  });
+  const { rooms } = mounted.exports;
+
+  const disposeLoaders = registerBuiltinAsyncRoomPlugins(rooms, {
+    git_gateway: async () => {
+      loadedTypes.push('git_gateway');
+      return 'LazyGitGateway';
+    },
+    pdf_viewer: async () => {
+      loadedTypes.push('pdf_viewer');
+      return 'LazyPdfViewer';
+    },
+  });
+
+  // 未启用前不触发任何动态加载
+  assert.deepEqual(loadedTypes, []);
+  await rooms.activateRoomAsync('room/git', [{ name: 'builtin:git-gateway' }]);
+  assert.deepEqual(loadedTypes, ['git_gateway']);
+  assert.equal(blocks.get('git_gateway'), 'LazyGitGateway');
+  assert.equal(blocks.has('pdf_viewer'), false);
+
+  await rooms.activateRoomAsync('room/pdf', [{ name: 'builtin:pdf-viewer' }]);
+  assert.deepEqual(loadedTypes, ['git_gateway', 'pdf_viewer']);
+  assert.equal(blocks.has('git_gateway'), false);
+  assert.equal(blocks.get('pdf_viewer'), 'LazyPdfViewer');
+
+  disposeLoaders();
+  mounted.dispose();
+  assert.equal(blocks.size, 0);
 });

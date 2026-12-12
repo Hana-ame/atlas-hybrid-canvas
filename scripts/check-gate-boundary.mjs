@@ -7,7 +7,7 @@ const checks = [
   { file: 'server/routes/agentRoutes.ts', forbidden: [/\btimingSafeEqual\b/, /\bverifyTimingSafeKey\b/, /\bcheckProxyRateLimit\b/, /\bRetry-After\b/, /\bnoAuth\b/] },
   { file: 'server/routes/roomRoutes.ts', forbidden: [/\btimingSafeEqual\b/, /\bverifyTimingSafeKey\b/, /\bcheckProxyRateLimit\b/, /\bRetry-After\b/, /\bnoAuth\b/] },
   { file: 'server/roomServer.ts', forbidden: [/process\.env\.ATLAS_CORS_ALLOWED_ORIGINS/, /process\.env\.ATLAS_TRUST_PROXY/, /process\.env\.ATLAS_TRUSTED_PROXIES/, /\bparseCookieValue\b/] },
-  { file: 'server/storageRoutes.ts', forbidden: [/\bcheckRateLimit\b/, /\bverifyClientAuth\b/, /\bverifyAdminAuth\b/, /\bverifyDownloadKey\b/, /\bRetry-After\b/] },
+  { file: 'server/routes/storageRoutes.ts', forbidden: [/\bcheckRateLimit\b/, /\bverifyClientAuth\b/, /\bverifyAdminAuth\b/, /\bverifyDownloadKey\b/, /\bRetry-After\b/] },
   { file: 'server/server.ts', forbidden: [/\b__atlas_no_auth__\b/, /\bcreateSessionAuthFailureGuard\b/] },
 ];
 

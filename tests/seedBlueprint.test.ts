@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
-import { BUILTIN_TEMPLATES } from '../src/core/widgetTemplates.ts';
-import { isBoxIntersecting } from '../src/core/viewportCulling.ts';
-import { buildControlPointEdgePath, computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../src/core/edgePath.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
+import { BUILTIN_TEMPLATES } from '../src/core/templates/widgetTemplates.ts';
+import { isBoxIntersecting } from '../src/core/graph/viewportCulling.ts';
+import { buildControlPointEdgePath, computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../src/core/graph/edgePath.ts';
 
 test('createSeedBlueprint() includes default examples for image, video, slider, pad2d, and image_button controls', () => {
   const bp = createSeedBlueprint();

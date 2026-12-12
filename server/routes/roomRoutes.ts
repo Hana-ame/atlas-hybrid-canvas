@@ -1,8 +1,8 @@
 import express from 'express';
-import type { createRoomBlueprintStoreRegistry, listPersistedRooms as listPersistedRoomsFn } from '../fileStore';
+import type { createRoomBlueprintStoreRegistry, listPersistedRooms as listPersistedRoomsFn } from '../storage/fileStore';
 type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
-import { normalizeRoomPath } from '../../src/core/roomPath';
-import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/apiCore';
+import { normalizeRoomPath } from '../../src/core/sync/roomPath';
+import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/net/apiCore';
 import type { RoomServerHandle } from '../roomServer';
 
 export interface RoomRoutesDeps {

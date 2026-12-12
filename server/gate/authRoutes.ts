@@ -1,6 +1,6 @@
 import express from 'express';
 import { parseEnvBool } from '../envUtils';
-import { normalizeRoomPath } from '../../src/core/roomPath';
+import { normalizeRoomPath } from '../../src/core/sync/roomPath';
 import {
   ATLAS_SAVE_COOKIE_NAME,
   ATLAS_SESSION_COOKIE_NAME,

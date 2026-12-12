@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { WebSocket } from 'ws';
 import { attachRoomServer } from '../server/roomServer.ts';
-import { S3StorageClient } from '../server/s3StorageClient.ts';
+import { S3StorageClient } from '../server/storage/s3StorageClient.ts';
 
 /**
  * 审计结论的"锁"：这两条一旦被后来的重构悄悄改回去，CI 立刻红。

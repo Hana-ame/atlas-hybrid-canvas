@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSseBuffer } from '../src/core/piMuxStream';
+import { parseSseBuffer } from '../src/core/net/piMuxStream';
 
 describe('piMuxStream SSE parser', () => {
   it('parses id, event, and data lines across chunk boundaries', () => {

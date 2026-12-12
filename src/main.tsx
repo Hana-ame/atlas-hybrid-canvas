@@ -2,8 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
-import { installMockApi } from './core/mockApi';
-import { initAuthSession } from './core/apiClient';
+import { installMockApi } from './core/net/mockApi';
+import { initAuthSession } from './core/net/apiClient';
 import { CanvasErrorBoundary } from './components/CanvasErrorBoundary';
 
 // 统一在入口挂载 /api/* 拦截器，开发态与生产态走同一条路径：

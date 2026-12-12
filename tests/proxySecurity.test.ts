@@ -7,7 +7,7 @@ import {
   readResponseBufferWithLimit,
   sanitizeBinaryProxyContentType,
   validateProxyTargetUrl,
-} from '../server/proxySecurity.ts';
+} from '../server/security/proxySecurity.ts';
 
 test('isPrivateOrReservedIP() blocks loopback, RFC1918, cloud metadata, and IPv6 ULA', () => {
   for (const ip of ['127.0.0.1', '10.0.0.5', '172.16.0.1', '192.168.1.1', '169.254.169.254', '::1', 'fc00::1', 'fe80::1']) {

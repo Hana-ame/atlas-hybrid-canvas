@@ -4,8 +4,8 @@ import {
   computeSemanticPropagation,
   recomputeTargetSemanticInputs,
   formatShortEdgeValue,
-} from '../src/core/semanticFlow';
-import { getReactiveTargetNodeIds } from '../src/core/edgeGraph';
+} from '../src/core/graph/semanticFlow';
+import { getReactiveTargetNodeIds } from '../src/core/graph/edgeGraph';
 import type { BlueprintEdge, BlueprintNode } from '../src/core/types';
 
 function makeNode(id: string, inputPorts: Array<{ id: string; label?: string }>, outputPorts: Array<{ id: string; label?: string }>, vars: Record<string, unknown> = {}): BlueprintNode {

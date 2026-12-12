@@ -12,7 +12,7 @@ import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflo
 import { Copy, Globe, History, Loader2, Lock, Play, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary, SmartNodeResizer, WidgetHistoryPopover } from './widgetNodeChrome';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
-import { DEFAULT_INPUT_PORTS, DEFAULT_OUTPUT_PORTS } from '../core/edgePath';
+import { DEFAULT_INPUT_PORTS, DEFAULT_OUTPUT_PORTS } from '../core/graph/edgePath';
 import { IMMERSIVE_BLOCK_TYPES, renderContentBlock } from './contentBlockRegistry';
 import type { RoomHistoryEntryItem } from '../core/types';
 import type {

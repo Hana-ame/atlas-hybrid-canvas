@@ -5,7 +5,7 @@ import {
   normalizeConnectSrc,
   resolveCspConfig,
   serializeCsp,
-} from '../server/contentSecurityPolicy.ts';
+} from '../server/security/contentSecurityPolicy.ts';
 
 test('serializeCsp() emits "directive value; directive" and handles boolean directives', () => {
   const s = serializeCsp({

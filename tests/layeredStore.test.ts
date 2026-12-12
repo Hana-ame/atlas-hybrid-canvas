@@ -9,8 +9,8 @@ import {
   resolveEffectiveAnnotations,
   resolveEffectiveNodes,
   sanitizeEphemeralBlobVars,
-} from '../src/core/layeredStore.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+} from '../src/core/sync/layeredStore.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('resolveEffectiveNodes() lets vars control type, title, color, width, height, and pos/x/y', () => {
   const bp = createSeedBlueprint();

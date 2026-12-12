@@ -7,7 +7,7 @@ import {
   isUnpackedPdfTemplate,
   normalizePdfPage,
   pickPdfRenderDpi,
-} from '../src/core/pdfHelper.ts';
+} from '../src/core/media/pdfHelper.ts';
 
 test('normalizePdfPage() clamps invalid, negative, and oversized page numbers', () => {
   assert.equal(normalizePdfPage(0), 1);

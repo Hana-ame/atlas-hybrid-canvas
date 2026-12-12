@@ -11,7 +11,7 @@ import {
   type ApiDeps,
   type ApiRequest,
   type HttpFetcher,
-} from '../src/core/apiCore.ts';
+} from '../src/core/net/apiCore.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -241,7 +241,7 @@ test('apiCore: 静态模式兜底 /api/rooms/<room>/history 与 rollback 不穿�
 });
 
 test('apiCore & proxySecurity: wildcard * allowlist allows public hosts without injecting upstream secrets', async () => {
-  const { validateProxyTargetUrl } = await import('../server/proxySecurity.ts');
+  const { validateProxyTargetUrl } = await import('../server/security/proxySecurity.ts');
   const openDeps = makeDeps({
     proxy: {
       allowedHosts: ['*'],

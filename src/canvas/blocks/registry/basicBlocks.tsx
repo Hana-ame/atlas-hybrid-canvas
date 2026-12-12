@@ -1,0 +1,111 @@
+import { Loader2, Play } from 'lucide-react';
+import type { ContentLeafBlock } from '../../../core/types';
+import { VARIANT_CLASSES, type BlockRenderer } from './shared';
+
+const renderInputBlock: BlockRenderer<Extract<ContentLeafBlock, { type: 'input' | 'textarea' }>> = (
+  block,
+  { entity, idx, inRow, onScriptInputChange, onScriptInputSubmit }
+) => {
+  const bindKey = block.bind || block.id;
+  const val = entity.effectiveVars?.[bindKey] !== undefined ? String(entity.effectiveVars[bindKey]) : '';
+  const isMultiline = block.type === 'textarea' || Boolean(block.multiline);
+  if (isMultiline) {
+    return (
+      <textarea
+        key={`inp-${block.id}-${idx}`}
+        value={val}
+        rows={2}
+        placeholder={block.placeholder || '输入内容…'}
+        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onChange={(e) => onScriptInputChange(entity.id, bindKey, e.target.value)}
+        className={`nodrag nopan nowheel rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-blue-500 ${
+          inRow ? 'flex-1' : 'w-full'
+        }`}
+      />
+    );
+  }
+  return (
+    <input
+      key={`inp-${block.id}-${idx}`}
+      type="text"
+      value={val}
+      placeholder={block.placeholder || '输入文字按回车提交…'}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onChange={(e) => onScriptInputChange(entity.id, bindKey, e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          onScriptInputSubmit(entity.id, block.id, val);
+        }
+      }}
+      className={`nodrag nopan nowheel rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500 ${
+        inRow ? 'min-w-0 flex-1' : 'w-full'
+      }`}
+    />
+  );
+};
+
+export const BASIC_BLOCK_RENDERERS: {
+  [K in 'text' | 'button' | 'input' | 'textarea']: BlockRenderer<Extract<ContentLeafBlock, { type: K }>>;
+} = {
+  text: (block, { idx, inRow }) => {
+    const isBox = Boolean(block.box);
+    const isMono = Boolean(block.mono) || isBox;
+    const baseTextColor = !block.color ? 'text-slate-700 dark:text-slate-200' : '';
+    const boxCls = isBox
+      ? 'nodrag nopan nowheel cursor-text select-text rounded-md border border-slate-200 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-950/90 px-2.5 py-1.5 overflow-x-auto whitespace-pre'
+      : 'select-none whitespace-pre-wrap break-words';
+    return (
+      <div
+        key={`txt-${idx}`}
+        onMouseDown={isBox ? (e) => e.stopPropagation() : undefined}
+        onPointerDown={isBox ? (e) => e.stopPropagation() : undefined}
+        className={`${boxCls} ${isMono ? 'font-mono' : ''} ${baseTextColor} ${inRow ? 'min-w-0 flex-1' : 'w-full'}`}
+        style={{
+          textAlign: block.align ?? 'left',
+          ...(block.color ? { color: block.color } : {}),
+          fontSize: block.fontSize ?? (isBox ? 10.5 : 12),
+          fontWeight: block.bold ? 700 : 400,
+          lineHeight: isBox ? 1.55 : 1.45,
+        }}
+      >
+        {String(block.text ?? '')}
+      </div>
+    );
+  },
+
+  button: (block, { entity, idx, inRow, busyButtonKey, onRunScriptClick }) => {
+    const btnKey = `${entity.id}:script:${block.id}`;
+    const isBusy = busyButtonKey === btnKey;
+    const cls = VARIANT_CLASSES[block.variant ?? 'primary'] ?? VARIANT_CLASSES.primary;
+    return (
+      <button
+        key={`btn-${block.id}-${idx}`}
+        type="button"
+        disabled={Boolean(block.disabled) || isBusy}
+        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRunScriptClick(entity.id, block.id);
+        }}
+        style={block.width ? { width: block.width } : undefined}
+        className={`nodrag nopan inline-flex items-center justify-center gap-1 rounded px-2 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+          inRow && !block.width ? 'min-w-0 flex-1' : ''
+        } ${cls}`}
+      >
+        {isBusy ? (
+          <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+        ) : (
+          <Play className="h-3 w-3 shrink-0" />
+        )}
+        <span className="truncate">{block.label}</span>
+      </button>
+    );
+  },
+
+  input: renderInputBlock,
+  textarea: renderInputBlock,
+};

@@ -12,7 +12,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RoomPath } from '../../src/core/types';
-import { normalizeRoomPath } from '../../src/core/roomPath';
+import { normalizeRoomPath } from '../../src/core/sync/roomPath';
 import {
   isPlainRecord,
   parsePersistedBlueprintFile,
@@ -21,7 +21,7 @@ import {
   type RoomHistoryEntry,
   type RoomHistoryMeta,
 } from '../../src/core/boundarySchemas';
-import type { RoomBlueprintStore } from '../fileStore';
+import type { RoomBlueprintStore } from './fileStore';
 
 export type UnifiedStorageDriverKind = 'sqlite-node' | 'sqlite-native' | 'wal-jsonl';
 
@@ -106,6 +106,39 @@ async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
   await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
   await fs.rename(tmpPath, filePath);
+}
+
+function summarizeNodeDiff(
+  prevNode: Record<string, unknown> | null,
+  curNode: Record<string, unknown> | null
+): string | null {
+  if (!prevNode && !curNode) return null;
+  if (!prevNode && curNode) {
+    const title = typeof curNode.title === 'string' && curNode.title.trim() ? `「${curNode.title.trim()}」` : '';
+    return `创建控件${title}`;
+  }
+  if (prevNode && !curNode) {
+    return '删除控件';
+  }
+  if (!prevNode || !curNode) return null;
+  if (JSON.stringify(prevNode) === JSON.stringify(curNode)) return null;
+
+  const changed: string[] = [];
+  if (prevNode.title !== curNode.title) changed.push('标题');
+  if (prevNode.body !== curNode.body) changed.push('正文');
+  if (prevNode.x !== curNode.x || prevNode.y !== curNode.y || prevNode.width !== curNode.width || prevNode.height !== curNode.height) changed.push('位置/尺寸');
+  if (JSON.stringify(prevNode.defaultVars ?? {}) !== JSON.stringify(curNode.defaultVars ?? {})) changed.push('变量');
+  if (JSON.stringify(prevNode.buttons ?? []) !== JSON.stringify(curNode.buttons ?? [])) changed.push('按钮');
+  if (prevNode.script !== curNode.script) changed.push('脚本');
+  if (prevNode.locked !== curNode.locked) changed.push('锁定');
+  if (prevNode.color !== curNode.color || prevNode.category !== curNode.category) changed.push('外观');
+  if (
+    JSON.stringify(prevNode.inputPorts ?? []) !== JSON.stringify(curNode.inputPorts ?? []) ||
+    JSON.stringify(prevNode.outputPorts ?? []) !== JSON.stringify(curNode.outputPorts ?? [])
+  ) {
+    changed.push('端口');
+  }
+  return changed.length > 0 ? `修改：${changed.join('、')}` : '更新控件属性';
 }
 
 function extractNodeFromBlueprint(blueprint: unknown, nodeId: string): Record<string, unknown> | null {
@@ -349,18 +382,23 @@ export function createAtlasUnifiedStore(
       const norm = normalizeRoomPath(roomPath);
       const list = state.history[norm] ?? [];
       const targetNodeId = listOpts?.nodeId?.trim() || '';
-      const filtered = targetNodeId
-        ? list.filter((item, idx) => {
-            const curr = extractNodeFromBlueprint(item.blueprint, targetNodeId);
-            if (idx === 0) return curr !== null;
-            const prev = extractNodeFromBlueprint(list[idx - 1].blueprint, targetNodeId);
-            return JSON.stringify(curr) !== JSON.stringify(prev);
-          })
-        : list;
-      return filtered
-        .slice()
-        .reverse()
-        .map(({ blueprint: _omit, ...meta }) => meta);
+      if (!targetNodeId) {
+        return list
+          .slice()
+          .reverse()
+          .map(({ blueprint: _omit, ...meta }) => meta);
+      }
+      const matched: RoomHistoryMeta[] = [];
+      let prevNode: Record<string, unknown> | null = null;
+      for (const item of list) {
+        const curNode = extractNodeFromBlueprint(item.blueprint, targetNodeId);
+        const diffSummary = summarizeNodeDiff(prevNode, curNode);
+        prevNode = curNode;
+        if (!diffSummary) continue;
+        const { blueprint: _omit, ...meta } = item;
+        matched.push({ ...meta, summary: diffSummary });
+      }
+      return matched.reverse();
     },
 
     async getHistoryEntry(roomPath: RoomPath, version: number): Promise<RoomHistoryEntry | null> {
@@ -586,6 +624,83 @@ export function createUnifiedRoomBlueprintStore(
         blueprint: target.blueprint,
         entry: meta,
       };
+    },
+  };
+}
+
+
+/**
+ * 与 `createRoomBlueprintStoreRegistry` 接口完全兼容的统一存储房间注册表：
+ * - 自动在首次读写前执行幂等的旧版 `rooms/*.json` 迁移；
+ * - 暴露 `getStore(roomPath?)` 与 `listPersistedRooms()`，可直接替换 `server/server.ts` 的单文件存储。
+ */
+export function createUnifiedRoomBlueprintRegistry(
+  dataDir: string,
+  opts?: { walCompactThreshold?: number; forceWalOnly?: boolean }
+) {
+  const engine = createAtlasUnifiedStore(dataDir, opts);
+  const storeCache = new Map<RoomPath, RoomBlueprintStore>();
+  let migrationPromise: Promise<void> | null = null;
+
+  const ensureMigrated = (): Promise<void> => {
+    if (!migrationPromise) {
+      migrationPromise = engine
+        .ready()
+        .then(() => engine.migrateLegacyJson(dataDir))
+        .then(() => undefined);
+    }
+    return migrationPromise;
+  };
+
+  return {
+    engine,
+    async ready(): Promise<void> {
+      await ensureMigrated();
+    },
+    cachedCount(): number {
+      return storeCache.size;
+    },
+    getStore(roomPath?: string | null): RoomBlueprintStore {
+      const norm = normalizeRoomPath(roomPath);
+      const cached = storeCache.get(norm);
+      if (cached) return cached;
+      const inner = createUnifiedRoomBlueprintStore(engine, norm);
+      const wrapped: RoomBlueprintStore = {
+        async readBlueprint() {
+          await ensureMigrated();
+          return inner.readBlueprint();
+        },
+        async writeBlueprint(bp) {
+          await ensureMigrated();
+          return inner.writeBlueprint(bp);
+        },
+        async readRevision() {
+          await ensureMigrated();
+          return inner.readRevision();
+        },
+        async writeRevision(rev) {
+          await ensureMigrated();
+          return inner.writeRevision(rev);
+        },
+        async recordHistory(action, hOpts) {
+          await ensureMigrated();
+          return inner.recordHistory(action, hOpts);
+        },
+        async listHistory(lOpts) {
+          await ensureMigrated();
+          return inner.listHistory(lOpts);
+        },
+        async rollbackToVersion(version, actor) {
+          await ensureMigrated();
+          return inner.rollbackToVersion(version, actor);
+        },
+      };
+      storeCache.set(norm, wrapped);
+      return wrapped;
+    },
+    async listPersistedRooms(): Promise<string[]> {
+      await ensureMigrated();
+      return engine.listRooms();
     },
   };
 }

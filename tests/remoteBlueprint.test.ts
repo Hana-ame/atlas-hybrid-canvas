@@ -1,4 +1,4 @@
-import { setCanvasJsModeOverride } from '../src/core/runtimeConfig';
+import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,8 +7,8 @@ import {
   normalizeBlueprintPayload,
   parseRemoteBlueprintQuery,
   validateRemoteBlueprintUrl,
-} from '../src/core/remoteBlueprint.ts';
-import { auditBlueprintScripts } from '../src/core/scriptAudit.ts';
+} from '../src/core/sync/remoteBlueprint.ts';
+import { auditBlueprintScripts } from '../src/core/runtime/scriptAudit.ts';
 
 test('parseRemoteBlueprintQuery extracts ?blueprint= and ignores missing/empty values', () => {
   assert.equal(

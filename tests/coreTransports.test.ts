@@ -9,13 +9,13 @@ import {
   parseForceBackendProxy,
   parseEnableWebRtcP2p,
   shouldUseBackendProxy,
-} from '../src/core/runtimeConfig.ts';
-import { executeHttpButtonAction } from '../src/core/httpButton.ts';
-import { RpcClient, frameToResponse } from '../src/core/rpcClient.ts';
-import { CollaborativeRoomClient } from '../src/core/roomClient.ts';
+} from '../src/core/runtime/runtimeConfig.ts';
+import { executeHttpButtonAction } from '../src/core/net/httpButton.ts';
+import { RpcClient, frameToResponse } from '../src/core/net/rpcClient.ts';
+import { CollaborativeRoomClient } from '../src/core/sync/roomClient.ts';
 import { attachRoomServer } from '../server/roomServer.ts';
-import { disposeClientPdfDoc, hasClientPdfDoc } from '../src/core/pdfClientUnpack.ts';
-import { installMockApi } from '../src/core/mockApi.ts';
+import { disposeClientPdfDoc, hasClientPdfDoc } from '../src/core/media/pdfClientUnpack.ts';
+import { installMockApi } from '../src/core/net/mockApi.ts';
 
 test('runtimeConfig: normalizeWsUrl handles ws/wss/http/https and rejects invalid schemes', () => {
   assert.equal(normalizeWsUrl('ws://localhost:8787/ws'), 'ws://localhost:8787/ws');

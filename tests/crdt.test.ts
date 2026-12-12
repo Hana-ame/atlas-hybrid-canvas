@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beats, computeRecordDiff, mergeRecordFieldsLWW } from '../src/core/crdt.ts';
-import { mergeRemoteBlueprintCRDT } from '../src/core/roomClient.ts';
-import { createSeedBlueprint } from '../src/core/seedBlueprint.ts';
+import { beats, computeRecordDiff, mergeRecordFieldsLWW } from '../src/core/sync/crdt.ts';
+import { mergeRemoteBlueprintCRDT } from '../src/core/sync/roomClient.ts';
+import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('beats(): higher rev wins; equal rev breaks ties deterministically by cid', () => {
   assert.equal(beats({ id: '1', rev: 2, cid: 'a' }, { id: '1', rev: 1, cid: 'z' }), true);

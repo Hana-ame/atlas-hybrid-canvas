@@ -14,9 +14,9 @@
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { RoomBlueprintStore } from './fileStore';
+import type { RoomBlueprintStore } from './storage/fileStore';
 import type { ClientId, RoomPath } from '../src/core/types';
-import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../src/core/roomPath';
+import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../src/core/sync/roomPath';
 import {
   isPlainRecord,
   isVersionedRecord,
@@ -27,9 +27,9 @@ import {
   type RpcResponseFrame,
   type VersionedRecord,
 } from '../src/core/boundarySchemas';
-import { beats, mergeRecordFieldsLWW } from '../src/core/crdt';
+import { beats, mergeRecordFieldsLWW } from '../src/core/sync/crdt';
 import { createDefaultWsUpgradeAuthorizer, type WsUpgradeDecision } from './gate';
-import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame';
+import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/net/rpcBinaryFrame';
 
 export type { RpcRequestFrame, RpcResponseFrame };
 
