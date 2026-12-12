@@ -385,3 +385,106 @@ test('RoomCordisManager isolates Cordis plugins per room (distinct plugins, serv
 
   mounted.dispose();
 });
+
+test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且切房 LIFO 回收', async () => {
+  const { CanvasHost } = await import('../src/core/canvasHost');
+  const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
+  const { BUILTIN_BLOCK_SPECS, registerBuiltinRoomPlugins } = await import('../src/plugins/builtinPlugins');
+
+  const host = new CanvasHost();
+  const mountedBlocks = new Map<string, unknown>();
+  const registerContentBlock = (type: string, renderer: unknown) => {
+    mountedBlocks.set(type, renderer);
+    return () => {
+      if (mountedBlocks.get(type) === renderer) {
+        mountedBlocks.delete(type);
+      }
+    };
+  };
+
+  const mounted = host.install(cordisCanvasPlugin, { registerContentBlock });
+  const { rooms } = mounted.exports;
+
+  const disposeCatalog = registerBuiltinRoomPlugins(rooms, {
+    git_gateway: 'GitGatewayRenderer',
+    pdf_viewer: 'PdfViewerRenderer',
+    pi_agent: 'PiAgentRenderer',
+    api_poller: 'ApiPollerRenderer',
+    elyfn_runner: 'ElyfnRunnerRenderer',
+  });
+
+  // 仅注册目录，不预挂载任何卡片
+  assert.equal(mountedBlocks.size, 0);
+  assert.equal(rooms.listCatalogPlugins().length, BUILTIN_BLOCK_SPECS.length);
+
+  // 房间 A 仅启用 git-gateway + pi-agent
+  const scopeA = rooms.activateRoom('room/dev', [
+    { name: 'builtin:git-gateway', enabled: true },
+    { name: 'builtin:pi-agent', enabled: true },
+  ]);
+  assert.ok(scopeA);
+  assert.equal(mountedBlocks.get('git_gateway'), 'GitGatewayRenderer');
+  assert.equal(mountedBlocks.get('pi_agent'), 'PiAgentRenderer');
+  assert.equal(mountedBlocks.has('pdf_viewer'), false);
+
+  // 切换到房间 B（仅启用 pdf-viewer）：房间 A 的 git_gateway 与 pi_agent 必须全部回收
+  const scopeB = rooms.activateRoom('room/docs', [{ name: 'builtin:pdf-viewer', enabled: true }]);
+  assert.ok(scopeB);
+  assert.equal(mountedBlocks.has('git_gateway'), false);
+  assert.equal(mountedBlocks.has('pi_agent'), false);
+  assert.equal(mountedBlocks.get('pdf_viewer'), 'PdfViewerRenderer');
+
+  disposeCatalog();
+  mounted.dispose();
+  assert.equal(mountedBlocks.size, 0);
+});
+
+test('Phase 5: registerAsyncPluginLoader + activateRoomAsync 支持异步懒加载并防快速切房竞态泄漏', async () => {
+  const { CanvasHost } = await import('../src/core/canvasHost');
+  const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
+
+  const host = new CanvasHost();
+  const mounted = host.install(cordisCanvasPlugin);
+  const { rooms } = mounted.exports;
+  const events: string[] = [];
+
+  let resolveSlow!: () => void;
+  const slowGate = new Promise<void>((r) => {
+    resolveSlow = r;
+  });
+
+  rooms.registerAsyncPluginLoader('async-slow-a', async () => {
+    await slowGate;
+    return {
+      name: 'async-slow-a',
+      apply(ctx) {
+        events.push(`mount-a:${ctx.inject('canvas.roomPath')}`);
+        ctx.effect(() => events.push('dispose-a'));
+      },
+    };
+  });
+
+  rooms.registerAsyncPluginLoader('async-fast-b', async () => ({
+    name: 'async-fast-b',
+    apply(ctx) {
+      events.push(`mount-b:${ctx.inject('canvas.roomPath')}`);
+      ctx.effect(() => events.push('dispose-b'));
+    },
+  }));
+
+  // 先发起房间 A 的慢加载，不等其完成立即切到房间 B
+  const pendingA = rooms.activateRoomAsync('room/a', [{ name: 'async-slow-a' }]);
+  const scopeB = await rooms.activateRoomAsync('room/b', [{ name: 'async-fast-b' }]);
+  assert.ok(scopeB);
+  assert.deepEqual(rooms.listActivePlugins(), ['async-fast-b']);
+
+  // 此时房间 A 的异步加载才 resolve：必须被丢弃，不能污染房间 B
+  resolveSlow();
+  const resultA = await pendingA;
+  assert.equal(resultA, null);
+  assert.equal(rooms.getActiveRoom(), 'room/b');
+  assert.deepEqual(events, ['mount-b:room/b']);
+
+  mounted.dispose();
+  assert.deepEqual(events, ['mount-b:room/b', 'dispose-b']);
+});

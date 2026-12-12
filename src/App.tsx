@@ -106,6 +106,8 @@ import { proxyHeaders, waitForAuthSessionReady } from './core/apiClient';
 import { executeHttpButtonAction } from './core/httpButton';
 import { defaultRoomWsUrl, getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from './core/runtimeConfig';
 import { syncActiveRoomCordis } from './plugins/cordisPlugin';
+import { canvasStore } from './store/canvasStore';
+import { normalizeRoomPath } from './core/roomPath';
 import { createSeedBlueprint, spawnStressChunks } from './core/seedBlueprint';
 import {
   BUILTIN_TEMPLATES,
@@ -516,9 +518,10 @@ function HybridCanvasWorkspace() {
       await waitForAuthSessionReady();
       if (!active) return;
       if (hasBackend()) {
-        void refreshClientAuthCapabilities(roomName).then((caps) =>
-          syncActiveRoomCordis(roomName, baseRef.current.cordisPlugins, { canRunPlugins: caps.canRunScripts })
-        );
+        void refreshClientAuthCapabilities(roomName).then((caps) => {
+          canvasStore.setState({ roomName: normalizeRoomPath(roomName), authCapabilities: caps });
+          syncActiveRoomCordis(roomName, baseRef.current.cordisPlugins, { canRunPlugins: caps.canRunScripts });
+        });
       }
       try {
         const resp = await fetch(buildRoomBlueprintUrl(roomName), {
@@ -548,7 +551,9 @@ function HybridCanvasWorkspace() {
   }, [roomName]);
 
   useEffect(() => {
-    syncActiveRoomCordis(roomName, base.cordisPlugins, { canRunPlugins: getClientAuthCapabilities().canRunScripts });
+    const activeCaps = getClientAuthCapabilities();
+    canvasStore.setState({ roomName: normalizeRoomPath(roomName), authCapabilities: activeCaps });
+    syncActiveRoomCordis(roomName, base.cordisPlugins, { canRunPlugins: activeCaps.canRunScripts });
   }, [roomName, base.cordisPlugins]);
 
   // 本地叠加层 300ms 防抖写盘 + beforeunload 刷盘 + BroadcastChannel 跨页签防回环同步

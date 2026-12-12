@@ -337,3 +337,201 @@ test('frontend clientAuthCapabilities state helper defaults and guest readonly t
   assert.equal(getClientAuthCapabilities().canRunScripts, true);
   assert.equal(typeof refreshClientAuthCapabilities, 'function');
 });
+
+test('Phase 1: WS 升级统一校验房间 ACL 与只读访客写帧拦截', async () => {
+  const { default: http } = await import('node:http');
+  const { WebSocket } = await import('ws');
+  const { createAtlasGate } = await import('../server/gate');
+  const { attachRoomServer } = await import('../server/roomServer');
+  const { deriveMemberCookieSecret, issueMemberCookieToken, ATLAS_MEMBER_COOKIE_NAME } = await import('../server/gate/roomPermissions');
+
+  const aliceKey = 'alice-ws-secret-key-999999';
+  const sessionSecret = 'ws-acl-session-secret-999999';
+  const saveKey = 'ws-acl-admin-save-key-999999';
+  const membersJson = JSON.stringify([
+    { id: 'alice', name: 'Alice', key: aliceKey, role: 'member', rooms: ['team-a', 'team-a/*'] },
+    { id: 'viewer1', name: 'Viewer', key: 'viewer-ws-secret-key-999999', role: 'guest', rooms: ['team-a'] },
+  ]);
+
+  const gate = createAtlasGate({
+    noAuth: false,
+    trustProxy: false,
+    trustedProxies: [],
+    corsAllowedOrigins: new Set(),
+    authSessionSecret: sessionSecret,
+    blueprintSaveKey: saveKey,
+    agentApiKey: '',
+    proxyAccessKey: 'proxy-ws-key-999999',
+    proxyApiKey: '',
+    storageFetchKey: saveKey,
+    storageAdminKey: saveKey,
+    proxyRateLimitPerMin: 60,
+    publicReadOnly: true,
+    roomMembersJson: membersJson,
+  });
+
+  const server = http.createServer((_req, res) => {
+    res.statusCode = 404;
+    res.end();
+  });
+  const roomServer = attachRoomServer(server, '/ws', undefined, undefined, undefined, undefined, gate.authorizeWsUpgrade);
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+  try {
+    const memberSecret = deriveMemberCookieSecret(sessionSecret);
+    const aliceToken = issueMemberCookieToken(memberSecret, { memberId: 'alice', name: 'Alice', role: 'member', rooms: ['team-a', 'team-a/*'], tokenVersion: 1 });
+    const viewerToken = issueMemberCookieToken(memberSecret, { memberId: 'viewer1', name: 'Viewer', role: 'guest', rooms: ['team-a'], tokenVersion: 1 });
+    // 1. 匿名游客在 publicReadOnly=true 下可以只读连入 team-a，但发送 upsert_node 会被服务端拦截并返回 error
+    const guestWs = new WebSocket(`ws://127.0.0.1:${port}/ws/team-a?cid=guest-ro`);
+    await new Promise<void>((resolve, reject) => {
+      guestWs.once('open', () => resolve());
+      guestWs.once('error', reject);
+    });
+
+    const guestErrPromise = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout waiting for readOnly error')), 3000);
+      guestWs.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.t === 'error') {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      });
+    });
+
+    guestWs.send(
+      JSON.stringify({
+        t: 'upsert_node',
+        node: { id: 'bad-guest-node', title: 'Should Fail', x: 10, y: 10, width: 100, height: 80, rev: 1, cid: 'guest-ro' },
+      })
+    );
+    const guestErr = await guestErrPromise;
+    assert.equal(guestErr.t, 'error');
+    assert.match(String(guestErr.error || ''), /只读/);
+
+    // 2. publicReadOnly=true 下，Alice 跨房间连接 team-b 会被降级为只读连接，写帧被拒
+    const aliceCrossWs = new WebSocket(`ws://127.0.0.1:${port}/ws/team-b?cid=alice-cross`, {
+      headers: { Cookie: `${ATLAS_MEMBER_COOKIE_NAME}=${aliceToken}` },
+    });
+    await new Promise<void>((resolve, reject) => {
+      aliceCrossWs.once('open', () => resolve());
+      aliceCrossWs.once('error', reject);
+    });
+    const aliceCrossErr = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout waiting for cross-room error')), 3000);
+      aliceCrossWs.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.t === 'error') {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      });
+    });
+    aliceCrossWs.send(
+      JSON.stringify({
+        t: 'upsert_node',
+        node: { id: 'cross-room-node', title: 'Should Fail', x: 0, y: 0, width: 100, height: 80, rev: 1, cid: 'alice-cross' },
+      })
+    );
+    const crossErr = await aliceCrossErr;
+    assert.equal(crossErr.t, 'error');
+    assert.match(String(crossErr.error || ''), /只读/);
+    aliceCrossWs.terminate();
+
+    // 2b. publicReadOnly=false 时，Alice 跨房间 WS 握手直接返回 403，匿名访客返回 401
+    const strictGate = createAtlasGate({
+      noAuth: false,
+      trustProxy: false,
+      trustedProxies: [],
+      corsAllowedOrigins: new Set(),
+      authSessionSecret: sessionSecret,
+      blueprintSaveKey: saveKey,
+      agentApiKey: '',
+      proxyAccessKey: 'proxy-ws-key-999999',
+      proxyApiKey: '',
+      storageFetchKey: saveKey,
+      storageAdminKey: saveKey,
+      proxyRateLimitPerMin: 60,
+      publicReadOnly: false,
+      roomMembersJson: membersJson,
+    });
+    const strictCross = strictGate.authorizeWsUpgrade({
+      url: '/ws/team-b?cid=alice-cross',
+      headers: { cookie: `${ATLAS_MEMBER_COOKIE_NAME}=${aliceToken}` },
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as import('node:http').IncomingMessage);
+    assert.deepEqual(strictCross, { ok: false, status: 403 });
+    const strictGuest = strictGate.authorizeWsUpgrade({
+      url: '/ws/team-a?cid=guest1',
+      headers: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as import('node:http').IncomingMessage);
+    assert.deepEqual(strictGuest, { ok: false, status: 401 });
+
+    // 3. viewer1 连接允许的 team-a 同样处于只读态，写帧被拒
+    const viewerWs = new WebSocket(`ws://127.0.0.1:${port}/ws/team-a?cid=viewer-ro`, {
+      headers: { Cookie: `${ATLAS_MEMBER_COOKIE_NAME}=${viewerToken}` },
+    });
+    await new Promise<void>((resolve, reject) => {
+      viewerWs.once('open', () => resolve());
+      viewerWs.once('error', reject);
+    });
+    const viewerErrPromise = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout waiting for viewer error')), 3000);
+      viewerWs.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.t === 'error') {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      });
+    });
+    viewerWs.send(
+      JSON.stringify({
+        t: 'upsert_node',
+        node: { id: 'bad-viewer-node', title: 'Viewer Fail', x: 0, y: 0, width: 100, height: 80, rev: 1, cid: 'viewer-ro' },
+      })
+    );
+    const viewerErr = await viewerErrPromise;
+    assert.equal(viewerErr.t, 'error');
+    assert.match(String(viewerErr.error || ''), /只读/);
+
+    // 4. Alice 连接自己有权限的 team-a，可以正常写入并广播给在线的 guestWs
+    const broadcastToGuest = new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout waiting for alice broadcast')), 3000);
+      guestWs.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.t === 'upsert_node' && msg.node?.id === 'alice-ok-node') {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      });
+    });
+    const aliceWs = new WebSocket(`ws://127.0.0.1:${port}/ws/team-a?cid=alice-ok`, {
+      headers: { Cookie: `${ATLAS_MEMBER_COOKIE_NAME}=${aliceToken}` },
+    });
+    await new Promise<void>((resolve, reject) => {
+      aliceWs.once('open', () => resolve());
+      aliceWs.once('error', reject);
+    });
+    aliceWs.send(
+      JSON.stringify({
+        t: 'upsert_node',
+        node: { id: 'alice-ok-node', title: 'Alice OK', x: 20, y: 30, width: 120, height: 80, rev: 1, cid: 'alice-ok' },
+      })
+    );
+    const got = await broadcastToGuest;
+    assert.equal((got.node as Record<string, unknown>).id, 'alice-ok-node');
+
+    guestWs.terminate();
+    viewerWs.terminate();
+    aliceWs.terminate();
+  } finally {
+    await roomServer.close();
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

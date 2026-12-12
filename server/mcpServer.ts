@@ -107,7 +107,7 @@ export async function handleMcpJsonRpcRequest(
       result: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'atlas-hybrid-canvas-mcp', version: '0.135.0' },
+        serverInfo: { name: 'atlas-hybrid-canvas-mcp', version: '0.136.0' },
       },
     };
   }

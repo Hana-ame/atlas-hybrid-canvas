@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Puzzle, ShieldAlert, WifiOff } from 'lucide-react';
 import type { emitCanvasEvent, onCanvasEvent } from '../core/canvasHost';
+import { getClientAuthCapabilities } from '../core/runtimeConfig';
 
 export interface EsmPluginSdk {
   nodeId: string;
@@ -178,6 +179,13 @@ export function EsmPluginBlock({
   // 模式 B：纯数据 / JSON API 型插件（直连 /pi/dsh/api/*）
   const loadApiData = useCallback(async () => {
     if (trimmedEntry) return;
+    const authCaps = getClientAuthCapabilities();
+    if (authCaps.probed && !authCaps.canRunScripts) {
+      setJsonData(null);
+      setStatus('blocked');
+      setMessage('当前为只读访客模式，已暂停插件数据请求（请先登录授权）');
+      return;
+    }
     setStatus('loading');
     setMessage('');
     try {

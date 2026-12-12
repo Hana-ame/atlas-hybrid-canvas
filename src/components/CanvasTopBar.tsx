@@ -6,8 +6,10 @@ import React from 'react';
 import { History, LayoutGrid, Plus, Redo2, Save, Search, Undo2, Users } from 'lucide-react';
 import { ConnectedFloatingToolbar, ZoomBadge } from './CanvasChrome';
 import { useCanvasActions, useCanvasUi } from './CanvasWorkspaceContext';
+import { useCanvasStore } from '../store/canvasStore';
 
 export const CanvasTopBar: React.FC = () => {
+  const authCaps = useCanvasStore((s) => s.authCapabilities);
   const {
     templateDrawerOpen,
     templateCount,
@@ -126,14 +128,33 @@ export const CanvasTopBar: React.FC = () => {
             {roomStatus === 'connected' ? '已联机' : '协同'}
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenSaveModal}
-            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700"
-          >
-            <Save className="h-3.5 w-3.5" />
-            保存
-          </button>
+          {(() => {
+            const caps = authCaps;
+            const isReadOnlyGuest = caps.probed && !caps.canPublish;
+            return (
+              <>
+                {isReadOnlyGuest && (
+                  <a
+                    href="/auth"
+                    title="当前为只读访客模式，点击前往登录获取编辑权限"
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
+                  >
+                    只读访客 · 登录
+                  </a>
+                )}
+                <button
+                  type="button"
+                  disabled={isReadOnlyGuest}
+                  title={isReadOnlyGuest ? '只读访客模式：请先通过 /auth 登录后保存发布' : '发布当前蓝图到服务端'}
+                  onClick={onOpenSaveModal}
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存
+                </button>
+              </>
+            );
+          })()}
         </div>
       </div>
 

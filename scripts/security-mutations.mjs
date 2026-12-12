@@ -65,10 +65,10 @@ const MUTANTS = [
       '把「显式 ATLAS_CSP_ENFORCE=false 退回 Report-Only」这条分支砍掉，' +
       '让降级永远不生效。运维以为关掉了强制、实际仍在拦截，一次策略收紧就' +
       '会打挂线上 —— 这是本项目保留 Report-Only 出口的全部意义。' +
-      '（注意：默认值本身已经是 enforce，所以变异必须落在 else 兜底分支上，' +
-      '否则等于没改。）',
-    find: `  else mode = enforce ? 'enforce' : 'report';`,
-    replace: `  else mode = 'enforce';`,
+      '（注意：v135 起默认分支是 off，未配置时不发头；变异必须落在「显式配置」' +
+      '那条分支上，改默认分支等于没改。）',
+    find: `  else if (rawEnforce !== '') mode = enforce ? 'enforce' : 'report';`,
+    replace: `  else if (rawEnforce !== '') mode = 'enforce';`,
     guard: 'must force Report-Only',
   },
   {
@@ -131,6 +131,7 @@ if (base.status !== 0) {
 console.log('  基线绿 ✓\n');
 
 let survivors = 0;
+let skipped = 0;
 for (let i = 0; i < selected.length; i += 1) {
   const m = selected[i];
   console.log(`[${i + 1}/${selected.length}] ${m.id} — ${m.security}`);
@@ -142,7 +143,11 @@ for (let i = 0; i < selected.length; i += 1) {
   const original = rawCsp.replace(/\r\n/g, '\n');
 
   if (!original.includes(m.find)) {
-    console.log('  ⚠️  跳过：find 未命中（代码已变，需重新校准）');
+    // 以前这里是 continue：变异体找不到靶子就静默跳过，覆盖率默默归零、CI 依旧全绿。
+    // 这等于「守卫自己消失了还报通过」，所以现在把跳过也计入失败，逼着重新校准。
+    skipped += 1;
+    console.log('  ❌ SKIPPED — find 未命中（被测代码已变，需重新校准变异体）');
+    console.log('');
     continue;
   }
   const mutatedCsp = original.replace(m.find, m.replace);
@@ -180,5 +185,9 @@ if ((dirty.stdout || '').trim()) {
 console.log('=== 汇总 ===');
 console.log(`  变异体: ${selected.length}`);
 console.log(`  survived: ${survivors}`);
-if (survivors > 0) { console.error(`\n✗ ${survivors} 个变异体存活。`); process.exit(1); }
+console.log(`  skipped:  ${skipped}`);
+if (survivors > 0 || skipped > 0) {
+  console.error(`\n✗ ${survivors} 个变异体存活，${skipped} 个未命中靶子（等于该守卫已失效）。`);
+  process.exit(1);
+}
 console.log('\n✓ 所有变异体都被杀死。');

@@ -34,7 +34,7 @@ import {
   type RoomAction,
   type RoomPermissionRegistry,
 } from './roomPermissions';
-import { normalizeRoomPath } from '../../src/core/roomPath';
+import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../../src/core/roomPath';
 
 export interface AtlasGateConfig {
   noAuth: boolean;
@@ -52,6 +52,10 @@ export interface AtlasGateConfig {
   publicReadOnly: boolean;
   roomMembersJson: string;
 }
+
+export type WsUpgradeDecision =
+  | { ok: true; clientIp: string; readOnly?: boolean; actor?: string }
+  | { ok: false; status: 401 | 403 };
 
 export interface AtlasGate {
   readonly enabled: boolean;
@@ -74,7 +78,7 @@ export interface AtlasGate {
   readonly requireStorageUploadAuth: express.RequestHandler;
   readonly requireStorageFetchAuth: express.RequestHandler;
   readonly requireStorageReadAuth: express.RequestHandler;
-  readonly authorizeWsUpgrade: (req: import('node:http').IncomingMessage) => { ok: true; clientIp: string } | { ok: false; status: 401 | 403 };
+  readonly authorizeWsUpgrade: (req: import('node:http').IncomingMessage) => WsUpgradeDecision;
   readonly resolveApiCoreSaveKey: () => string;
   readonly applyNoAuthHeaders: (headers: Record<string, string>) => void;
   readonly applyAuthCookieHeaders: (req: express.Request, headers: Record<string, string>) => void;
@@ -189,9 +193,12 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
   };
 
 
+  const wsSaveCookieSecret = deriveSaveCookieSecret(config.blueprintSaveKey);
+  const wsMemberCookieSecret = deriveMemberCookieSecret(config.authSessionSecret || config.blueprintSaveKey);
+
   const authorizeWsUpgrade = (
     req: import('node:http').IncomingMessage
-  ): { ok: true; clientIp: string } | { ok: false; status: 401 | 403 } => {
+  ): WsUpgradeDecision => {
     const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
     const origin = String(rawOrigin || '').trim();
     if (origin) {
@@ -210,23 +217,75 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
       headers: req.headers as Record<string, unknown>,
     });
     if (config.noAuth) {
-      return { ok: true, clientIp };
+      return { ok: true, clientIp, readOnly: false, actor: 'no-auth' };
     }
+
+    let targetRoom = 'default';
+    try {
+      const parsedUrl = new URL(req.url || '/', 'http://localhost');
+      const extracted = extractRoomPathFromWsPathname(
+        parsedUrl.pathname,
+        '/ws',
+        parsedUrl.searchParams.get('room')
+      );
+      if (extracted.matched && extracted.roomPath) {
+        targetRoom = extracted.roomPath;
+      }
+    } catch {
+      targetRoom = 'default';
+    }
+
+    const cookieHeader = Array.isArray(req.headers.cookie) ? req.headers.cookie.join('; ') : req.headers.cookie;
+    const headerSaveKey = Array.isArray(req.headers['x-blueprint-save-key'])
+      ? req.headers['x-blueprint-save-key'][0]
+      : req.headers['x-blueprint-save-key'];
+    if (headerSaveKey && config.blueprintSaveKey && verifyTimingSafeKey(config.blueprintSaveKey, String(headerSaveKey).trim())) {
+      return { ok: true, clientIp, readOnly: false, actor: 'admin' };
+    }
+
+    const saveCookieToken = parseCookieValue(cookieHeader, ATLAS_SAVE_COOKIE_NAME).trim();
+    if (wsSaveCookieSecret && saveCookieToken && verifySignedSessionToken(wsSaveCookieSecret, saveCookieToken).valid) {
+      return { ok: true, clientIp, readOnly: false, actor: 'admin' };
+    }
+
+    if (wsMemberCookieSecret) {
+      const member = roomPermissions.resolveMemberFromCookie(wsMemberCookieSecret, cookieHeader);
+      if (member) {
+        const identity: ResolvedRoomIdentity = {
+          role: member.role,
+          memberId: member.memberId,
+          name: member.name,
+          rooms: member.rooms,
+          source: 'member_cookie',
+        };
+        if (targetRoom !== '__rpc__') {
+          const canRead = evaluateRoomPermission(identity, targetRoom, 'read', { publicReadOnly: config.publicReadOnly });
+          if (!canRead) {
+            return { ok: false, status: 403 };
+          }
+          const canWrite = evaluateRoomPermission(identity, targetRoom, 'write', { publicReadOnly: config.publicReadOnly });
+          return { ok: true, clientIp, readOnly: !canWrite, actor: `member:${member.memberId}` };
+        }
+        return { ok: true, clientIp, readOnly: member.role === 'guest', actor: `member:${member.memberId}` };
+      }
+    }
+
     const headerToken = Array.isArray(req.headers['x-proxy-token'])
       ? req.headers['x-proxy-token'][0]
       : req.headers['x-proxy-token'];
-    const cookieToken = parseCookieValue(req.headers.cookie, 'atlas_session');
+    const cookieToken = parseCookieValue(cookieHeader, 'atlas_session');
     const subprotocolToken = extractWsSubprotocolToken(req.headers['sec-websocket-protocol']);
     const providedToken = String(headerToken || cookieToken || subprotocolToken || '').trim();
-    const hasValidSession =
-      !config.authSessionSecret ||
-      (Boolean(providedToken) && verifySignedSessionToken(config.authSessionSecret, providedToken).valid);
-    const hasMemberCookie = Boolean(parseCookieValue(req.headers.cookie, ATLAS_MEMBER_COOKIE_NAME));
-    const hasSaveCookie = Boolean(parseCookieValue(req.headers.cookie, ATLAS_SAVE_COOKIE_NAME));
-    if (!hasValidSession && !hasMemberCookie && !hasSaveCookie && !config.publicReadOnly) {
-      return { ok: false, status: 401 };
+    if (!config.authSessionSecret) {
+      return { ok: true, clientIp, readOnly: false };
     }
-    return { ok: true, clientIp };
+    if (providedToken && verifySignedSessionToken(config.authSessionSecret, providedToken).valid) {
+      return { ok: true, clientIp, readOnly: false, actor: 'session' };
+    }
+    if (config.publicReadOnly) {
+      return { ok: true, clientIp, readOnly: true, actor: 'guest' };
+    }
+    return { ok: false, status: 401 };
   };
 
   // Single kill-switch: ATLAS_NO_AUTH=true installs a pure Noop gate.
@@ -646,7 +705,7 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
 export function createDefaultWsUpgradeAuthorizer(opts: {
   verifyToken?: (token: string) => boolean;
   env?: NodeJS.ProcessEnv;
-} = {}): (req: import('node:http').IncomingMessage) => { ok: true; clientIp: string } | { ok: false; status: 401 | 403 } {
+} = {}): (req: import('node:http').IncomingMessage) => WsUpgradeDecision {
   const env = opts.env ?? process.env;
   return (req) => {
     const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;

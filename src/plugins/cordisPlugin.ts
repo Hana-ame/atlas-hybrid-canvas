@@ -12,6 +12,7 @@
  * - 卸载 `cordisCanvasPlugin` 时，会按逆序自动卸载所有房间作用域与子插件，且绝不影响 Canvas 本体与其他非 Cordis 原生插件。
  */
 
+export type { Disposer } from '../core/canvasHost';
 import {
   canvasHost,
   type CanvasEventMap,
@@ -348,10 +349,12 @@ export interface ActivateRoomOptions {
 export class RoomCordisManager {
   private readonly rootCtx: CordisContext;
   private readonly catalog = new Map<string, CordisPlugin<Record<string, unknown>>>();
+  private readonly asyncLoaders = new Map<string, () => Promise<CordisPlugin<Record<string, unknown>>>>();
   private readonly roomBindings = new Map<string, RoomCordisPluginRegistration[]>();
   private activeRoom: string | null = null;
   private activeScope: CordisContext | null = null;
   private activePluginNames: string[] = [];
+  private activationSeq = 0;
 
   constructor(rootCtx: CordisContext) {
     this.rootCtx = rootCtx;
@@ -370,6 +373,27 @@ export class RoomCordisManager {
         this.catalog.delete(key);
       }
     };
+  }
+
+  /** 注册按需懒加载的异步插件工厂（支持动态 `import()` 按房加载重型模块）。 */
+  registerAsyncPluginLoader<TConfig = Record<string, unknown>>(
+    name: string,
+    loader: () => Promise<CordisPlugin<TConfig>>
+  ): Disposer {
+    const key = String(name || '').trim();
+    if (!key) throw new Error('Async plugin loader name must be non-empty');
+    const wrapped = loader as () => Promise<CordisPlugin<Record<string, unknown>>>;
+    this.asyncLoaders.set(key, wrapped);
+    return () => {
+      if (this.asyncLoaders.get(key) === wrapped) {
+        this.asyncLoaders.delete(key);
+      }
+    };
+  }
+
+  /** 列出当前所有已注册的同步与异步插件目录名称。 */
+  listCatalogPlugins(): string[] {
+    return Array.from(new Set([...this.catalog.keys(), ...this.asyncLoaders.keys()])).sort();
   }
 
   /** 为指定房间设置专属的 Cordis 插件列表（覆盖该房间原有代码级绑定）。 */
@@ -398,6 +422,7 @@ export class RoomCordisManager {
     blueprintPlugins?: readonly RoomCordisPluginEntry[] | null,
     opts?: ActivateRoomOptions
   ): CordisContext | null {
+    this.activationSeq += 1;
     const norm = normalizeRoomPath(roomPath);
     if (this.activeScope) {
       this.activeScope.dispose();
@@ -447,6 +472,82 @@ export class RoomCordisManager {
     return scope;
   }
 
+  /**
+   * 异步激活房间插件作用域：支持先执行 `registerAsyncPluginLoader` 注册的懒加载插件，
+   * 并在快速切房时通过 `activationSeq` 自动丢弃已过期的异步加载结果，杜绝跨房泄漏。
+   */
+  async activateRoomAsync(
+    roomPath: string,
+    blueprintPlugins?: readonly RoomCordisPluginEntry[] | null,
+    opts?: ActivateRoomOptions
+  ): Promise<CordisContext | null> {
+    const seq = ++this.activationSeq;
+    const norm = normalizeRoomPath(roomPath);
+    if (this.activeScope) {
+      this.activeScope.dispose();
+      this.activeScope = null;
+    }
+    this.activeRoom = norm;
+    this.activePluginNames = [];
+
+    if (this.rootCtx.isDisposed || opts?.canRunPlugins === false) {
+      return null;
+    }
+
+    const combined: RoomCordisPluginRegistration[] = [
+      ...(this.roomBindings.get(norm) ?? []),
+      ...(Array.isArray(blueprintPlugins) ? blueprintPlugins : []),
+    ];
+    if (combined.length === 0) {
+      return null;
+    }
+
+    const resolved: Array<{ name: string; plugin: CordisPlugin<Record<string, unknown>>; config: Record<string, unknown> }> = [];
+    const seen = new Set<string>();
+
+    for (const entry of combined) {
+      if (!entry || entry.enabled === false) continue;
+      if ('plugin' in entry && entry.plugin) {
+        const plug = entry.plugin;
+        const pName = String(plug.name || 'anonymous-cordis-plugin');
+        if (seen.has(pName)) continue;
+        seen.add(pName);
+        resolved.push({ name: pName, plugin: plug, config: entry.config ?? {} });
+      } else if ('name' in entry && typeof entry.name === 'string') {
+        const pName = entry.name.trim();
+        if (!pName || seen.has(pName)) continue;
+        let plug = this.catalog.get(pName);
+        if (!plug) {
+          const loader = this.asyncLoaders.get(pName);
+          if (loader) {
+            plug = await loader();
+            if (seq !== this.activationSeq || this.rootCtx.isDisposed) {
+              return null;
+            }
+            this.catalog.set(pName, plug);
+          }
+        }
+        if (!plug) continue;
+        seen.add(pName);
+        resolved.push({ name: pName, plugin: plug, config: entry.config ?? {} });
+      }
+    }
+
+    if (seq !== this.activationSeq || this.rootCtx.isDisposed || resolved.length === 0) {
+      return null;
+    }
+
+    const scope = this.rootCtx.createRoomScope(norm);
+    this.activeScope = scope;
+    const mountedNames: string[] = [];
+    for (const item of resolved) {
+      scope.plugin(item.plugin, item.config);
+      mountedNames.push(item.name);
+    }
+    this.activePluginNames = mountedNames;
+    return scope;
+  }
+
   getActiveRoom(): string | null {
     return this.activeRoom;
   }
@@ -460,6 +561,7 @@ export class RoomCordisManager {
   }
 
   dispose(): void {
+    this.activationSeq += 1;
     if (this.activeScope) {
       this.activeScope.dispose();
       this.activeScope = null;

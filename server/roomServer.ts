@@ -28,7 +28,7 @@ import {
   type VersionedRecord,
 } from '../src/core/boundarySchemas';
 import { beats, mergeRecordFieldsLWW } from '../src/core/crdt';
-import { createDefaultWsUpgradeAuthorizer } from './gate';
+import { createDefaultWsUpgradeAuthorizer, type WsUpgradeDecision } from './gate';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/rpcBinaryFrame';
 
 export type { RpcRequestFrame, RpcResponseFrame };
@@ -41,6 +41,8 @@ interface Member {
   socket: WebSocket;
   cid: ClientId;
   alive: boolean;
+  readOnly: boolean;
+  actor?: string;
 }
 
 interface Room {
@@ -193,7 +195,7 @@ export function attachRoomServer(
   _persistDir?: string,
   verifyToken?: (token: string) => boolean,
   getRoomStore?: (roomName: string) => RoomBlueprintStore,
-  authorizeWsUpgrade?: (req: IncomingMessage) => { ok: true; clientIp: string } | { ok: false; status: 401 | 403 }
+  authorizeWsUpgrade?: (req: IncomingMessage) => WsUpgradeDecision
 ): RoomServerHandle {
   const rooms = new Map<RoomPath, Room>();
   const states = new Map<RoomPath, RoomState>();
@@ -281,7 +283,12 @@ export function attachRoomServer(
     if (room.members.size === 0) idleSince.set(room.name, Date.now());
   }
 
-  function join(roomName: RoomPath, socket: WebSocket, cid: ClientId): Room | null {
+  function join(
+    roomName: RoomPath,
+    socket: WebSocket,
+    cid: ClientId,
+    opts?: { readOnly?: boolean; actor?: string }
+  ): Room | null {
     let room = rooms.get(roomName);
     if (!room) {
       if (rooms.size >= MAX_ROOMS) return null;
@@ -290,7 +297,13 @@ export function attachRoomServer(
       if (!states.has(roomName)) states.set(roomName, new RoomState());
     }
     if (room.members.size >= MAX_MEMBERS_PER_ROOM) return null;
-    room.members.set(socket, { socket, cid, alive: true });
+    room.members.set(socket, {
+      socket,
+      cid,
+      alive: true,
+      readOnly: Boolean(opts?.readOnly),
+      actor: opts?.actor,
+    });
     idleSince.delete(roomName);
     return room;
   }
@@ -314,7 +327,8 @@ export function attachRoomServer(
 
     // 用闭包里的 room 实例而不是 rooms.get(roomName)：
     // 房间可能因成员全走而被销毁、随后同名新房间重建，此时旧 socket 的消息不应打进新房。
-    if (!room.members.has(socket)) {
+    const currentMember = room.members.get(socket);
+    if (!currentMember) {
       send(socket, { t: 'error', error: '尚未加入房间' });
       return;
     }
@@ -330,6 +344,20 @@ export function attachRoomServer(
       return;
     }
     const msg = parsed.message;
+
+    if (
+      currentMember.readOnly &&
+      (msg.t === 'state' ||
+        msg.t === 'upsert_node' ||
+        msg.t === 'upsert_ann' ||
+        msg.t === 'upsert_edge' ||
+        msg.t === 'delete_node' ||
+        msg.t === 'delete_ann' ||
+        msg.t === 'delete_edge')
+    ) {
+      send(socket, { t: 'error', error: '只读连接无权修改房间状态' });
+      return;
+    }
 
     switch (msg.t) {
       case 'state': {
@@ -504,7 +532,7 @@ export function attachRoomServer(
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const room = join(roomName, ws, cid);
+      const room = join(roomName, ws, cid, { readOnly: decision.readOnly, actor: decision.actor });
       if (!room) {
         try {
           ws.send(JSON.stringify({ t: 'error', error: '房间已满或达到房间数量上限' }));
