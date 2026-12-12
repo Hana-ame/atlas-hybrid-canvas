@@ -367,13 +367,12 @@ test('Worker sandbox executes ZONE H e.g. widgets (tab switch, onChange, onValid
   assert.equal(onChangeRes.ok, true, String(onChangeRes.error || ''));
   assert.equal((onChangeRes.updatedVars as Record<string, unknown>).sum, 45);
 
-  const edgeNode = bp.nodes['eg-edge-channel'];
   const edgeSendRes = await runWorkerBootstrapInNode({
-    code: edgeNode.script,
-    initialVars: edgeNode.defaultVars,
-    selfEntity: { id: edgeNode.id, title: edgeNode.title, label: edgeNode.title, body: '', x: edgeNode.x, y: edgeNode.y, width: edgeNode.width, height: edgeNode.height, color: edgeNode.color, vars: edgeNode.defaultVars },
+    code: `on('sendEdge', () => { const edge = (vars.output || [])[0]; if (!edge) return; edge.msg = { ok: 1 }; edge.flag = true; edge.dashed = true; });`,
+    initialVars: {},
+    selfEntity: { id: 'edge-channel-inline', title: 'Edge Channel', label: 'Edge Channel', body: '', x: 0, y: 0, width: 320, height: 200, color: '#0F766E', vars: {} },
     peers: {},
-    edges: [{ id: 'e-demo', source: edgeNode.id, target: 'dst', sourceHandle: 'out-1', targetHandle: 'in-1' }],
+    edges: [{ id: 'e-demo', source: 'edge-channel-inline', target: 'dst', sourceHandle: 'out-1', targetHandle: 'in-1' }],
     trigger: { kind: 'click', buttonId: 'sendEdge' },
   });
   assert.equal(edgeSendRes.ok, true, String(edgeSendRes.error || ''));

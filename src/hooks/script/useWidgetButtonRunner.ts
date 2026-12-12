@@ -13,6 +13,7 @@ import {
 } from '../../core/scriptSandbox';
 import { executeHttpButtonAction } from '../../core/net/httpButton';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
+import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import type { BlueprintEdge, EffectiveBlueprintNode, WidgetButtonSpec } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
 
@@ -47,6 +48,14 @@ export function useWidgetButtonRunner(
   const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec) => {
     const entity = effectiveNodesRef.current[nodeId];
     if (!entity) return;
+    const caps = getClientAuthCapabilities();
+    const zoneAccess = evaluateZoneAccess(entity, ctx.baseRef.current.annotations, {
+      role: caps.probed && !caps.canPublish ? 'guest' : 'member',
+    });
+    if (!zoneAccess.canRun) {
+      setStatusLog('该分区已对你加运行锁（run lock），无权运行此节点');
+      return;
+    }
     const key = `${nodeId}:${btn.id}`;
     setBusyButtonKey(key);
 

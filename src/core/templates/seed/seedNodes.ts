@@ -1425,27 +1425,16 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
       height: 285,
       title: 'e.g. textarea + onChange + onValidateConnect + broadcast',
     }),
-    'eg-edge-channel': nodeFromBuiltinTemplate('tpl-edge-channel-demo', 'eg-edge-channel', 40, 2080, {
-      width: 435,
-      height: 230,
-      title: 'e.g. 边通道 vars.input / vars.output 状态流',
-    }),
-    'eg-api-poller': nodeFromBuiltinTemplate('tpl-api-poller', 'eg-api-poller', 40, 2335, {
-      width: 435,
-      height: 325,
-      title: 'e.g. API 轮询抓取器（api_poller）',
-      defaultVarsPatch: { pollUrl: '/api/health', pollJsonPath: 'status', pollIntervalSec: 15 },
-    }),
     'eg-git-gateway': nodeFromBuiltinTemplate('tpl-git-gateway', 'eg-git-gateway', 40, 2685, {
       width: 435,
       height: 380,
       title: 'e.g. git-gateway 仓库看板（git_gateway）',
     }),
-    'eg-elyfn-runner': nodeFromBuiltinTemplate('tpl-elyfn-runner', 'eg-elyfn-runner', 40, 3090, {
+    'eg-fetch-card': nodeFromBuiltinTemplate('tpl-fetch', 'eg-fetch-card', 40, 3090, {
       width: 435,
-      height: 355,
-      title: 'e.g. elyfn 函数调用卡（elyfn_runner）',
-      defaultVarsPatch: { fnSelected: 'setup/check-pi-env', fnPayload: '{"dryRun": true}' },
+      height: 330,
+      title: 'e.g. Fetch HTTP 调用卡（调用 /fn）',
+      defaultVarsPatch: { fetchUrl: '/fn/setup/check-pi-env', fetchBody: '{"dryRun": true}' },
     }),
     'eg-pi-agent': nodeFromBuiltinTemplate('tpl-pi-agent', 'eg-pi-agent', 40, 3515, {
       width: 435,

@@ -1,3 +1,4 @@
+import type { ZoneAccessFlags, ZoneAclPolicy } from './types';
 /**
  * @file boundarySchemas.ts
  * @description 零外部依赖的集中式边界 Schema 解析器（Single Source of Truth）。
@@ -498,6 +499,7 @@ export interface CreateAnnotationOp {
   bgOpacity?: number;
   weight?: 'normal' | 'bold';
   nonInteractive?: boolean;
+  acl?: ZoneAclPolicy;
 }
 
 export interface UpdateAnnotationOp {
@@ -515,6 +517,7 @@ export interface UpdateAnnotationOp {
   bgOpacity?: number;
   weight?: 'normal' | 'bold';
   nonInteractive?: boolean;
+  acl?: ZoneAclPolicy;
 }
 
 export interface DeleteAnnotationOp {
@@ -618,6 +621,33 @@ function readOptionalControlPoints(raw: unknown): Array<{ x: number; y: number }
 
 function readAnnotationKind(raw: unknown): AnnotationKind | undefined {
   return raw === 'text' || raw === 'image' ? raw : undefined;
+}
+
+function readOptionalZoneAcl(raw: unknown): ZoneAclPolicy | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const readFlags = (v: unknown): ZoneAccessFlags | undefined => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const f = v as Record<string, unknown>;
+    const out: ZoneAccessFlags = {};
+    if (typeof f.read === 'boolean') out.read = f.read;
+    if (typeof f.write === 'boolean') out.write = f.write;
+    if (typeof f.run === 'boolean') out.run = f.run;
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+  const policy: ZoneAclPolicy = {};
+  const def = readFlags(obj.default);
+  if (def) policy.default = def;
+  if (obj.users && typeof obj.users === 'object' && !Array.isArray(obj.users)) {
+    const users: Record<string, ZoneAccessFlags> = {};
+    for (const [k, v] of Object.entries(obj.users as Record<string, unknown>)) {
+      if (!k || k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const flags = readFlags(v);
+      if (flags) users[k.slice(0, 64)] = flags;
+    }
+    if (Object.keys(users).length > 0) policy.users = users;
+  }
+  return policy.default || policy.users ? policy : undefined;
 }
 
 function readAnnotationWeight(raw: unknown): 'normal' | 'bold' | undefined {
@@ -741,6 +771,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           bgOpacity: readOptionalNumber(raw, 'bgOpacity'),
           weight: readAnnotationWeight(raw.weight),
           nonInteractive: readOptionalBoolean(raw, 'nonInteractive'),
+          acl: readOptionalZoneAcl(raw.acl),
         },
       };
 
@@ -762,6 +793,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           bgOpacity: readOptionalNumber(raw, 'bgOpacity'),
           weight: readAnnotationWeight(raw.weight),
           nonInteractive: readOptionalBoolean(raw, 'nonInteractive'),
+          acl: readOptionalZoneAcl(raw.acl),
         },
       };
 

@@ -129,9 +129,7 @@ test('createSeedBlueprint() and BUILTIN_TEMPLATES cover all ZONE H e.g. widgets'
     'eg-all-in-one',
     'eg-markdown-buttons',
     'eg-reactive-onchange',
-    'eg-edge-channel',
-    'eg-api-poller',
-    'eg-elyfn-runner',
+    'eg-fetch-card',
     'eg-git-gateway',
     'eg-pi-agent',
   ];
@@ -139,9 +137,9 @@ test('createSeedBlueprint() and BUILTIN_TEMPLATES cover all ZONE H e.g. widgets'
     assert.ok(bp.nodes[id], `Missing ZONE H e.g. node: ${id}`);
   }
   assert.ok(bp.annotations['ann-zone-examples'], 'Missing ZONE H annotation');
-  assert.ok(bp.edges['edge-eg-elyfn-pi'], 'Missing ZONE H elyfn->pi edge');
+  assert.ok(bp.edges['edge-eg-fetch-pi'], 'Missing ZONE H elyfn->pi edge');
 
-  for (const tplId of ['tpl-usage-cheatsheet', 'tpl-reactive-onchange', 'tpl-edge-channel-demo']) {
+  for (const tplId of ['tpl-usage-cheatsheet', 'tpl-reactive-onchange']) {
     assert.ok(BUILTIN_TEMPLATES.some((t) => t.id === tplId), `Missing template: ${tplId}`);
   }
 });

@@ -43,10 +43,10 @@ const sections = {
       ].join('\n')
     },
     {
-      title: '4) 工程服务块：轮询 / elyfn / Git / Pi Agent',
+      title: '4) 工程服务块：Fetch / 轮询 / Git / Pi Agent',
       code: [
         "{ type: 'api_poller', id: 'ap', bindUrl: 'pollUrl', bindJsonPath: 'status' }",
-        "{ type: 'elyfn_runner', id: 'fn', bindSelectedFn: 'fnSelected', bindPayload: 'fnPayload' }",
+        "{ type: 'api_poller', id: 'fetch', bindUrl: 'fetchUrl', bindJsonPath: 'fetchPath' }",
         "{ type: 'git_gateway', id: 'gg', bindSelectedRepo: 'gitRepo', bindTab: 'gitTab' }",
         "{ type: 'pi_agent', id: 'pi', bindBaseUrl: 'piBaseUrl' }"
       ].join('\n')

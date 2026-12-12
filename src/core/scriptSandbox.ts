@@ -441,13 +441,15 @@ export async function runInIsolatedWorker(
         try { return JSON.parse(JSON.stringify(v)); } catch { return v; }
       };
       const sortPortKey = (p) => String(p || '');
+      const explicitFlagChannels = new WeakSet();
       const buildChannelList = (dir) =>
         edgeList
           .filter((e) => (dir === 'out' ? e.source === ctx.entity.id : e.target === ctx.entity.id))
           .sort((a, b) => sortPortKey(dir === 'out' ? a.sourceHandle : a.targetHandle).localeCompare(sortPortKey(dir === 'out' ? b.sourceHandle : b.targetHandle)))
           .map((e) => {
             const port = dir === 'out' ? (e.sourceHandle || 'out-1') : (e.targetHandle || 'in-1');
-            return {
+            let flagVal = Boolean(e.flag);
+            const ch = {
               edgeId: e.id,
               port,
               name: e.name !== undefined ? String(e.name) : port,
@@ -456,10 +458,16 @@ export async function runInIsolatedWorker(
               color: e.color || '',
               width: typeof e.width === 'number' ? e.width : undefined,
               msg: cloneChannelVal(e.msg),
-              flag: Boolean(e.flag),
               seq: Number(e.seq || 0),
               peerId: dir === 'out' ? e.target : e.source,
             };
+            Object.defineProperty(ch, 'flag', {
+              enumerable: true,
+              configurable: true,
+              get: () => flagVal,
+              set: (v) => { flagVal = Boolean(v); explicitFlagChannels.add(ch); },
+            });
+            return ch;
           });
       const initialEdgeSnap = Object.create(null);
       for (const e of edgeList) {
@@ -483,6 +491,29 @@ export async function runInIsolatedWorker(
           const next = (Number(vars[key]) || 0) + Number(delta);
           vars[key] = Math.round(next * 1000) / 1000;
           return vars[key];
+        },
+        evalJs: (src, scope) => {
+          const body = String(src || '').trim();
+          if (!body) return undefined;
+          // 这里的源码在 worker 内才被 `new Function` 编译，外层 validateScriptSafety
+          // 看不见它 —— 不补这道检查，`lib.evalJs('return this')` 就能拿到 worker 全局，
+          // 把 BLOCKED_TOKENS 的 self / globalThis 封禁整条绕过。
+          if (body.length > 4096) throw new Error('evalJs 源码超过 4KB 上限');
+          const bannedTokens = [
+            'self', 'globalThis', 'window', 'document', 'importScripts', 'fetch',
+            'XMLHttpRequest', 'WebSocket', 'postMessage', 'Function', 'constructor',
+            'getPrototypeOf', 'setPrototypeOf', '__proto__', 'prototype', 'eval', 'import',
+          ];
+          for (const token of bannedTokens) {
+            if (new RegExp('\\b' + token + '\\b').test(body)) {
+              throw new Error('evalJs 拒绝执行：禁止使用 ' + token);
+            }
+          }
+          const keys = scope && typeof scope === 'object' ? Object.keys(scope) : [];
+          const vals = keys.map((k) => scope[k]);
+          const FnCtor = Object.getPrototypeOf(function () {}).constructor;
+          const wrapped = /\breturn\b/.test(body) ? body : ('return (' + body + ');');
+          return new FnCtor(...keys, wrapped)(...vals);
         },
       };
       const canvas = {
@@ -869,7 +900,8 @@ export async function runInIsolatedWorker(
             const widthChanged = nextWidth !== prev.width;
             if (!msgChanged && !flagChanged && !tagChanged && !nameChanged && !dashedChanged && !colorChanged && !widthChanged) continue;
             // 若脚本改了 msg 但没显式改 flag，自动把 flag 置 true；若显式设 flag = false 则尊重之
-            const nextFlag = flagChanged ? Boolean(ch.flag) : (msgChanged ? true : Boolean(ch.flag));
+            const flagExplicit = explicitFlagChannels.has(ch);
+            const nextFlag = (flagChanged || flagExplicit) ? Boolean(ch.flag) : (msgChanged ? true : Boolean(ch.flag));
             const op = {
               edgeId: String(ch.edgeId),
               msg: cloneChannelVal(ch.msg),

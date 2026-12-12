@@ -48,6 +48,7 @@ export interface WidgetNodeData extends Record<string, unknown> {
   widgetHistoryLoading: boolean;
   busyButtonKey: string | null;
   mediaActive?: boolean;
+  zoneAccess?: { canRead: boolean; canWrite: boolean; canRun: boolean; matchedZoneIds?: string[] };
 }
 
 /** Computes target horizontal scrollLeft when dragging the single-line vars bar. */
@@ -93,7 +94,11 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
     widgetHistoryLoading,
     busyButtonKey,
     mediaActive = true,
+    zoneAccess,
   } = data as WidgetNodeData;
+  const canZoneRead = zoneAccess ? zoneAccess.canRead : true;
+  const canZoneWrite = zoneAccess ? zoneAccess.canWrite : true;
+  const canZoneRun = zoneAccess ? zoneAccess.canRun : true;
 
   // 默认单击/按住整卡可拖动，双击标题或正文才进入编辑态！
   const [editingTitle, setEditingTitle] = useState(false);
@@ -174,7 +179,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
       }}
     >
       <SmartNodeResizer
-        isVisible={Boolean(selected) && !entity.locked}
+        isVisible={Boolean(selected) && !entity.locked && canZoneWrite}
         minWidth={220}
         minHeight={120}
         lineClassName="!border-blue-500"
@@ -252,10 +257,18 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
           className="flex min-w-0 flex-1 items-center gap-1.5"
           onDoubleClick={(e) => {
             e.stopPropagation();
-            setEditingTitle(true);
+            if (canZoneWrite) setEditingTitle(true);
           }}
           title="按住拖动 · 双击编辑标题"
         >
+          {(!canZoneWrite || !canZoneRun) && (
+            <span
+              className="shrink-0 select-none rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"
+              title="当前节点受分区权限锁限制"
+            >
+              🔒{!canZoneWrite ? '写' : ''}{!canZoneRun ? '跑' : ''}
+            </span>
+          )}
           {entity.category && (
             <span
               className="shrink-0 select-none rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white"
@@ -322,11 +335,11 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
             </button>
             <button
               type="button"
-              disabled={Boolean(entity.locked)}
-              title={entity.locked ? '已锁定，解锁后可删除' : '删除控件'}
+              disabled={Boolean(entity.locked) || !canZoneWrite}
+              title={!canZoneWrite ? '分区写锁已开启，当前用户不可删除' : (entity.locked ? '已锁定，解锁后可删除' : '删除控件')}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!entity.locked) onDeleteNode(entity.id);
+                if (!entity.locked && canZoneWrite) onDeleteNode(entity.id);
               }}
               className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-25"
             >
@@ -392,7 +405,13 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
             : 'nowheel flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5'
         }
       >
-        {hasScriptContents ? (
+        {!canZoneRead ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-amber-300/80 bg-amber-50/70 px-3 py-4 text-center text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200">
+            <Lock className="h-4 w-4" />
+            <div className="font-semibold">分区读锁已启用</div>
+            <div className="text-[11px] opacity-80">当前用户无权查看此区域卡片内容</div>
+          </div>
+        ) : hasScriptContents ? (
           <CanvasErrorBoundary variant="node" label={entity.title}>
             <div className={isImmersiveMedia ? 'flex min-h-0 flex-1 flex-col' : 'flex flex-col gap-2'}>
               {flowItems.map((item, idx) =>
@@ -427,7 +446,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               <div
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  setEditingBody(true);
+                  if (canZoneWrite) setEditingBody(true);
                 }}
                 title="按住拖动 · 双击编辑正文（支持 - [] / - [ ] / - [x] 复选框）"
                 className="min-h-[36px] shrink-0 select-none break-words rounded px-0.5 py-0.5 text-xs leading-relaxed text-slate-600 hover:bg-slate-50/70"

@@ -48,13 +48,6 @@ export const BUILTIN_BLOCK_SPECS: readonly BuiltinBlockPluginSpec[] = [
     category: 'data',
     description: '定时轮询外部 JSON 接口并驱动画布节点变量的监控卡片',
   },
-  {
-    pluginName: 'builtin:elyfn-runner',
-    blockType: 'elyfn_runner',
-    displayName: 'Elyfn Runner',
-    category: 'runtime',
-    description: '轻量函数/工作流执行器与结果回显卡片',
-  },
 ] as const;
 
 export interface BuiltinBlockPluginConfig {
@@ -127,7 +120,6 @@ export function registerBuiltinAsyncRoomPlugins(
     pdf_viewer: () => import('../canvas/blocks/media/PdfViewerBlock').then((m) => m.PdfViewerBlock),
     pi_agent: () => import('../canvas/blocks/integrations/PiAgentBlock').then((m) => m.PiAgentBlock),
     api_poller: () => import('../canvas/blocks/integrations/ApiPollerBlock').then((m) => m.ApiPollerBlock),
-    elyfn_runner: () => import('../canvas/blocks/integrations/ElyfnRunnerBlock').then((m) => m.ElyfnRunnerBlock),
   };
   const disposers: Disposer[] = [];
   for (const spec of BUILTIN_BLOCK_SPECS) {

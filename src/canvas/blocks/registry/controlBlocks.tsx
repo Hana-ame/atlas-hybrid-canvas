@@ -40,7 +40,7 @@ export const CONTROL_BLOCK_RENDERERS: {
     );
   },
 
-  pad2d: (block, { entity, idx, onPad2DChange, onPad2DCommit, onScriptInputChange }) => {
+  pad2d: (block, { entity, idx, onPad2DChange, onPad2DCommit, onScriptInputChange, onBatchUpdateVars, onRunScriptClick }) => {
     const bindX = block.bindX || `${block.id}X`;
     const bindY = block.bindY || `${block.id}Y`;
     const rawX = entity.effectiveVars?.[bindX];

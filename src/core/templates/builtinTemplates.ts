@@ -14,128 +14,94 @@ import {
 
 export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
   {
-    id: 'tpl-semantic-source',
-    name: '语义出口源卡 (出口1 → edge.name)',
-    description: '设置 出口1 数值时直接通过 edge.name 传输给下游 入口1，适合测试语义端口与插拔悬空',
-    group: '工程与运维',
-    kind: 'node',
-    color: '#10B981',
-    nodePreset: {
-      width: 264,
-      height: 176,
-      title: '语义信号源',
-      body: '',
-      category: 'SRC',
-      color: '#10B981',
-      inputPorts: [],
-      outputPorts: [{ id: 'out-1', label: '出口1' }],
-      defaultVars: { '出口1': 1 },
-      script: `
-const v = Number(vars['出口1'] ?? 1);
-on('inc', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) + 1); });
-on('dec', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) - 1); });
-on('reset', () => { vars['出口1'] = (1); });
-const cur = Number(vars['出口1'] ?? v);
-vars.contents = [
-  { type: 'text', text: 'set 出口1 = ' + cur + '  →  edge.name = "' + cur + '"', mono: true, box: true },
-  [
-    { type: 'button', id: 'dec', label: '-1', variant: 'secondary' },
-    { type: 'button', id: 'inc', label: '出口1 +1', variant: 'primary' },
-    { type: 'button', id: 'reset', label: '重置', variant: 'secondary' }
-  ]
-];
-`.trim(),
-    },
-  },
-  {
-    id: 'tpl-fan-out',
-    name: '1 → N 分发卡 (Fan-Out)',
-    description: '将单个语义入口值同步分发到 出口1 / 出口2 / 出口3，并各自写入对应 edge.name',
+    id: 'tpl-js-node',
+    name: '通用 JS 节点卡 (支持 1→N / N→1 / 自定义逻辑)',
+    description: '通用可编程 JS 处理卡：支持多入口（自动忽略悬空边）与多出口，通过自定义 JS 代码实现 1→N 分发、N→1 汇聚或任意数据变换，快捷按钮仅填入代码模板',
     group: '工程与运维',
     kind: 'node',
     color: '#0EA5E9',
     nodePreset: {
-      width: 266,
-      height: 184,
-      title: '1→N 分发器 (Fan-Out)',
+      width: 360,
+      height: 320,
+      title: '通用 JS 处理卡',
       body: '',
-      category: '1→N',
+      category: 'JS',
       color: '#0EA5E9',
-      inputPorts: [{ id: 'in-1', label: '入口1' }],
-      outputPorts: [
-        { id: 'out-1', label: '出口1' },
-        { id: 'out-2', label: '出口2' },
-        { id: 'out-3', label: '出口3' },
-      ],
-      defaultVars: { '入口1': null, '出口1': null, '出口2': null, '出口3': null, gain2: 2 },
-      script: `
-const raw = vars['入口1'];
-const hasVal = raw !== null && raw !== undefined && raw !== '';
-const num = Number(raw);
-const isNum = hasVal && Number.isFinite(num);
-const o1 = hasVal ? raw : null;
-const o2 = isNum ? num * 2 : o1;
-const o3 = isNum ? num * 10 : o1;
-vars['出口1'] = (o1);
-vars['出口2'] = (o2);
-vars['出口3'] = (o3);
-vars.contents = [
-  { type: 'text', text: hasVal ? ('入口1 = ' + raw) : '等待上游插入（悬空不计算）', mono: true, box: true },
-  { type: 'text', text: '出口1=' + (o1 ?? '—') + ' · 出口2(×2)=' + (o2 ?? '—') + ' · 出口3(×10)=' + (o3 ?? '—'), fontSize: 11, mono: true }
-];
-`.trim(),
-    },
-  },
-  {
-    id: 'tpl-fan-in',
-    name: 'N → 1 汇聚卡 (Fan-In)',
-    description: '汇聚 入口1 / 入口2 / 入口3（含单口多线 Fan-In），自动忽略悬空边，支持求和/均值/列表',
-    group: '工程与运维',
-    kind: 'node',
-    color: '#8B5CF6',
-    nodePreset: {
-      width: 288,
-      height: 196,
-      title: 'N→1 汇聚器 (Fan-In)',
-      body: '',
-      category: 'N→1',
-      color: '#8B5CF6',
       inputPorts: [
         { id: 'in-1', label: '入口1' },
         { id: 'in-2', label: '入口2' },
         { id: 'in-3', label: '入口3' },
       ],
-      outputPorts: [{ id: 'out-1', label: '汇总' }],
-      defaultVars: { mode: 'sum', '汇总': 0 },
-      script: `
-on('m_sum', () => { vars.mode = ('sum'); });
-on('m_avg', () => { vars.mode = ('avg'); });
-on('m_list', () => { vars.mode = ('list'); });
-const mode = String(vars.mode || 'sum');
-const vals = [];
-for (const key of ['入口1', '入口2', '入口3']) {
-  const arr = vars[key + '__fanin'];
-  if (Array.isArray(arr) && arr.length > 0) {
-    for (const x of arr) if (x !== null && x !== undefined) vals.push(x);
-  } else if (vars[key] !== null && vars[key] !== undefined) {
-    vals.push(vars[key]);
+      outputPorts: [
+        { id: 'out-1', label: '出口1' },
+        { id: 'out-2', label: '出口2' },
+        { id: 'out-3', label: '出口3' },
+      ],
+      defaultVars: {
+        '入口1': null,
+        '入口2': null,
+        '入口3': null,
+        '出口1': null,
+        '出口2': null,
+        '出口3': null,
+        code: 'return [first, isNum ? num * 2 : first, isNum ? num * 10 : first];',
+        lastError: '',
+      },
+      script: String.raw`const inEdges = Array.isArray(vars.input) ? vars.input : [];
+const inputs = [];
+for (const e of inEdges) {
+  const v = e && e.msg !== undefined ? e.msg : (e ? e.name : undefined);
+  if (v !== undefined && v !== null && String(v).trim() !== '') inputs.push(v);
+}
+if (inputs.length === 0) {
+  for (const k of ['入口1', '入口2', '入口3']) {
+    const v = vars[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') inputs.push(v);
   }
 }
-const nums = vals.map(Number).filter((n) => Number.isFinite(n));
-let outVal = 0;
-if (mode === 'avg') outVal = nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : 0;
-else if (mode === 'list') outVal = vals.length ? vals.join(',') : '空';
-else outVal = nums.reduce((a, b) => a + b, 0);
-vars['汇总'] = (outVal);
+const nums = inputs.map((v) => Number(v)).filter((n) => Number.isFinite(n));
+const first = inputs.length > 0 ? inputs[0] : (vars['入口1'] ?? '');
+const num = Number(first);
+const isNum = first !== '' && first !== null && Number.isFinite(num);
+const outEdges = Array.isArray(vars.output) ? vars.output : [];
+
+on('tpl_fanout', () => { vars.code = 'return [first, isNum ? num * 2 : first, isNum ? num * 10 : first];'; });
+on('tpl_sum', () => { vars.code = 'return nums.reduce((a, b) => a + b, 0);'; });
+on('tpl_avg', () => { vars.code = 'return nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 : 0;'; });
+on('tpl_list', () => { vars.code = 'return inputs.join(", ");'; });
+
+let result = null;
+let errMsg = '';
+try {
+  result = lib.evalJs(String(vars.code || ''), { inputs, nums, first, num, isNum, vars, outEdges });
+} catch (err) {
+  errMsg = err && err.message ? String(err.message) : String(err);
+}
+vars.lastError = errMsg;
+
+const outs = Array.isArray(result) ? result : [result, null, null];
+const outKeys = ['出口1', '出口2', '出口3'];
+for (let i = 0; i < outKeys.length; i++) {
+  const val = outs[i] !== undefined ? outs[i] : null;
+  vars[outKeys[i]] = val;
+  const edge = outEdges[i];
+  if (edge && val !== null && val !== undefined) {
+    edge.msg = val;
+    edge.name = String(val);
+    edge.tag = outKeys[i] + '=' + String(val);
+  }
+}
+
 vars.contents = [
-  { type: 'text', text: '有效接入 ' + vals.length + ' 路 [' + (vals.join(', ') || '无') + '] → 汇总 = ' + outVal, mono: true, box: true },
+  { type: 'text', text: errMsg ? ('JS 错误: ' + errMsg) : ('入参(' + inputs.length + ') → 出口1=' + String(vars['出口1'] ?? '')), mono: true, fontSize: 11, color: errMsg ? '#DC2626' : '#0369A1' },
+  { type: 'textarea', id: 'jsCodeBox', bind: 'code', placeholder: '可用变量: inputs, nums, first, num, isNum, vars, outEdges；返回单值写出口1，返回数组写出口1/2/3', width: 326, height: 112 },
   [
-    { type: 'button', id: 'm_sum', label: '求和', variant: mode === 'sum' ? 'primary' : 'secondary' },
-    { type: 'button', id: 'm_avg', label: '均值', variant: mode === 'avg' ? 'primary' : 'secondary' },
-    { type: 'button', id: 'm_list', label: '拼接', variant: mode === 'list' ? 'primary' : 'secondary' }
-  ]
-];
-`.trim(),
+    { type: 'button', id: 'tpl_fanout', label: '1→N 模板', variant: 'secondary' },
+    { type: 'button', id: 'tpl_sum', label: 'N→1 求和', variant: 'secondary' },
+    { type: 'button', id: 'tpl_avg', label: 'N→1 均值', variant: 'secondary' },
+    { type: 'button', id: 'tpl_list', label: '列表模板', variant: 'secondary' },
+  ],
+];`,
     },
   },
   {
@@ -176,57 +142,95 @@ vars.contents = [
     },
   },
   {
-    id: 'tpl-elyfn-runner',
-    name: 'elyfn 函数调用卡',
-    description: '自动拉取 /fn/catalog 只读函数目录、选择函数、传 JSON 入参一键执行并将结果输出给下游节点',
+    id: 'tpl-fetch',
+    name: 'Fetch HTTP 调用 / 轮询卡',
     group: '工程与运维',
+    color: '#0284C7',
+    description: '统一 HTTP Fetch 与定时轮询抓取卡：支持手动调用 /fn/* 或任意接口，也支持开启定时轮询、JSON Path 提取、指数退避与离屏自动暂停',
     kind: 'node',
-    color: '#7C3AED',
     nodePreset: {
-      width: 390,
-      height: 360,
-      title: 'elyfn 函数调用卡',
+      width: 420,
+      height: 410,
+      title: 'Fetch / 轮询调用卡',
       body: '',
-      category: 'FaaS',
-      color: '#7C3AED',
-      inputPorts: [{ id: 'in-1', label: '触发 / 入参' }],
-      outputPorts: [{ id: 'out-1', label: '返回结果输出' }],
+      category: 'Fetch',
+      color: '#0284C7',
+      inputPorts: [{ id: 'in-1', label: 'payload' }],
+      outputPorts: [{ id: 'out-1', label: 'response' }],
       defaultVars: {
-        fnBaseUrl: '/fn',
-        fnSelected: '',
-        fnPayload: '{"x": 5}',
-        fnAutoRefreshSec: 0,
-        fnLastStatus: '',
-        fnLastResult: '',
-        fnUpdatedAt: '',
+        fetchUrl: '/fn/setup/check-pi-env',
+        fetchMethod: 'POST',
+        fetchBody: '{"dryRun": true}',
+        fetchPath: '',
+        pollIntervalSec: 10,
+        pollUseProxy: forceBackendProxy(),
+        pollEnabled: false,
+        pollLastValue: '',
+        pollStatus: '',
+        pollUpdatedAt: '',
+        fetchStatus: '就绪',
+        fetchResult: '',
       },
-      script: String.raw`vars.contents = [
+      buttons: [
+        {
+          id: 'btn-fetch-run',
+          label: 'Fetch 发送',
+          variant: 'primary',
+          actionType: 'proxy_http',
+          proxyMethod: 'POST',
+          proxyUrl: '/fn/setup/check-pi-env',
+          proxyBody: '{"dryRun": true}',
+        },
+      ],
+      script: `const up = (vars.input || [])[0];
+if (up && up.msg !== undefined && String(up.msg).trim()) {
+  vars.fetchBody = typeof up.msg === 'string' ? up.msg : JSON.stringify(up.msg);
+}
+const polled = String(vars.pollLastValue ?? '');
+const manual = String(vars.fetchResult ?? '');
+const resText = polled || manual;
+vars['out-1'] = resText;
+const out = (vars.output || [])[0];
+if (out) {
+  out.msg = resText;
+  out.tag = vars.pollEnabled ? ('轮询中 ' + (vars.pollStatus || 'OK')) : (resText ? '已响应' : '待调用');
+}
+vars.contents = [
+  { type: 'text', text: 'Fetch / 轮询卡 · 手动调用 /fn/* 或开启定时轮询 + JSON Path 提取', bold: true, color: '#0284C7' },
+  [
+    { type: 'input', id: 'mIn', bind: 'fetchMethod', placeholder: 'GET / POST' },
+    { type: 'input', id: 'uIn', bind: 'fetchUrl', placeholder: '/fn/xxx 或 https://...' },
+  ],
+  { type: 'textarea', id: 'bIn', bind: 'fetchBody', placeholder: 'JSON 请求体（POST/PUT）…', width: 386, height: 68 },
   {
-    type: 'elyfn_runner',
-    id: 'elyfnRunner',
-    bindBaseUrl: 'fnBaseUrl',
-    bindSelectedFn: 'fnSelected',
-    bindPayload: 'fnPayload',
-    bindAutoRefresh: 'fnAutoRefreshSec'
-  }
+    type: 'api_poller',
+    id: 'fetchPoller',
+    bindUrl: 'fetchUrl',
+    bindMethod: 'fetchMethod',
+    bindInterval: 'pollIntervalSec',
+    bindJsonPath: 'fetchPath',
+    bindProxy: 'pollUseProxy',
+    bindEnabled: 'pollEnabled',
+  },
 ];`,
     },
   },
   {
     id: 'tpl-git-gateway',
-    name: 'git-gateway 仓库看板',
-    description: '配置基址（如 /<owner> 或外部 git-gateway URL）后自动拉取 /<owner>/repos 目录，浏览 Open PR、CI 状态/日志与 TODO；留空时不开启服务',
+    name: 'git-gateway 仓库看板 & CI 失败巡检',
+    description: '合并仓库看板与 PR CI 失败巡检：查看 Open PR、CI 状态日志与 TODO，留空地址保持静默；识别到 CI 失败时一键组装修复指令派发给下游 Agent',
     group: '工程与运维',
     kind: 'node',
     color: '#059669',
     nodePreset: {
-      width: 410,
-      height: 390,
-      title: 'git-gateway 仓库看板',
+      width: 420,
+      height: 490,
+      title: 'git-gateway 看板 + CI 巡检',
       body: '',
       category: 'Git',
       color: '#059669',
-      outputPorts: [{ id: 'out-1', label: '看板状态输出' }],
+      inputPorts: [{ id: 'in-1', label: 'ci_log' }],
+      outputPorts: [{ id: 'out-1', label: 'fix_prompt' }],
       defaultVars: {
         gitBaseUrl: '',
         gitRepo: '',
@@ -235,8 +239,26 @@ vars.contents = [
         gitOpenPrCount: 0,
         gitTodoPreview: '',
         gitUpdatedAt: '',
+        gitCiStatus: '',
+        gitCiFailureLog: '',
       },
-      script: String.raw`vars.contents = [
+      script: String.raw`const up = (vars.input || [])[0];
+const rawLog = (up && typeof up.msg === 'string' && up.msg.trim())
+  ? up.msg
+  : String(vars.gitCiFailureLog || '');
+const hasFail = /fail|error|not ok/i.test(rawLog) || /failed/i.test(String(vars.gitCiStatus || ''));
+const repoName = String(vars.gitRepo || '当前仓库');
+const fixPrompt = hasFail
+  ? ('仓库 ' + repoName + ' CI 失败，请分析并提交补丁：\n' + rawLog.slice(0, 2000))
+  : '';
+vars['out-1'] = fixPrompt;
+const out = (vars.output || [])[0];
+if (out) {
+  out.color = hasFail ? '#DC2626' : '#059669';
+  out.tag = hasFail ? 'CI 失败' : (vars.gitOpenPrCount ? ('PR:' + vars.gitOpenPrCount) : '正常');
+  out.msg = fixPrompt;
+}
+vars.contents = [
   {
     type: 'git_gateway',
     id: 'gitGatewayBoard',
@@ -244,49 +266,31 @@ vars.contents = [
     bindSelectedRepo: 'gitRepo',
     bindTab: 'gitTab',
     bindAutoRefresh: 'gitAutoRefreshSec'
-  }
-];`,
-    },
   },
   {
-    id: 'tpl-api-poller',
-    name: 'API 轮询抓取器',
-    description: '定时轮询抓取接口数据、JSON 路径提取、指数退避与离屏自动暂停',
-    group: '工程与运维',
-    kind: 'node',
-    color: '#0284C7',
-    nodePreset: {
-      width: 390,
-      height: 330,
-      title: 'API 轮询抓取器',
-      body: '',
-      category: '轮询',
-      color: '#0284C7',
-      inputPorts: [{ id: 'in-1', label: '配置入口' }],
-      outputPorts: [{ id: 'out-1', label: '抓取结果输出' }],
-      defaultVars: {
-        pollUrl: '/api/proxy/status',
-        pollMethod: 'GET',
-        pollIntervalSec: 10,
-        pollJsonPath: '',
-        pollUseProxy: forceBackendProxy(),
-        pollEnabled: false,
-        pollLastValue: '',
-        pollStatus: '',
-        pollUpdatedAt: '',
-      },
-      script: String.raw`vars.contents = [
+    type: 'text',
+    text: hasFail ? ('检测到 CI 失败（' + repoName + '），可直接派发给下游 Agent 修复') : 'CI 巡检正常 · 暂无失败日志',
+    bold: true,
+    fontSize: 11,
+    color: hasFail ? '#B91C1C' : '#0F766E'
+  },
   {
-    type: 'api_poller',
-    id: 'pollerView',
-    bindUrl: 'pollUrl',
-    bindMethod: 'pollMethod',
-    bindInterval: 'pollIntervalSec',
-    bindJsonPath: 'pollJsonPath',
-    bindProxy: 'pollUseProxy',
-    bindEnabled: 'pollEnabled'
-  }
-];`,
+    type: 'textarea',
+    id: 'ciFailBox',
+    bind: 'gitCiFailureLog',
+    placeholder: '自动同步或粘贴失败 CI 日志片段…',
+    width: 386,
+    height: 76
+  },
+  [
+    { type: 'button', id: 'fixBtn', label: '派发 CI 修复给 Agent', variant: hasFail ? 'danger' : 'secondary', disabled: !hasFail }
+  ]
+];
+on('fixBtn', () => {
+  if (!hasFail) return;
+  emit('out-1', fixPrompt);
+  log('已向 Agent 派发 CI 修复指令:', repoName);
+});`,
     },
   },
   {
@@ -732,53 +736,6 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
       script: REACTIVE_ONCHANGE_SCRIPT,
     },
   },
-  {
-    id: 'tpl-edge-channel-demo',
-    name: '连线通道消息示例 (vars.input / vars.output)',
-    description: '演示直接读写边寄存器 edge.msg / flag / dashed / color / tag 实现有向带样式状态流转',
-    group: '工程与运维',
-    kind: 'node',
-    color: '#0F766E',
-    nodePreset: {
-      width: 380,
-      height: 230,
-      title: '连线通道收发示例',
-      body: '',
-      category: '边通道',
-      color: '#0F766E',
-      inputPorts: [{ id: 'in-1', label: '令牌入口' }],
-      outputPorts: [{ id: 'out-1', label: '令牌出口' }],
-      defaultVars: { lastReceived: '' },
-      script: String.raw`const outs = vars.output || [];
-const pendingIn = (vars.input || []).find((e) => e.flag);
-vars.contents = [
-  { type: 'text', text: pendingIn ? '收到待签收令牌：' + JSON.stringify(pendingIn.msg) : '出线数=' + outs.length + ' · 入线无待签收令牌', fontSize: 11.5, color: pendingIn ? '#F59E0B' : '#10B981', bold: true },
-  { type: 'text', text: vars.lastReceived || '写法：const e = vars.output[0]; e.msg = {...}; e.flag = true; e.dashed = true; e.color = "#F59E0B";', fontSize: 10.5 },
-  [
-    { type: 'button', id: 'sendEdge', label: '写入出线令牌', variant: 'primary', disabled: outs.length === 0 },
-    { type: 'button', id: 'ackEdge', label: '签收入线令牌', variant: 'success', disabled: !pendingIn }
-  ]
-];
-on('sendEdge', () => {
-  const edge = (vars.output || [])[0];
-  if (!edge) return;
-  edge.msg = { from: ctx.entity.title, at: lib.now() };
-  edge.flag = true;
-  edge.dashed = true;
-  edge.color = '#F59E0B';
-  edge.tag = '待签收';
-});
-on('ackEdge', () => {
-  const edge = (vars.input || []).find((e) => e.flag);
-  if (!edge) return;
-  vars.lastReceived = '已签收 @ ' + lib.now() + '：' + JSON.stringify(edge.msg);
-  edge.flag = false;
-  edge.dashed = false;
-  edge.color = '';
-  edge.tag = '已签收';
-});`,
-    },
-  },
 
   // 四、注释与基础
   {
@@ -931,29 +888,63 @@ onChange(['value', 'scale'], () => {
   {
     id: 'tpl-pad2d-node',
     name: '2D Pad 拖动板',
-    description: '深色二维触控板（十字准星 + 发光拖拽球 + 双击归中），可实时输出 X/Y 坐标联动下游',
+    description: '二维触控板：拖动时实时输出 X/Y 到下游，press / release 时触发事件并写入 out 边通道',
     group: '知识地图',
     kind: 'node',
     color: '#D97706',
     nodePreset: {
       title: '2D Pad 控制器',
       body: '',
-      width: 310,
-      height: 310,
+      width: 316,
+      height: 332,
       category: '2D Pad',
       color: '#D97706',
+      outputPorts: [{ id: 'out-1', label: 'xy' }],
       defaultVars: {
         padX: 0,
         padY: 0,
+        padEvent: 'idle',
+        padPressed: false,
       },
       script: String.raw`const x = Number(vars.padX ?? 0);
 const y = Number(vars.padY ?? 0);
+const pressed = Boolean(vars.padPressed);
+const ev = String(vars.padEvent || (pressed ? 'move' : 'idle'));
+const out = (vars.output || [])[0];
+
+const writeEdge = (eventName, isPress) => {
+  const payload = { event: eventName, x, y, pressed: isPress };
+  vars['out-1'] = x + ',' + y;
+  vars.xy = x + ',' + y;
+  if (out) {
+    out.msg = payload;
+    out.flag = isPress;
+    out.tag = eventName + ': ' + x + ',' + y;
+    out.color = eventName === 'press' ? '#F59E0B' : (eventName === 'release' ? '#0EA5E9' : '#D97706');
+  }
+};
+
+writeEdge(ev, pressed);
+
+on('xyPad:press', () => {
+  vars.padEvent = 'press';
+  vars.padPressed = true;
+  writeEdge('press', true);
+  log('2D Pad press:', x, y);
+});
+
+on('xyPad:release', () => {
+  vars.padEvent = 'release';
+  vars.padPressed = false;
+  writeEdge('release', false);
+  log('2D Pad release:', x, y);
+});
 
 vars.contents = [
   {
     type: 'pad2d',
     id: 'xyPad',
-    label: '二维坐标触控板',
+    label: '二维坐标触控板 (' + ev + ')',
     labelX: 'X',
     labelY: 'Y',
     bindX: 'padX',
@@ -965,25 +956,18 @@ vars.contents = [
     maxY: 100,
     stepY: 1,
     height: 176,
-    accentColor: '#F59E0B'
+    accent: '#D97706',
+    showReadout: true,
+    showAxisInputs: true,
+    showResetButton: true,
   },
   {
     type: 'text',
-    text: '当前向量：(' + x + ', ' + y + ')',
-    align: 'center',
-    color: '#334155',
-    fontSize: 12,
-    bold: true
-  }
-];
-
-onChange(['padX', 'padY'], () => {
-  const vx = Number(vars.padX ?? 0);
-  const vy = Number(vars.padY ?? 0);
-  vars.magnitude = Math.round(Math.hypot(vx, vy) * 10) / 10;
-});`,
-      inputPorts: [],
-      outputPorts: [{ id: 'out-1', label: 'XY 输出' }],
+    text: 'X=' + x + ' · Y=' + y + ' · 状态=' + ev,
+    fontSize: 11,
+    mono: true,
+  },
+];`,
     },
   },
   {

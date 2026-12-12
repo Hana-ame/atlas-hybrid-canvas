@@ -30,6 +30,7 @@ export function useWidgetLiveInteractions(
   } = ctx;
 
   const livePropagateTimersRef = useRef<Record<string, number>>({});
+  const pendingLivePropagateRef = useRef<Record<string, () => void>>({});
 
   const propagateLiveVars = useCallback(
     (nodeId: string, nextVars: Record<string, unknown>, changedKeys: string[], immediate = false) => {
@@ -91,6 +92,7 @@ export function useWidgetLiveInteractions(
           window.clearTimeout(existingTimer);
           delete livePropagateTimersRef.current[nodeId];
         }
+        delete pendingLivePropagateRef.current[nodeId];
         runNow();
         return;
       }
@@ -99,7 +101,14 @@ export function useWidgetLiveInteractions(
         runNow();
         livePropagateTimersRef.current[nodeId] = window.setTimeout(() => {
           delete livePropagateTimersRef.current[nodeId];
-        }, 45);
+          const pending = pendingLivePropagateRef.current[nodeId];
+          if (pending) {
+            delete pendingLivePropagateRef.current[nodeId];
+            pending();
+          }
+        }, 32);
+      } else {
+        pendingLivePropagateRef.current[nodeId] = runNow;
       }
     },
     [executeUnifiedWidgetScript]
@@ -191,23 +200,9 @@ export function useWidgetLiveInteractions(
           },
         },
       }));
-      if (prevEntity?.script) {
-        void executeUnifiedWidgetScript(
-          nodeId,
-          { kind: 'varsChanged', prevVars, changedKeys: [bindX, bindY] },
-          nextVars
-        );
-      }
-      const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
-        Boolean(effectiveNodesRef.current[dstId]?.script)
-      );
-      for (const dstId of downstreamIds) {
-        void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
-          [nodeId]: { vars: nextVars },
-        });
-      }
+      propagateLiveVars(nodeId, nextVars, [bindX, bindY], true);
     },
-    [executeUnifiedWidgetScript, pushHistory]
+    [propagateLiveVars, pushHistory]
   );
 
   const handleImageButtonTrigger = useCallback(

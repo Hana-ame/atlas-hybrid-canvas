@@ -1,21 +1,22 @@
 /**
  * @file src/core/piWorkflowTemplates.ts
- * @description 原 atlas-workshop/elyfn-functions/pi/* 的 3 个编排脚本迁移至前端声明式卡片模板：
- *   1. Pi 会话触发器卡（替代 trigger-session.js）
- *   2. 画布待办任务巡检派发卡（替代 watch-canvas-tasks.js）
- *   3. Git PR CI 失败巡检派发卡（替代 watch-ci-and-dispatch.js）
- * 全部运行在 Web Worker + 声明式 vars.contents 沙箱内，编排逻辑留在前端，/fn 保持纯工具箱零主密钥。
+ * @description 前端声明式 Agent 编排卡片模板：
+ *   1. Pi 会话触发器卡
+ *   2. 画布待办外置记忆卡（tpl-watch-canvas-tasks）：作为 Agent 外置 mem，in 接 Agent 输出，out 连回 Agent 输入
+ * 注：原 Git PR CI 失败巡检已合并进 tpl-git-gateway。
  */
 
 import type { BlueprintTemplate } from '../types';
+import { MAILBOX_WORKFLOW_TEMPLATES } from './mailboxTemplate';
 
 export const PI_FRONTEND_WORKFLOW_TEMPLATES: BlueprintTemplate[] = [
+  ...MAILBOX_WORKFLOW_TEMPLATES,
   {
     id: 'tpl-pi-trigger-session',
     name: 'Pi 会话触发器（前端版）',
     group: '工程与运维',
     color: '#4F46E5',
-    description: '替代原 /fn/pi/trigger-session.js：在画布前端组装提示词并直连下游 PiAgent 节点，无需后端 /fn 持有密钥。',
+    description: '在画布前端组装提示词并直连下游 PiAgent 节点，无需后端 /fn 持有密钥。',
     kind: 'node',
     nodePreset: {
       width: 380,
@@ -53,89 +54,106 @@ on('fireBtn', () => {
   },
   {
     id: 'tpl-watch-canvas-tasks',
-    name: '画布待办任务巡检派发（前端版）',
+    name: '待办外置记忆卡（Agent Mem Loop）',
     group: '工程与运维',
-    color: '#4F46E5',
-    description: '替代原 /fn/pi/watch-canvas-tasks.js：在前端解析上游未完成 Markdown 待办项并去重派发给 PiAgent 节点。',
+    color: '#0F766E',
+    description: '作为 Agent 外置 mem 的一部分：in 接收 Agent 输出并解析/合并 Markdown 待办（[ ] / [x]），去重维护待办记忆，out 连回 Agent 输入回灌下一批任务。',
     kind: 'node',
     nodePreset: {
-      width: 400,
-      height: 340,
-      title: '待办任务巡检派发',
+      width: 410,
+      height: 360,
+      title: '待办外置记忆 (Agent Mem)',
       body: '',
-      category: 'Agent 编排',
+      category: '外置 Mem',
       color: '#0F766E',
-      inputPorts: [{ id: 'in-1', label: 'todo_md' }],
-      outputPorts: [{ id: 'out-1', label: 'pending_task' }],
+      inputPorts: [{ id: 'in-1', label: 'agent_out' }],
+      outputPorts: [{ id: 'out-1', label: 'agent_in' }],
       defaultVars: {
-        rawTodo: '- [ ] 修复 s3proxy 非预检 CORS\n- [x] 拆分 tier.go',
+        memTodo: '- [ ] 修复 s3proxy 非预检 CORS\n- [x] 拆分 tier.go',
+        lastAgentSig: '',
         dispatchedSig: '',
-        pendingCount: 0,
+        pendingCount: 1,
+        doneCount: 1,
       },
-      script: `const up = (vars.input || [])[0];
-const md = typeof up?.msg === 'string' && up.msg.trim() ? up.msg : String(vars.rawTodo || '');
-const pending = md.split(/\\r?\\n/).map(s => s.trim()).filter(s => /^[-*]\\s*\\[\\s\\]/.test(s));
+      script: String.raw`const parseItems = (text) => {
+  const list = [];
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const m = line.match(/^[-*]\s*\[([ xX])\]\s*(.+)$/);
+    if (m) list.push({ done: m[1].toLowerCase() === 'x', text: m[2].trim() });
+  }
+  return list;
+};
+
+let memItems = parseItems(vars.memTodo);
+const up = (vars.input || [])[0];
+const agentOut = up && typeof up.msg === 'string' ? up.msg.trim() : '';
+if (agentOut && agentOut !== String(vars.lastAgentSig || '')) {
+  const incoming = parseItems(agentOut);
+  if (incoming.length > 0) {
+    const byText = new Map(memItems.map((it) => [it.text, it]));
+    for (const item of incoming) {
+      const existing = byText.get(item.text);
+      if (existing) {
+        if (item.done) existing.done = true;
+      } else {
+        byText.set(item.text, item);
+      }
+    }
+    memItems = Array.from(byText.values());
+    vars.memTodo = memItems.map((it) => (it.done ? '- [x] ' : '- [ ] ') + it.text).join('\n');
+  }
+  vars.lastAgentSig = agentOut;
+}
+
+const pending = memItems.filter((it) => !it.done).map((it) => '- [ ] ' + it.text);
+const done = memItems.filter((it) => it.done).map((it) => '- [x] ' + it.text);
 vars.pendingCount = pending.length;
+vars.doneCount = done.length;
 const sig = pending.join('|');
+const nextPrompt = pending.length > 0
+  ? ('[外置待办记忆] 请继续处理以下未完成项（完成后请在回复中标记 - [x]）：\n' + pending.join('\n'))
+  : '';
+vars['out-1'] = nextPrompt;
+
 const out = (vars.output || [])[0];
 if (out) {
-  out.tag = pending.length > 0 ? ('待办:' + pending.length) : '已清空';
-  out.msg = pending.length > 0 ? ('请按顺序处理以下待办任务：\\n' + pending.join('\\n')) : '';
+  out.tag = pending.length > 0 ? ('待办:' + pending.length + ' / 完成:' + done.length) : '已清空';
+  out.msg = nextPrompt;
 }
+
 vars.contents = [
-  { type: 'text', text: pending.length > 0 ? ('检测到 ' + pending.length + ' 条未完成待办') : '当前无未完成待办', bold: true, color: pending.length > 0 ? '#0F766E' : '#4B5563' },
-  { type: 'textarea', id: 'todoBox', bind: 'rawTodo', placeholder: '粘贴或由上游传入 Markdown 待办列表…', width: 366, height: 120 },
-  [{ type: 'button', id: 'dispatchBtn', label: '派发待办给 Pi', variant: 'primary', disabled: pending.length === 0 }]
+  {
+    type: 'text',
+    text: '外置 Mem · 未完成 ' + pending.length + ' 条 / 已完成 ' + done.length + ' 条（in=Agent输出 → out=Agent输入）',
+    bold: true,
+    fontSize: 11.5,
+    color: pending.length > 0 ? '#0F766E' : '#4B5563'
+  },
+  {
+    type: 'textarea',
+    id: 'todoBox',
+    bind: 'memTodo',
+    placeholder: '外置待办记忆区（自动吸收 Agent 输出的 - [ ] / - [x]）…',
+    width: 376,
+    height: 136
+  },
+  [
+    { type: 'button', id: 'dispatchBtn', label: '回灌待办给 Agent', variant: 'primary', disabled: pending.length === 0 },
+    { type: 'button', id: 'pruneDoneBtn', label: '清理已完成', variant: 'secondary', disabled: done.length === 0 }
+  ]
 ];
+
 on('dispatchBtn', () => {
   if (pending.length === 0) return;
   vars.dispatchedSig = sig;
-  emit('out-1', '请按顺序处理以下待办任务：\\n' + pending.join('\\n'));
-  log('已派发未完成待办数:', pending.length);
-});`,
-    },
-  },
-  {
-    id: 'tpl-watch-ci-dispatch',
-    name: 'Git PR CI 失败巡检派发（前端版）',
-    group: '工程与运维',
-    color: '#4F46E5',
-    description: '替代原 /fn/pi/watch-ci-and-dispatch.js：连接 GitGatewayBlock 输出，捕获失败 CI 日志并一键转交 PiAgent 修复。',
-    kind: 'node',
-    nodePreset: {
-      width: 400,
-      height: 320,
-      title: 'Git PR CI 失败巡检',
-      body: '',
-      category: 'Agent 编排',
-      color: '#B45309',
-      inputPorts: [{ id: 'in-1', label: 'ci_status' }],
-      outputPorts: [{ id: 'out-1', label: 'fix_prompt' }],
-      defaultVars: {
-        repo: 'Hana-ame/atlas-workshop',
-        lastFailure: '',
-        statusNote: '等待上游 GitGatewayBlock 输入 CI 状态',
-      },
-      script: `const up = (vars.input || [])[0];
-const raw = typeof up?.msg === 'string' ? up.msg : String(vars.lastFailure || '');
-const hasFail = /fail|error|not ok/i.test(raw);
-vars.statusNote = hasFail ? '检测到 CI 失败日志，可派发修复' : '暂无失败 CI 记录';
-const out = (vars.output || [])[0];
-if (out) {
-  out.color = hasFail ? '#DC2626' : '#0F766E';
-  out.tag = hasFail ? 'CI 失败' : '正常';
-  out.msg = hasFail ? ('仓库 ' + vars.repo + ' CI 失败，请分析并提交补丁：\\n' + raw.slice(0, 2000)) : '';
-}
-vars.contents = [
-  { type: 'text', text: String(vars.statusNote), bold: true, color: hasFail ? '#B91C1C' : '#0F766E' },
-  { type: 'input', id: 'repoIn', bind: 'repo', placeholder: 'owner/repo' },
-  { type: 'textarea', id: 'failBox', bind: 'lastFailure', placeholder: '上游传入或手动粘贴失败 CI 日志片段…', width: 366, height: 110 },
-  [{ type: 'button', id: 'fixBtn', label: '派发给 Pi 修复', variant: hasFail ? 'danger' : 'secondary', disabled: !hasFail }]
-];
-on('fixBtn', () => {
-  if (!hasFail) return;
-  emit('out-1', '仓库 ' + vars.repo + ' CI 失败，请分析并提交补丁：\\n' + raw.slice(0, 2000));
-  log('已向 Pi 派发 CI 修复指令:', vars.repo);
+  emit('out-1', nextPrompt);
+  log('已从外置 Mem 回灌待办给 Agent:', pending.length);
+});
+
+on('pruneDoneBtn', () => {
+  vars.memTodo = pending.join('\n');
+  log('已清理外置 Mem 中已完成项:', done.length);
 });`,
     },
   },

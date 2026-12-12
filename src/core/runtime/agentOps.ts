@@ -149,7 +149,6 @@ function validateLeafBlockSafety(block: unknown): string | null {
         return `api_poller 积木包含不安全的 url：${b.url}`;
       }
       break;
-    case 'elyfn_runner':
     case 'git_gateway':
     case 'pi_agent':
       if (typeof b.baseUrl === 'string' && b.baseUrl.trim() && !isSafePollUrl(b.baseUrl)) {

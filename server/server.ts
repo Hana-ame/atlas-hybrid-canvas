@@ -1,6 +1,8 @@
 import { registerAuthRoutes } from './gate/authRoutes';
 import { registerRoomRoutes } from './routes/roomRoutes';
 import { registerAgentRoutes } from './routes/agentRoutes';
+import { registerMailboxRoutes } from './routes/mailboxRoutes';
+import { createMailboxStore } from './storage/mailboxStore';
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -481,6 +483,15 @@ async function startServer() {
     listPersistedRooms,
     getRealClientIp,
   });
+  const mailboxStore = createMailboxStore(DATA_DIR);
+  registerMailboxRoutes({
+    app,
+    mailboxStore,
+    requireReadAuth: gate.requireStorageReadAuth,
+    requireWriteAuth: gate.requireStorageUploadAuth,
+    requireClearAuth: requireRollbackAuth,
+  });
+
   registerAgentRoutes({
     app, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,

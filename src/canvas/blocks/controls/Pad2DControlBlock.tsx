@@ -34,6 +34,8 @@ export interface Pad2DControlBlockProps {
   accentColor?: string;
   onChange: (nextX: number, nextY: number) => void;
   onCommit?: (nextX: number, nextY: number) => void;
+  onPress?: (nextX: number, nextY: number) => void;
+  onRelease?: (nextX: number, nextY: number) => void;
 }
 
 export function Pad2DControlBlock({
@@ -55,6 +57,8 @@ export function Pad2DControlBlock({
   accentColor = '#F59E0B',
   onChange,
   onCommit,
+  onPress,
+  onRelease,
 }: Pad2DControlBlockProps) {
   const padRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -103,6 +107,7 @@ export function Pad2DControlBlock({
     draggingRef.current = false;
     setIsDragging(false);
     onCommit?.(latestRef.current.x, latestRef.current.y);
+    onRelease?.(latestRef.current.x, latestRef.current.y);
   };
 
   return (

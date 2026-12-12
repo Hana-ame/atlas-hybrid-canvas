@@ -40,10 +40,12 @@ export interface GitGatewayBlockProps {
   onChangeActiveTab: (next: 'prs' | 'todo') => void;
   onChangeAutoRefreshSec?: (nextSec: number) => void;
   onSyncState: (patch: {
-    gitRepo: string;
-    gitOpenPrCount: number;
-    gitTodoPreview: string;
-    gitUpdatedAt: string;
+    gitRepo?: string;
+    gitOpenPrCount?: number;
+    gitTodoPreview?: string;
+    gitUpdatedAt?: string;
+    gitCiStatus?: string;
+    gitCiFailureLog?: string;
   }) => void;
 }
 
@@ -327,7 +329,22 @@ function GitGatewayBlockInner({
             signal: ctrl.signal,
           });
           const text = await logRes.text();
-          if (mountedRef.current && seq === ciSeqRef.current) setCiLogs(text.slice(0, 3000));
+          if (mountedRef.current && seq === ciSeqRef.current) {
+            const clipped = text.slice(0, 3000);
+            setCiLogs(clipped);
+            onSyncStateRef.current({
+              gitRepo: cleaned,
+              gitCiStatus: `PR #${prNumber} failed`,
+              gitCiFailureLog: clipped.slice(0, 2000),
+              gitUpdatedAt: new Date().toLocaleTimeString(),
+            });
+          }
+        } else {
+          onSyncStateRef.current({
+            gitRepo: cleaned,
+            gitCiStatus: `PR #${prNumber} ${status}`,
+            gitUpdatedAt: new Date().toLocaleTimeString(),
+          });
         }
       } catch (err) {
         if (!mountedRef.current || seq !== ciSeqRef.current) return;

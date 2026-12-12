@@ -6,21 +6,21 @@ import { LazyFallback, parseVarBoolean, type BlockRenderer } from './shared';
 const ApiPollerBlock = lazy(() =>
   import('../integrations/ApiPollerBlock').then((m) => ({ default: m.ApiPollerBlock }))
 );
-const ElyfnRunnerBlock = lazy(() =>
-  import('../integrations/ElyfnRunnerBlock').then((m) => ({ default: m.ElyfnRunnerBlock }))
-);
 const GitGatewayBlock = lazy(() =>
   import('../integrations/GitGatewayBlock').then((m) => ({ default: m.GitGatewayBlock }))
 );
 const PiAgentBlock = lazy(() =>
   import('../integrations/PiAgentBlock').then((m) => ({ default: m.PiAgentBlock }))
 );
+const MailboxBlock = lazy(() =>
+  import('../integrations/MailboxBlock').then((m) => ({ default: m.MailboxBlock }))
+);
 const EsmPluginBlock = lazy(() =>
   import('../integrations/EsmPluginBlock').then((m) => ({ default: m.EsmPluginBlock }))
 );
 
 export const INTEGRATION_BLOCK_RENDERERS: {
-  [K in 'api_poller' | 'elyfn_runner' | 'pi_agent' | 'git_gateway' | 'plugin']: BlockRenderer<
+  [K in 'api_poller' | 'pi_agent' | 'git_gateway' | 'plugin' | 'mailbox']: BlockRenderer<
     Extract<ContentLeafBlock, { type: K }>
   >;
 } = {
@@ -103,70 +103,6 @@ export const INTEGRATION_BLOCK_RENDERERS: {
       </Suspense>
     );
   },
-  elyfn_runner: (block, { entity, idx, mediaActive, onScriptInputChange, onBatchUpdateVars }) => {
-    const baseKey = block.bindBaseUrl || 'fnBaseUrl';
-    const fnKey = block.bindSelectedFn || 'fnSelected';
-    const payloadKey = block.bindPayload || 'fnPayload';
-    const refreshKey = block.bindAutoRefresh || 'fnAutoRefreshSec';
-    const asyncKey = block.bindAsyncMode || 'fnAsyncMode';
-    const curRefresh =
-      entity.effectiveVars?.[refreshKey] !== undefined
-        ? Number(entity.effectiveVars[refreshKey]) || 0
-        : Number(block.autoRefreshSec) || 0;
-    const curAsync =
-      entity.effectiveVars?.[asyncKey] !== undefined
-        ? parseVarBoolean(entity.effectiveVars[asyncKey])
-        : Boolean(block.asyncMode);
-    const curBase =
-      entity.effectiveVars?.[baseKey] !== undefined
-        ? String(entity.effectiveVars[baseKey])
-        : String(block.baseUrl ?? '/fn');
-    const curFn =
-      entity.effectiveVars?.[fnKey] !== undefined
-        ? String(entity.effectiveVars[fnKey])
-        : String(block.selectedFn ?? '');
-    const curPayload =
-      entity.effectiveVars?.[payloadKey] !== undefined
-        ? String(entity.effectiveVars[payloadKey])
-        : String(block.payloadText ?? '{}');
-    return (
-      <Suspense key={`elyfn-${block.id}-${idx}`} fallback={LazyFallback}>
-        <ElyfnRunnerBlock
-          baseUrl={curBase}
-          selectedFn={curFn}
-          payloadText={curPayload}
-          autoRefreshSec={curRefresh}
-          asyncMode={curAsync}
-          lastStatus={entity.effectiveVars?.fnLastStatus !== undefined ? String(entity.effectiveVars.fnLastStatus) : ''}
-          lastResult={entity.effectiveVars?.fnLastResult !== undefined ? String(entity.effectiveVars.fnLastResult) : ''}
-          lastUpdatedAt={entity.effectiveVars?.fnUpdatedAt !== undefined ? String(entity.effectiveVars.fnUpdatedAt) : ''}
-          mediaActive={mediaActive}
-          onChangeBaseUrl={(next) => onScriptInputChange(entity.id, baseKey, next)}
-          onChangeSelectedFn={(next) => onScriptInputChange(entity.id, fnKey, next)}
-          onChangePayload={(next) => onScriptInputChange(entity.id, payloadKey, next)}
-          onChangeAutoRefreshSec={(nextSec) => onScriptInputChange(entity.id, refreshKey, String(nextSec))}
-          onChangeAsyncMode={(next) => onScriptInputChange(entity.id, asyncKey, String(next))}
-          onRunResult={({ selectedFn, status, result, updatedAt, error }) => {
-            const patch = {
-              [fnKey]: selectedFn,
-              fnLastStatus: status,
-              fnLastResult: result,
-              fnUpdatedAt: updatedAt,
-              fnError: error,
-            };
-            if (onBatchUpdateVars) {
-              onBatchUpdateVars(entity.id, patch, true);
-            } else {
-              for (const [k, v] of Object.entries(patch)) {
-                onScriptInputChange(entity.id, k, String(v));
-              }
-            }
-          }}
-        />
-      </Suspense>
-    );
-  },
-
   pi_agent: (block, { entity, idx, onScriptInputChange, onBatchUpdateVars }) => {
     const baseKey = block.bindBaseUrl || 'piBaseUrl';
     const curBase =
@@ -284,6 +220,41 @@ export const INTEGRATION_BLOCK_RENDERERS: {
           apiPath={block.apiPath}
           entryUrl={curEntry || undefined}
           config={block.config}
+        />
+      </Suspense>
+    );
+  },
+  mailbox: (block, { entity, idx, mediaActive, onScriptInputChange, onBatchUpdateVars }) => {
+    const boxKey = block.bindBox || 'boxId';
+    const inKey = block.bindIncoming || 'mailIn';
+    const outKey = block.bindOutput || 'out-1';
+    const curBox = String(entity.effectiveVars[boxKey] ?? 'default');
+    const curIncoming = String(entity.effectiveVars[inKey] ?? entity.effectiveVars['mail_in'] ?? entity.effectiveVars['in-1'] ?? '');
+    return (
+      <Suspense key={block.id || `mb-${idx}`} fallback={LazyFallback}>
+        <MailboxBlock
+          nodeId={entity.id}
+          boxId={curBox}
+          incomingMailRaw={curIncoming}
+          pollIntervalMs={block.pollIntervalMs ?? 2500}
+          active={mediaActive}
+          onChangeBoxId={(nextBox) => onScriptInputChange(entity.id, boxKey, nextBox)}
+          onSyncMails={(mailsJson, summary, count) => {
+            if (onBatchUpdateVars) {
+              onBatchUpdateVars(
+                entity.id,
+                {
+                  [outKey]: mailsJson,
+                  mailsJson,
+                  mailCount: count,
+                  lastMailSummary: summary,
+                },
+                true
+              );
+            } else {
+              onScriptInputChange(entity.id, outKey, mailsJson);
+            }
+          }}
         />
       </Suspense>
     );

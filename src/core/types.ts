@@ -201,21 +201,6 @@ export interface ContentImageButtonBlock {
   showStateBadge?: boolean;
 }
 
-export interface ContentElyfnRunnerBlock {
-  type: 'elyfn_runner';
-  id: string;
-  baseUrl?: string;
-  selectedFn?: string;
-  payloadText?: string;
-  autoRefreshSec?: number;
-  asyncMode?: boolean;
-  bindBaseUrl?: string;
-  bindSelectedFn?: string;
-  bindPayload?: string;
-  bindAutoRefresh?: string;
-  bindAsyncMode?: string;
-}
-
 export interface ContentGitGatewayBlock {
   type: 'git_gateway';
   id: string;
@@ -266,6 +251,15 @@ export interface ScriptConsoleEntry {
   message: string;
 }
 
+export interface ContentMailboxBlock {
+  type: 'mailbox';
+  id: string;
+  bindBox?: string;
+  bindIncoming?: string;
+  bindOutput?: string;
+  pollIntervalMs?: number;
+}
+
 export type ContentLeafBlock =
   | ContentTextBlock
   | ContentButtonBlock
@@ -277,10 +271,10 @@ export type ContentLeafBlock =
   | ContentSliderBlock
   | ContentPad2DBlock
   | ContentImageButtonBlock
-  | ContentElyfnRunnerBlock
   | ContentGitGatewayBlock
   | ContentPiAgentBlock
-  | ContentPluginBlock;
+  | ContentPluginBlock
+  | ContentMailboxBlock;
 export type ContentFlowItem = ContentLeafBlock | ContentLeafBlock[];
 
 export interface BlueprintNode {
@@ -311,6 +305,17 @@ export interface BlueprintNode {
 
 export type AnnotationKind = 'text' | 'image';
 
+export interface ZoneAccessFlags {
+  read?: boolean;
+  write?: boolean;
+  run?: boolean;
+}
+
+export interface ZoneAclPolicy {
+  default?: ZoneAccessFlags;
+  users?: Record<string, ZoneAccessFlags>;
+}
+
 export interface CanvasAnnotation {
   id: string;
   kind: AnnotationKind;
@@ -326,6 +331,7 @@ export interface CanvasAnnotation {
   imageUrl?: string;
   weight?: 'normal' | 'bold';
   nonInteractive: boolean;
+  acl?: ZoneAclPolicy;
   rev: number;
   cid: string;
 }

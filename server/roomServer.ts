@@ -1,3 +1,4 @@
+import { evaluateZoneAccess } from '../src/core/graph/zonePermissions';
 /**
  * @file roomServer.ts
  * @description 内建 WebSocket 协同房间服务（替代原 room-go/）。
@@ -43,6 +44,8 @@ interface Member {
   alive: boolean;
   readOnly: boolean;
   actor?: string;
+  /** 分区权限（zone ACL）评估用的角色；admin 来自 save key / save cookie / noAuth 模式。 */
+  role: 'admin' | 'member' | 'guest';
 }
 
 interface Room {
@@ -287,7 +290,7 @@ export function attachRoomServer(
     roomName: RoomPath,
     socket: WebSocket,
     cid: ClientId,
-    opts?: { readOnly?: boolean; actor?: string }
+    opts?: { readOnly?: boolean; actor?: string; role?: 'admin' | 'member' | 'guest' }
   ): Room | null {
     let room = rooms.get(roomName);
     if (!room) {
@@ -297,12 +300,14 @@ export function attachRoomServer(
       if (!states.has(roomName)) states.set(roomName, new RoomState());
     }
     if (room.members.size >= MAX_MEMBERS_PER_ROOM) return null;
+    const readOnly = Boolean(opts?.readOnly);
     room.members.set(socket, {
       socket,
       cid,
       alive: true,
-      readOnly: Boolean(opts?.readOnly),
+      readOnly,
       actor: opts?.actor,
+      role: opts?.role ?? (readOnly ? 'guest' : 'member'),
     });
     idleSince.delete(roomName);
     return room;
@@ -387,12 +392,37 @@ export function attachRoomServer(
         return;
       }
       case 'upsert_node': {
+        const snap = state.snapshot();
+        const zoneUser = {
+          actor: currentMember.actor || currentMember.cid,
+          role: currentMember.role,
+        };
+        const existingNode = snap.nodes?.[msg.node.id];
+        if (
+          !evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser).canWrite ||
+          !evaluateZoneAccess(msg.node as any, snap.annotations as any, zoneUser).canWrite
+        ) {
+          send(socket, { t: 'error', error: '该分区已对你加写锁（write lock），无权修改此节点' });
+          return;
+        }
         if (!state.upsert('nodes', msg.node)) return;
         schedulePersistRoom(room.name);
         broadcast(room, msg, socket);
         return;
       }
       case 'upsert_ann': {
+        // 分区本身（带 acl 的 annotation）不能由无权者改写：否则任何成员只要
+        // upsert_ann 把自己的 actor 加进 acl.users 就能绕过整张写锁。
+        const snap = state.snapshot();
+        const existingAnn = snap.annotations?.[msg.annotation.id];
+        if (existingAnn?.acl && currentMember.role !== 'admin') {
+          const zoneUser = { actor: currentMember.actor || currentMember.cid, role: currentMember.role };
+          const selfZone = { [existingAnn.id]: existingAnn };
+          if (!evaluateZoneAccess(existingAnn as any, selfZone as any, zoneUser).canWrite) {
+            send(socket, { t: 'error', error: '该分区的权限策略由管理员维护，无权改写' });
+            return;
+          }
+        }
         if (!state.upsert('annotations', msg.annotation)) return;
         schedulePersistRoom(room.name);
         broadcast(room, msg, socket);
@@ -409,6 +439,28 @@ export function attachRoomServer(
       case 'delete_edge': {
         const kind: Collection =
           msg.t === 'delete_node' ? 'nodes' : msg.t === 'delete_ann' ? 'annotations' : 'edges';
+        // 删除同样受分区写锁约束：只校验 upsert 不够，delete_node 是一条绕过写锁的捷径，
+        // 而 delete_ann 能直接拆掉分区本身。管理员（save key / noAuth）不在此列。
+        if (kind !== 'edges' && currentMember.role !== 'admin') {
+          const snap = state.snapshot();
+          const zoneUser = { actor: currentMember.actor || currentMember.cid, role: currentMember.role };
+          if (kind === 'nodes') {
+            const existingNode = snap.nodes?.[msg.id];
+            if (existingNode && !evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser).canWrite) {
+              send(socket, { t: 'error', error: '该分区已对你加写锁（write lock），无权删除此节点' });
+              return;
+            }
+          } else {
+            const existingAnn = snap.annotations?.[msg.id];
+            if (existingAnn?.acl) {
+              const selfZone = { [existingAnn.id]: existingAnn };
+              if (!evaluateZoneAccess(existingAnn as any, selfZone as any, zoneUser).canWrite) {
+                send(socket, { t: 'error', error: '该分区的权限策略由管理员维护，无权删除' });
+                return;
+              }
+            }
+          }
+        }
         // 服务端钳制 delete rev：RoomState.remove() 内部用 max(existing.rev, tombstone.rev)
         // 并限制 MAX_DELETE_REV_DELTA，恶意客户端伪造未来 rev 也无法压制后续合法写入。
         // cid 同样以握手期登记的身份为准：帧体里的 cid 可被伪造，用它会给别人"栽赃"
@@ -536,7 +588,15 @@ export function attachRoomServer(
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const room = join(roomName, ws, cid, { readOnly: decision.readOnly, actor: decision.actor });
+      // 角色用于分区 ACL：save key / save cookie / noAuth 模式在 gate 层被标成
+      // `admin` / `no-auth`，这里据此还原 admin，否则管理员会被自己设的写锁拦住。
+      const role: 'admin' | 'member' | 'guest' =
+        decision.actor === 'admin' || decision.actor === 'no-auth'
+          ? 'admin'
+          : decision.readOnly
+            ? 'guest'
+            : 'member';
+      const room = join(roomName, ws, cid, { readOnly: decision.readOnly, actor: decision.actor, role });
       if (!room) {
         try {
           ws.send(JSON.stringify({ t: 'error', error: '房间已满或达到房间数量上限' }));

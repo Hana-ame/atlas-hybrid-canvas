@@ -19,7 +19,7 @@ export interface ScriptAuditEntry {
   warning?: string;
 }
 
-const REMOTE_ENDPOINT_BLOCK_TYPES = new Set(['pi_agent', 'elyfn_runner', 'git_gateway', 'plugin']);
+const REMOTE_ENDPOINT_BLOCK_TYPES = new Set(['pi_agent', 'git_gateway', 'plugin']);
 
 function getDefaultBaseUrlVarKey(blockType: string): string {
   if (blockType === 'pi_agent') return 'piBaseUrl';
@@ -166,8 +166,6 @@ export function auditBlueprintScripts(bp: BaseBlueprint): ScriptAuditEntry[] {
     // 兜底检查 defaultVars 中直接声明的非同源 baseUrl 变量
     const fallbackVarMap: Array<[string, string]> = [
       ['piBaseUrl', 'pi_agent'],
-      ['fnBaseUrl', 'elyfn_runner'],
-      ['elyfnBaseUrl', 'elyfn_runner'],
       ['gitBaseUrl', 'git_gateway'],
       ['pluginBaseUrl', 'plugin'],
     ];

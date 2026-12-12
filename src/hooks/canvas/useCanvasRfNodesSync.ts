@@ -10,6 +10,7 @@ import type { DanglingPlugNodeData } from '../../canvas/DanglingPlugNode';
 import type { WidgetNodeData } from '../../canvas/WidgetNode';
 import type { ChunkManager } from '../../core/graph/chunkManager';
 import { isBoxIntersecting, type ThreeRingBounds } from '../../core/graph/viewportCulling';
+import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import type {
   CanvasAnnotation,
   BaseBlueprint,
@@ -193,15 +194,17 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
           continue;
         }
         const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(entity.id);
+        const zoneAccess = evaluateZoneAccess(entity, effectiveAnnotations, { actor: SELF_CID });
         next.push({
           ...(existing ?? {}),
           id: entity.id,
           type: 'widget',
-          draggable: !entity.locked,
+          draggable: !entity.locked && zoneAccess.canWrite,
           position: isDragging && existing ? existing.position : { x: entity.x, y: entity.y },
           zIndex: widgetHistoryNodeId === entity.id ? 60 : 10,
           data: {
             entity,
+            zoneAccess,
             onRunButton: handleRunButton,
             onRunScriptClick: handleRunScriptClick,
             onScriptInputChange: handleScriptInputChange,

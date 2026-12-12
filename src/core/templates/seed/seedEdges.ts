@@ -319,9 +319,9 @@ export function createSeedEdges(): Record<string, BlueprintEdge> {
         rev: 1,
         cid: 'server-base',
       },
-      'edge-eg-elyfn-pi': {
-        id: 'edge-eg-elyfn-pi',
-        source: 'eg-elyfn-runner',
+      'edge-eg-fetch-pi': {
+        id: 'edge-eg-fetch-pi',
+        source: 'eg-fetch-card',
         target: 'eg-pi-agent',
         sourceHandle: 'out-1',
         targetHandle: 'prompt',

@@ -53,8 +53,6 @@ test('V7-LOCKS: /api/rooms admin gate, Dockerfile WebRTC ENV + no poppler-utils,
   assert.ok(piBlock.includes("const SESSION_ADMIN_KEY_STORAGE = 'atlas-pi-admin-key';"));
   assert.ok(piBlock.includes('/fn/setup/install-pi?async=1'));
 
-  const fnBlock = read('../src/canvas/blocks/integrations/ElyfnRunnerBlock.tsx');
-  assert.ok(fnBlock.includes('resolveBaseOrigin(baseDraft)'));
 });
 
 test('NEW-4 LOCK: deprecated server/pdfUnpack.ts and /api/pdf/* stub are fully removed', () => {

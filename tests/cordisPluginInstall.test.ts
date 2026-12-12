@@ -410,7 +410,6 @@ test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且�
     pdf_viewer: 'PdfViewerRenderer',
     pi_agent: 'PiAgentRenderer',
     api_poller: 'ApiPollerRenderer',
-    elyfn_runner: 'ElyfnRunnerRenderer',
   });
 
   // 仅注册目录，不预挂载任何卡片

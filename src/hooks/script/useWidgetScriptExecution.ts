@@ -11,6 +11,7 @@ import {
   type ScriptTriggerEvent,
 } from '../../core/scriptSandbox';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
+import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import {
   type BlueprintEdge,
   type BlueprintNode,
