@@ -83,6 +83,10 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
       return;
     }
     const apiReq = toApiRequest(req);
+    // 乐观锁一致性：serverRevision 必须已包含尚未落盘的 WS 编辑。否则客户端读到旧
+    // revision，紧接着的写请求在处理开头 flush 掉待落盘快照（unified 存储每次 putRoom
+    // 都会 +1），于是自己把自己顶成 409。
+    await getRoomServer()?.flushRoomSnapshot(roomPath);
     const result = await handleApiRequest(resolveRoomApiDeps(roomPath), {
       ...apiReq,
       path: '/api/blueprint',

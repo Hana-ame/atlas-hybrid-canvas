@@ -34,6 +34,13 @@
   由 `'fetch'` 改为 `'http_req'` —— `fetch` 在默认 `sandbox` 模式的词法校验里
   是被封禁的标识符，示例脚本会直接跑不起来。
 
+- **蓝图读取前先落盘待刷快照**（`server/routes/roomRoutes.ts`、`server/server.ts`）：
+  unified 存储每次 `putRoom` 都会把 revision +1，而 WS 编辑是防抖落盘的。原先
+  `GET /api/rooms/:room/blueprint` 直接把盘上旧 revision 返回给客户端，客户端拿它去做
+  `expectedRevision` 写入时，ops 处理器开头的一次 `flushRoomSnapshot` 恰好把待落盘
+  快照刷下去并把 revision 顶高 —— 请求被自己触发的 flush 判成 409，读后写永远失败。
+  现在两条蓝图读取路径都先 flush 再读 revision（agent state 早已如此）。
+
 ## Gate
 
 - **测试同步**：新增 `tests/securityAuditFixes.test.ts`（WS 吊销防回退、默认

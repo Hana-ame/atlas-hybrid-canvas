@@ -521,6 +521,11 @@ async function startServer() {
             ? resolveRoomApiDeps(requestedRoom)
             : apiDeps;
         const apiReq = toApiRequest(req);
+        // 同 roomRoutes 的蓝图读取：读 revision 之前先把待落盘的 WS 快照刷下去，
+        // 避免客户端拿到旧 revision 后被自己触发的 flush 判成 409。
+        if (req.method === 'GET' && routePath === '/api/blueprint' && requestedRoom) {
+          await roomServer?.flushRoomSnapshot(targetRoom);
+        }
         let publishActor: string | undefined;
         if (routePath === '/api/blueprint/publish') {
           const authCheck = gate.applyRoomAuthHeaders(req, targetRoom, apiReq.headers);
