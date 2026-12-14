@@ -53,6 +53,9 @@
 - 版本号三处同步：`package.json`、`package-lock.json`、`server/mcpServer.ts`
   的 `serverInfo.version` 均为 `0.141.0`。
 
+- **全链路 `X-Atlas-Request-Id` 与同构 Gate 审计日志**（`server/gate/requestId.ts`、`server/server.ts`）：
+  新增 `attachAtlasRequestIdMiddleware`，校验并透传合法的 `X-Atlas-Request-Id`（否则生成随机 16 位 hex）回写响应头，并在 CORS 允许头中补齐 `X-Atlas-Request-Id`；所有 `401`/`403`/`429` 拒绝响应输出同构 `[gate-audit]` JSONL 日志。
+
 ## 遗留（未擅改）
 
 - `.env.example` 仍把 `VITE_ATLAS_CANVAS_JS_MODE=unrestricted` /

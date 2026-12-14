@@ -25,6 +25,7 @@ import { attachRoomServer, type RoomServerHandle, type RpcHandler } from './room
 import { createRoomBlueprintStoreRegistry, listPersistedRooms as listLegacyPersistedRooms } from './storage/fileStore';
 import { createUnifiedRoomBlueprintRegistry } from './storage/unifiedStore';
 import { createServerHttpFetcher, pinnedOutboundRequest } from './net/pinnedOutbound';
+import { attachAtlasRequestIdMiddleware } from './gate/requestId';
 import { S3StorageClient } from './storage/s3StorageClient';
 import { parseEnvBool } from './envUtils';
 import { registerStorageAndProxyGates } from './routes/storageRoutes';
@@ -215,6 +216,7 @@ async function startServer() {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.status(200).send(renderedHtml);
   });
+  app.use(attachAtlasRequestIdMiddleware(Boolean(noAuth)));
   if (cspConfig.headerName) {
     app.use((_req, res, next) => {
       res.setHeader(cspConfig.headerName as string, cspConfig.headerValue);
@@ -230,7 +232,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, X-Proxy-Token, X-Proxy-Access-Key, X-Agent-Api-Key, X-Blueprint-Save-Key, X-Room-Path, X-Storage-Admin-Key, X-Storage-Fetch-Key, X-Pdf-Filename, X-File-Name, X-Atlas-Access-Password'
+        'Content-Type, X-Proxy-Token, X-Proxy-Access-Key, X-Agent-Api-Key, X-Blueprint-Save-Key, X-Room-Path, X-Storage-Admin-Key, X-Storage-Fetch-Key, X-Pdf-Filename, X-File-Name, X-Atlas-Access-Password, X-Atlas-Request-Id'
       );
       res.setHeader('Vary', 'Origin');
       if (req.method === 'OPTIONS') {
