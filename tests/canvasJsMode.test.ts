@@ -12,7 +12,7 @@ import { resolveCspConfig } from '../server/security/contentSecurityPolicy';
 import type { BaseBlueprint } from '../src/core/types';
 
 test('parseCanvasJsMode parses sandbox, worker, unrestricted, and shorthand flag cleanly', () => {
-  assert.equal(parseCanvasJsMode(undefined, undefined), 'unrestricted');
+  assert.equal(parseCanvasJsMode(undefined, undefined), 'sandbox');
   assert.equal(parseCanvasJsMode('sandbox'), 'sandbox');
   assert.equal(parseCanvasJsMode('worker'), 'worker');
   assert.equal(parseCanvasJsMode('unrestricted'), 'unrestricted');
@@ -105,6 +105,6 @@ test('resolveCspConfig disables CSP when canvas JS unrestricted switch is enable
     'Content-Security-Policy'
   );
   // 默认或 worker 模式保持原样
-  assert.equal(resolveCspConfig({ ATLAS_CANVAS_JS_MODE: 'worker' }).headerName, null);
+  assert.equal(resolveCspConfig({ ATLAS_CANVAS_JS_MODE: 'worker' }).headerName, 'Content-Security-Policy');
   assert.equal(resolveCspConfig({ ATLAS_CANVAS_JS_MODE: 'worker', ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
 });

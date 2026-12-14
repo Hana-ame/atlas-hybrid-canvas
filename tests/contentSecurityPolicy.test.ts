@@ -89,7 +89,7 @@ test('buildCspDirectives() honours a custom frame-ancestors list', () => {
 
 test('resolveCspConfig() defaults to ENFORCE (ATLAS_CSP_ENFORCE defaults to true)', () => {
   const cfg = resolveCspConfig({});
-  assert.equal(cfg.headerName, null, '默认开放模式不启用 CSP');
+  assert.equal(cfg.headerName, 'Content-Security-Policy', '默认安全模式应启用强制 CSP');
   assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
 });
 

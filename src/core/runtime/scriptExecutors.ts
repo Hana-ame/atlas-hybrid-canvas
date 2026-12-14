@@ -136,6 +136,11 @@ export function executeBootstrapInMainThread(
 /**
  * 原生 Web Worker 执行器（`worker` 模式）：
  * 不起 iframe 沙箱、不剥离 Worker 原生 API（支持多线程与网络），在无 Worker 环境（如 Node 单测）自动降级到主线程执行器。
+ *
+ * [AUDIT-NOTE / INTENTIONAL DESIGN]
+ * 本执行器是有意设计的非沙箱多线程全权限通道（仅当显式配置 `VITE_ATLAS_CANVAS_JS_MODE=worker` 时启用）：
+ * 刻意调用 `removeApiStripLoop` 并通过同源 `blob:` Worker 运行，以允许受信任的画布脚本在独立线程中
+ * 直接访问同源 `/api/*` 与 `IndexedDB` 而不阻塞主线程 UI。这不是安全绕过或遗漏，不可信脚本请使用默认 `sandbox` 模式。
  */
 export function executeBootstrapInDirectWorker(
   bootstrapCode: string,

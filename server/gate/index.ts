@@ -276,10 +276,25 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
     const cookieToken = parseCookieValue(cookieHeader, 'atlas_session');
     const subprotocolToken = extractWsSubprotocolToken(req.headers['sec-websocket-protocol']);
     const providedToken = String(headerToken || cookieToken || subprotocolToken || '').trim();
+    const hasStaleMemberCookie = Boolean(parseCookieValue(cookieHeader, ATLAS_MEMBER_COOKIE_NAME).trim());
+    const memberSystemActive = Boolean(wsMemberCookieSecret && (roomPermissions.hasConfiguredMembers() || hasStaleMemberCookie));
     if (!config.authSessionSecret) {
+      if (memberSystemActive) {
+        if (config.publicReadOnly) {
+          return { ok: true, clientIp, readOnly: true, actor: 'guest' };
+        }
+        return { ok: false, status: 401 };
+      }
       return { ok: true, clientIp, readOnly: false };
     }
     if (providedToken && verifySignedSessionToken(config.authSessionSecret, providedToken).valid) {
+      // 开启成员体系或携带已失效成员 Cookie 时，无状态 atlas_session 不得绕过成员吊销或房间 ACL 授予写权限
+      if (memberSystemActive) {
+        if (config.publicReadOnly) {
+          return { ok: true, clientIp, readOnly: true, actor: 'session-guest' };
+        }
+        return { ok: false, status: 403 };
+      }
       return { ok: true, clientIp, readOnly: false, actor: 'session' };
     }
     if (config.publicReadOnly) {

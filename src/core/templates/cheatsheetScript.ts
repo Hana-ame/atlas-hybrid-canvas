@@ -46,7 +46,7 @@ const sections = {
       title: '4) 工程服务块：Fetch / 轮询 / Git / Pi Agent',
       code: [
         "{ type: 'api_poller', id: 'ap', bindUrl: 'pollUrl', bindJsonPath: 'status' }",
-        "{ type: 'api_poller', id: 'fetch', bindUrl: 'fetchUrl', bindJsonPath: 'fetchPath' }",
+        "{ type: 'api_poller', id: 'http_req', bindUrl: 'reqUrl', bindJsonPath: 'reqPath' }",
         "{ type: 'git_gateway', id: 'gg', bindSelectedRepo: 'gitRepo', bindTab: 'gitTab' }",
         "{ type: 'pi_agent', id: 'pi', bindBaseUrl: 'piBaseUrl' }"
       ].join('\n')

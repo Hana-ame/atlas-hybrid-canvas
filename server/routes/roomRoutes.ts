@@ -40,7 +40,12 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     getRealClientIp,
   } = deps;
   const readRoomGuard = requireRoomReadAuth
-    ? requireRoomReadAuth((req) => safeDecodeRoomParam(String((req.params as Record<string, string>)[0] || '')))
+    ? requireRoomReadAuth((req) => {
+        const paramRoom = String((req.params as Record<string, string>)[0] || '');
+        if (paramRoom) return safeDecodeRoomParam(paramRoom);
+        const queryOrHeader = String(req.query.room || req.header('x-room-path') || '');
+        return queryOrHeader ? normalizeRoomPath(queryOrHeader) : 'atlas-main';
+      })
     : requireClientAuth;
   app.get('/api/room/stats', requireClientAuth, (_req, res) => {
     const roomServer = getRoomServer();

@@ -138,8 +138,8 @@ export function resolveCspConfig(env: NodeJS.ProcessEnv = process.env): {
   else if (rawMode === 'report') mode = 'report';
   else if (canvasJsUnrestricted) mode = 'off';
   else if (rawEnforce !== '') mode = enforce ? 'enforce' : 'report';
-  // 默认全部开放：未显式配置 ATLAS_CSP_MODE / ATLAS_CSP_ENFORCE 时关闭 CSP 限制
-  else mode = 'off';
+  // 默认 fail-safe 开启 enforce（仅在显式 ATLAS_CSP_MODE=off 或开启 unrestricted 时关闭）
+  else mode = enforce ? 'enforce' : 'report';
 
   if (mode === 'off') return { headerName: null, headerValue: '' };
 

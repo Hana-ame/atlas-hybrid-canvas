@@ -366,10 +366,15 @@ export function attachRoomServer(
 
     switch (msg.t) {
       case 'state': {
-        // 整份 blueprint 不能直接覆盖：那样任何成员一发 state 就能抹掉别人的数据，
-        // 与 (rev, cid) LWW 语义冲突。改为逐条走 upsert 裁决，只有更新的记录胜出。
+        // 整份 blueprint 不能直接覆盖：逐条走 upsert 裁决，同时强制执行与 upsert_node / upsert_ann 一致的 Zone ACL 校验。
         const incoming = msg.blueprint;
+        const snap = state.snapshot();
+        const zoneUser = {
+          actor: currentMember.actor || currentMember.cid,
+          role: currentMember.role,
+        };
         let changed = false;
+        let denied = false;
         for (const kind of COLLECTIONS) {
           const src = incoming[kind];
           if (!isPlainRecord(src)) continue;
@@ -377,9 +382,39 @@ export function attachRoomServer(
           for (const rec of Object.values(src)) {
             if (count >= MAX_RECORDS_PER_COLLECTION) break;
             if (!isVersionedRecord(rec)) continue;
+            if (kind === 'nodes' && currentMember.role !== 'admin') {
+              const existingNode = snap.nodes?.[rec.id];
+              if (
+                !evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser).canWrite ||
+                !evaluateZoneAccess(rec as any, snap.annotations as any, zoneUser).canWrite
+              ) {
+                denied = true;
+                count += 1;
+                continue;
+              }
+            } else if (kind === 'annotations' && currentMember.role !== 'admin') {
+              const existingAnn = snap.annotations?.[rec.id];
+              const incomingAcl = (rec as any)?.acl;
+              if (JSON.stringify(existingAnn?.acl ?? null) !== JSON.stringify(incomingAcl ?? null)) {
+                denied = true;
+                count += 1;
+                continue;
+              }
+              if (existingAnn?.acl) {
+                const selfZone = { [existingAnn.id]: existingAnn };
+                if (!evaluateZoneAccess(existingAnn as any, selfZone as any, zoneUser).canWrite) {
+                  denied = true;
+                  count += 1;
+                  continue;
+                }
+              }
+            }
             if (state.upsert(kind, rec)) changed = true;
             count += 1;
           }
+        }
+        if (denied) {
+          send(socket, { t: 'error', error: 'state 帧包含受分区写锁保护的记录，已拒绝越权条目' });
         }
         if (changed) {
           schedulePersistRoom(room.name);
