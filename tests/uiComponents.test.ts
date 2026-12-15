@@ -599,6 +599,28 @@ test('Edge styles (pathType, strokeStyle, strokeWidth) and EdgeInspectorPanel re
   const animLabelIdx = staticDashedHtml.indexOf('流动动画');
   const animInputSlice = staticDashedHtml.slice(animLabelIdx, animLabelIdx + 220);
   assert.equal(animInputSlice.includes('checked=""') || animInputSlice.includes('checked '), false, 'explicit strokeStyle should not implicitly toggle animated');
+
+  // 仅 dashed:true、没有 animated 字段时，流动动画也必须是未勾选（虚线只表示线型，不再代表流动）
+  const legacyDashedHtml = renderToStaticMarkup(
+    React.createElement(EdgeInspectorPanel, {
+      edge: {
+        id: 'e-legacy-dashed',
+        source: 'n1',
+        target: 'n2',
+        dashed: true,
+        rev: 1,
+        cid: 'test',
+      },
+      sourceTitle: 'Node A',
+      targetTitle: 'Node B',
+      onUpdateEdge: () => {},
+      onDeleteEdge: () => {},
+      onClose: () => {},
+    })
+  );
+  const legacyIdx = legacyDashedHtml.indexOf('流动动画');
+  const legacySlice = legacyDashedHtml.slice(legacyIdx, legacyIdx + 220);
+  assert.equal(legacySlice.includes('checked=""') || legacySlice.includes('checked '), false, 'dashed alone should not implicitly check animated');
 });
 
 

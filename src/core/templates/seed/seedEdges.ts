@@ -328,7 +328,7 @@ export function createSeedEdges(): Record<string, BlueprintEdge> {
         label: '函数结果 → Agent prompt',
         color: '#7C3AED',
         controlPoints: [{ x: 482, y: 3267 }, { x: 482, y: 3480 }, { x: 20, y: 3480 }, { x: 20, y: 3715 }],
-        animated: true,
+        // 不设 animated：示例页默认不允许常驻流动边（只在选中/悬停或待签收时由 .atlas-wire-flowing 流动）
         rev: 1,
         cid: 'server-base',
       },

@@ -44,19 +44,30 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes atlasWireFlow {
-  from { stroke-dashoffset: 24; }
-  to { stroke-dashoffset: 0; }
+/*
+ * 全局流光节流（见 src/core/graph/flowThrottle.ts）：
+ * React Flow 自带的 `.react-flow__edge.animated path { animation: dashdraw 0.5s linear infinite }`
+ * 与本地 `.atlas-wire-flowing` 的无限动画，会让每条 animated 边以 60fps 无限重绘 SVG 路径、页面永不空闲。
+ * 这里统一关掉原生无限动画，改为读取单一全局时钟低频写入的 `--atlas-flow-offset` 作为 dashoffset：
+ * 无流光元素时变量不更新 → 零重绘；有流光元素时全局重绘频率上限 = FLOW_THROTTLE_FPS（8fps）。
+ */
+.react-flow__edge.animated path,
+.react-flow__connection .animated,
+.atlas-wire-flowing {
+  animation: none !important;
+  stroke-dashoffset: var(--atlas-flow-offset, 0px);
 }
 
 .atlas-wire-flowing {
   stroke-dasharray: 6 6;
-  animation: atlasWireFlow 0.7s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* 减弱动态效果：flowThrottle 不会安装时钟，变量保持缺省 0px → 虚线静止 */
+  .react-flow__edge.animated path,
+  .react-flow__connection .animated,
   .atlas-wire-flowing {
-    animation: none;
+    stroke-dashoffset: 0px;
   }
 }
 

@@ -107,12 +107,12 @@ export function buildReactFlowEdges(params: BuildReactFlowEdgesParams): Edge[] {
         : e.name !== undefined && e.name !== ''
           ? e.name
           : e.label;
-    const effectiveAnimated =
-      e.animated !== undefined
-        ? e.animated
-        : rt?.dashed !== undefined
-          ? Boolean(rt.dashed)
-          : (e.strokeStyle !== undefined ? false : Boolean(e.dashed)) || hasFlag;
+    // 流动动画只在两种情况下开启：显式 animated: true，或存在待签收令牌（hasFlag）。
+    // 线型（dashed / strokeStyle）与运行时 dashed 只决定虚线外观，不再隐式开启 animated——
+    // 否则每条虚线边都会挂上 React Flow 的 `.react-flow__edge.animated` 类，触发无限
+    // dashdraw 重绘（整页永不空闲）。选中/悬停时的流光由 ControllableEdge 的
+    // `.atlas-wire-flowing` 层与 hoverHighlight 高亮负责，待签收由 hasFlag 负责。
+    const effectiveAnimated = e.animated === true || hasFlag;
     const stroke = e.dangling
       ? '#F59E0B'
       : rt?.color && rt.color.trim()

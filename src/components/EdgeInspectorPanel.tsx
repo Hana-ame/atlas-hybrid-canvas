@@ -53,8 +53,8 @@ export function EdgeInspectorPanel({
   const currentPathType: EdgePathType = edge.pathType ?? 'smooth';
   const currentWidth = typeof edge.strokeWidth === 'number' ? edge.strokeWidth : 2.2;
   const currentColor = edge.color || '#64748B';
-  const currentAnimated =
-    edge.animated !== undefined ? edge.animated : (edge.strokeStyle ? false : Boolean(edge.dashed));
+  // 流动动画只在显式 animated: true 时开启；虚线 / 点线这类线型本身不再隐式代表流动（与 rfEdgeBuilder 同源）
+  const currentAnimated = edge.animated === true;
 
   return (
     <aside
@@ -134,7 +134,6 @@ export function EdgeInspectorPanel({
                     onUpdateEdge(edge.id, {
                       strokeStyle: opt.value,
                       dashed: opt.value !== 'solid',
-                      ...(edge.animated === undefined ? { animated: currentAnimated } : {}),
                     })
                   }
                   className={`flex flex-col items-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors ${
