@@ -30,6 +30,8 @@ export interface ControllableEdgeData extends Record<string, unknown> {
   isEditingLabel?: boolean;
   edgeFlag?: boolean;
   edgeMsg?: unknown;
+  hoverHighlighted?: boolean;
+  hoverDimmed?: boolean;
   onUpdateControlPoints?: (edgeId: string, nextPoints: EdgeControlPoint[]) => void;
   onEditLabel?: (edgeId: string) => void;
   onCommitLabel?: (edgeId: string, nextLabel: string) => void;
@@ -66,6 +68,8 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
   const onOpenSettings = edgeData.onOpenSettings;
   const isEditingLabel = Boolean(edgeData.isEditingLabel);
   const edgeFlag = Boolean(edgeData.edgeFlag);
+  const hoverHighlighted = Boolean(edgeData.hoverHighlighted);
+  const hoverDimmed = Boolean(edgeData.hoverDimmed);
   const edgeMsgPreview =
     edgeData.edgeMsg === undefined || edgeData.edgeMsg === null
       ? ''
@@ -276,13 +280,14 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
         d={path}
         fill="none"
         stroke="var(--atlas-edge-sheath, #0B0D13)"
+        strokeOpacity={hoverDimmed ? 0.18 : 1}
         strokeWidth={baseStrokeWidth + 4.5}
         strokeLinecap="round"
         pointerEvents="none"
       />
 
-      {/* 选中/悬停时的柔和外发光 */}
-      {isActive && (
+      {/* 选中/悬停/关联卡片悬停时的柔和外发光 */}
+      {(isActive || hoverHighlighted) && (
         <path
           d={path}
           fill="none"
@@ -302,12 +307,12 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
         style={{
           ...style,
           stroke,
-          strokeWidth: isActive ? baseStrokeWidth + 0.8 : baseStrokeWidth,
+          strokeWidth: isActive || hoverHighlighted ? baseStrokeWidth + 0.8 : baseStrokeWidth,
         }}
       />
 
-      {/* 活跃/未读消息脉冲流光层 */}
-      {(isActive || Boolean(edgeFlag)) && (
+      {/* 活跃/未读消息/关联卡片悬停脉冲流光层 */}
+      {(isActive || Boolean(edgeFlag) || hoverHighlighted) && (
         <path
           d={path}
           fill="none"
@@ -325,9 +330,11 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
         <circle
           cx={sourceX}
           cy={sourceY}
-          r={isActive ? 5 : 3.8}
+          r={isActive || hoverHighlighted ? 5 : 3.8}
           fill={stroke}
+          fillOpacity={hoverDimmed ? 0.2 : 1}
           stroke="var(--atlas-edge-dot-stroke, #FFFFFF)"
+          strokeOpacity={hoverDimmed ? 0.2 : 1}
           strokeWidth={1.6}
           pointerEvents="none"
         />

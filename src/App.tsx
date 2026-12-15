@@ -78,7 +78,7 @@ import { CanvasTopBar } from './components/CanvasTopBar';
 import { CanvasWorkspaceProvider, type CanvasActionsContextValue, type CanvasUiContextValue } from './components/CanvasWorkspaceContext';
 import { CanvasSideDrawers } from './components/CanvasSideDrawers';
 import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
-import { buildReactFlowEdges } from './core/graph/rfEdgeBuilder';
+import { buildReactFlowEdges, computeNodeHoverHighlight, getNodeHoverRole } from './core/graph/rfEdgeBuilder';
 import { useCanvasBackendSave } from './hooks/room/useCanvasBackendSave';
 import { useCanvasRfNodesSync } from './hooks/canvas/useCanvasRfNodesSync';
 import { useWorkspaceBindings } from './hooks/canvas/useWorkspaceBindings';
@@ -605,6 +605,26 @@ function HybridCanvasWorkspace() {
     selectedEdgeIds, setSelectedEdgeIds, editingEdgeLabelId, setEditingEdgeLabelId,
   } = useCanvasEdgeOps(edgeCtx);
 
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const hoverHighlight = useMemo(
+    () => computeNodeHoverHighlight(hoveredNodeId, base.edges),
+    [hoveredNodeId, base.edges]
+  );
+
+  const displayRfNodes: Node[] = useMemo(() => {
+    if (!hoverHighlight) return rfNodes;
+    return rfNodes.map((n) => {
+      if (n.type !== 'widget') return n;
+      return {
+        ...n,
+        data: {
+          ...(n.data as WidgetNodeData),
+          hoverHighlightRole: getNodeHoverRole(n.id, hoverHighlight),
+        },
+      };
+    });
+  }, [rfNodes, hoverHighlight]);
+
   const rfEdges: Edge[] = useMemo(
     () =>
       buildReactFlowEdges({
@@ -614,6 +634,7 @@ function HybridCanvasWorkspace() {
         mountedWidgetIdSet,
         selectedEdgeIds,
         editingEdgeLabelId,
+        hoverHighlight,
         edgeRuntimeMap: overlay.edgeRuntime,
         onUpdateControlPoints: handleUpdateEdgeControlPoints,
         onEditLabel: handleEditEdgeLabel,
@@ -628,6 +649,7 @@ function HybridCanvasWorkspace() {
       mountedWidgetIdSet,
       selectedEdgeIds,
       editingEdgeLabelId,
+      hoverHighlight,
       overlay.edgeRuntime,
       handleUpdateEdgeControlPoints,
       handleEditEdgeLabel,
@@ -749,8 +771,14 @@ function HybridCanvasWorkspace() {
       {/* 上层 React Flow + 底层同步 Canvas 瓦片层 */}
       <ReactFlow
         colorMode={resolvedTheme}
-        nodes={rfNodes}
+        nodes={displayRfNodes}
         edges={rfEdges}
+        onNodeMouseEnter={(_ev, node) => {
+          if (node.type === 'widget') setHoveredNodeId(node.id);
+        }}
+        onNodeMouseLeave={(_ev, node) => {
+          setHoveredNodeId((prev) => (prev === node.id ? null : prev));
+        }}
         panOnDrag
         zoomOnPinch
         nodeTypes={nodeTypes}

@@ -70,3 +70,5 @@
 
 结论：可发布。四项审计问题都在代码与测试两侧闭环，默认姿态已由「全开放」
 反转为 fail-safe；`.env.example` 与本版默认值相反，属部署侧遗留。
+
+- **画布卡片悬停联动高亮**：在 `src/core/graph/rfEdgeBuilder.ts`、`src/canvas/WidgetNode.tsx`、`src/canvas/ControllableEdge.tsx` 与 `src/App.tsx` 中接入节点悬停高亮（区分自身、上游、下游、双向关联节点与连线流光高亮，并柔和压暗无关卡片与连线；无连线孤立卡片不触发全局压暗），新增 `tests/hoverHighlight.test.ts` 单测。

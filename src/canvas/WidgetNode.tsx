@@ -49,6 +49,7 @@ export interface WidgetNodeData extends Record<string, unknown> {
   widgetHistoryLoading: boolean;
   busyButtonKey: string | null;
   mediaActive?: boolean;
+  hoverHighlightRole?: 'self' | 'upstream' | 'downstream' | 'both' | 'dimmed';
   zoneAccess?: { canRead: boolean; canWrite: boolean; canRun: boolean; matchedZoneIds?: string[] };
 }
 
@@ -96,6 +97,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
     widgetHistoryLoading,
     busyButtonKey,
     mediaActive = true,
+    hoverHighlightRole,
     zoneAccess,
   } = data as WidgetNodeData;
   const canZoneRead = zoneAccess ? zoneAccess.canRead : true;
@@ -170,9 +172,24 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
   return (
     <div
+      data-hover-role={hoverHighlightRole ?? undefined}
       className={`group relative flex h-full w-full flex-col rounded-xl border bg-white/95 dark:bg-[#13161E]/95 shadow-sm dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all duration-150 hover:shadow-md ${
         entity.locked ? 'cursor-default ring-1 ring-slate-300 dark:ring-slate-700' : 'cursor-grab active:cursor-grabbing'
-      } ${selected ? 'ring-2 ring-sky-400/60 dark:border-sky-400/70 shadow-[0_0_24px_rgba(56,189,248,0.18)] z-10' : 'border-slate-200/90 dark:border-white/10'}`}
+      } ${
+        selected
+          ? 'ring-2 ring-sky-400/60 dark:border-sky-400/70 shadow-[0_0_24px_rgba(56,189,248,0.18)] z-10'
+          : hoverHighlightRole === 'self'
+            ? 'ring-2 ring-sky-500/80 dark:border-sky-400 shadow-[0_0_24px_rgba(14,165,233,0.26)] z-20'
+            : hoverHighlightRole === 'upstream'
+              ? 'ring-2 ring-emerald-500/75 dark:border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.22)] z-10'
+              : hoverHighlightRole === 'downstream'
+                ? 'ring-2 ring-indigo-500/75 dark:border-indigo-400/80 shadow-[0_0_20px_rgba(99,102,241,0.22)] z-10'
+                : hoverHighlightRole === 'both'
+                  ? 'ring-2 ring-violet-500/75 dark:border-violet-400/80 shadow-[0_0_20px_rgba(139,92,246,0.22)] z-10'
+                  : hoverHighlightRole === 'dimmed'
+                    ? 'border-slate-200/90 dark:border-white/10 opacity-35'
+                    : 'border-slate-200/90 dark:border-white/10'
+      }`}
       style={{
         width: displayWidth,
         height: displayHeight,
