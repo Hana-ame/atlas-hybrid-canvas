@@ -4,8 +4,10 @@ import http from 'node:http';
 import express from 'express';
 import {
   createUpstreamProxyMiddleware,
+  hasTraversalSegment,
   matchUpstreamRoute,
   resolveUpstreamProxyRoutes,
+  resolveUpstreamTimeoutMs,
 } from '../server/upstreamProxy';
 
 function listen(server: http.Server): Promise<{ port: number; url: string }> {
@@ -176,6 +178,115 @@ describe('upstreamProxy', () => {
       const badJson = (await badRes.json()) as { ok: boolean; error: string };
       assert.equal(badJson.ok, false);
       assert.match(badJson.error, /git-gateway unavailable/);
+    } finally {
+      await close(gw);
+      await close(upstream);
+    }
+  });
+
+  it('rejects dot-dot / encoded traversal segments while allowing normal encoded names', async () => {
+    assert.equal(hasTraversalSegment('/pi/../api/health'), true);
+    assert.equal(hasTraversalSegment('/pi/%2e%2e/api/health'), true);
+    assert.equal(hasTraversalSegment('/pi/%252e%252e/api/health'), true);
+    assert.equal(hasTraversalSegment('/pi/a\\b'), true);
+    assert.equal(hasTraversalSegment('/atlas/hello%20world.txt'), false);
+    assert.equal(hasTraversalSegment('/atlas/100%25.txt'), false);
+    assert.equal(hasTraversalSegment('/pi/health'), false);
+
+    let hits = 0;
+    const upstream = http.createServer((req, res) => {
+      hits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(String(req.url));
+    });
+    const upAddr = await listen(upstream);
+    const routes = resolveUpstreamProxyRoutes({
+      ATLAS_PI_UPSTREAM: upAddr.url,
+      ATLAS_S3_PROXY_ENABLED: 'true',
+      ATLAS_S3_ENDPOINT: upAddr.url,
+      ATLAS_S3_BUCKET: 'atlas',
+    });
+
+    const app = express();
+    app.use(createUpstreamProxyMiddleware(routes));
+    const gw = http.createServer(app);
+    const gwAddr = await listen(gw);
+
+    try {
+      // Raw http.request preserves unnormalized `..` / `%2e%2e` segments that fetch() collapses client-side
+      for (const p of ['/pi/../api/health', '/pi/%2e%2e/api/health', '/pi/%252e%252e/api/health']) {
+        const rawStatus = await new Promise<number>((resolve, reject) => {
+          const req = http.request(
+            { hostname: '127.0.0.1', port: gwAddr.port, path: p, method: 'GET' },
+            (res) => { res.resume(); resolve(res.statusCode || 0); }
+          );
+          req.on('error', reject);
+          req.end();
+        });
+        assert.equal(rawStatus, 400, `expected 400 for ${p}, got ${rawStatus}`);
+      }
+      assert.equal(hits, 0);
+
+      const okRes = await fetch(`${gwAddr.url}/atlas/hello%20world.txt`);
+      assert.equal(okRes.status, 200);
+      assert.equal(await okRes.text(), '/atlas/hello%20world.txt');
+      assert.equal(hits, 1);
+    } finally {
+      await close(gw);
+      await close(upstream);
+    }
+  });
+
+  it('times out stalled non-SSE upstream with 504 while letting SSE streams outlive timeout', async () => {
+    assert.equal(resolveUpstreamTimeoutMs({}), 60_000);
+    assert.equal(resolveUpstreamTimeoutMs({ ATLAS_UPSTREAM_TIMEOUT_MS: '0' }), 0);
+    assert.equal(resolveUpstreamTimeoutMs({ ATLAS_UPSTREAM_TIMEOUT_MS: '2500' }), 2500);
+    assert.equal(resolveUpstreamTimeoutMs({ ATLAS_UPSTREAM_TIMEOUT_MS: 'bad' }), 60_000);
+
+    const upstream = http.createServer((req, res) => {
+      if (req.url === '/pi/slow') {
+        const t = setTimeout(() => {
+          if (!res.writableEnded) {
+            res.writeHead(200);
+            res.end('too-late');
+          }
+        }, 400);
+        res.on('close', () => clearTimeout(t));
+        return;
+      }
+      if (req.url === '/pi/long-sse') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.flushHeaders();
+        res.write('data: start\n\n');
+        setTimeout(() => {
+          res.write('data: end\n\n');
+          res.end();
+        }, 200);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const upAddr = await listen(upstream);
+    const routes = resolveUpstreamProxyRoutes({ ATLAS_PI_UPSTREAM: upAddr.url });
+
+    const app = express();
+    app.use(createUpstreamProxyMiddleware(routes, { timeoutMs: 80 }));
+    const gw = http.createServer(app);
+    const gwAddr = await listen(gw);
+
+    try {
+      const slowRes = await fetch(`${gwAddr.url}/pi/slow`);
+      assert.equal(slowRes.status, 504);
+      const slowJson = (await slowRes.json()) as { ok: boolean; error: string };
+      assert.equal(slowJson.ok, false);
+      assert.match(slowJson.error, /timed out/);
+
+      const sseRes = await fetch(`${gwAddr.url}/pi/long-sse`);
+      assert.equal(sseRes.status, 200);
+      const sseBody = await sseRes.text();
+      assert.match(sseBody, /data: start/);
+      assert.match(sseBody, /data: end/);
     } finally {
       await close(gw);
       await close(upstream);

@@ -1,22 +1,15 @@
 /**
  * @file useRoomCollaboration.ts
- * @description 多人实时协同房间 Hook（WebSocket 连接管理、CRDT 增量收发、远端脚本安全审计拦截）。
+ * @description 多人实时协同房间 Hook（WebSocket 连接管理、CRDT 增量收发）。
  * 从 App.tsx 抽离以降低顶层组件复杂度。
  */
 
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { beats, computeRecordDiff, mergeRecordFieldsLWW } from '../../core/sync/crdt';
 import { CollaborativeRoomClient, mergeRemoteBlueprintCRDT, type RoomStatus } from '../../core/sync/roomClient';
-import type { ScriptAuditEntry } from '../canvas/canvasCtx';
 import type { BaseBlueprint, LocalOverlayState } from '../../core/types';
 import type { ScriptConsoleEntry } from '../../core/types';
 import { canvasStore } from '../../store/canvasStore';
-
-export interface TrustModalState {
-  open: boolean;
-  sourceLabel: string;
-  entries: ScriptAuditEntry[];
-}
 
 export interface UseRoomCollaborationOptions {
   selfCid: string;
@@ -32,8 +25,6 @@ export interface UseRoomCollaborationOptions {
   setOverlay: Dispatch<SetStateAction<LocalOverlayState>>;
   setStatusLog: Dispatch<SetStateAction<string>>;
   setChunkSyncTick: Dispatch<SetStateAction<number>>;
-  setUntrustedScriptKeys: Dispatch<SetStateAction<Set<string>>>;
-  setTrustModalState: Dispatch<SetStateAction<TrustModalState>>;
   setScriptLogsByNode: Dispatch<SetStateAction<Record<string, ScriptConsoleEntry[]>>>;
   setInspectingNodeId: Dispatch<SetStateAction<string | null>>;
   renderedScriptsRef: MutableRefObject<Set<string>>;
@@ -53,8 +44,6 @@ export function useRoomCollaboration({
   setOverlay,
   setStatusLog,
   setChunkSyncTick,
-  setUntrustedScriptKeys,
-  setTrustModalState,
   setScriptLogsByNode,
   setInspectingNodeId,
   renderedScriptsRef,
@@ -76,19 +65,6 @@ export function useRoomCollaboration({
           if (info) setStatusLog(info);
         },
         (msg) => {
-          const mergeTrustEntries = (label: string, newEntries: ScriptAuditEntry[]) => {
-            if (newEntries.length === 0) return;
-            setUntrustedScriptKeys((prev) => {
-              const next = new Set(prev);
-              for (const e of newEntries) next.add(e.key);
-              return next;
-            });
-            setTrustModalState((prev) => {
-              const byKey = new Map(prev.entries.map((e) => [e.key, e]));
-              for (const e of newEntries) byKey.set(e.key, e);
-              return { open: true, sourceLabel: label, entries: Array.from(byKey.values()) };
-            });
-          };
           const recordSyncedMeta = (kind: string, rec: { id: string; rev: number; cid: string }) => {
             const k = `${kind}:${rec.id}`;
             const cur = maxSyncedMetaRef.current.get(k);
@@ -305,8 +281,6 @@ export function useRoomCollaboration({
     renderedScriptsRef,
     setRoomStatus,
     setStatusLog,
-    setUntrustedScriptKeys,
-    setTrustModalState,
     setBase,
     setChunkSyncTick,
     setOverlay,

@@ -29,8 +29,6 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
     setOverlay,
     setSelectedEdgeIds,
     setStatusLog,
-    untrustedScriptKeys,
-    untrustedScriptKeysRef,
     validateConnectionByWidgetsRef,
   } = ctx;
 
@@ -67,7 +65,7 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
       };
       const candidates = Array.from(new Set([source, target])).filter((id) => {
         const node = effectiveNodesRef.current[id];
-        return Boolean(node?.script) && !untrustedScriptKeysRef.current.has(`${id}:__script__`);
+        return Boolean(node?.script);
       });
       if (candidates.length === 0) return { ok: true };
       const results = await Promise.all(
@@ -93,7 +91,7 @@ export function useCanvasEdgeConnections(ctx: CanvasEdgeConnectionsCtx) {
       }
       return { ok: true };
     },
-    [buildEdgeSnapshots, buildPeerSnapshots, untrustedScriptKeys]
+    [buildEdgeSnapshots, buildPeerSnapshots]
   );
 
   validateConnectionByWidgetsRef.current = validateConnectionByWidgets;

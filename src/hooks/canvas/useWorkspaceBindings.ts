@@ -12,7 +12,6 @@ import type {
   BlueprintTemplate,
 } from '../../core/types';
 import type { CanvasActionsContextValue, CanvasUiContextValue } from '../../components/CanvasWorkspaceContext';
-import type { TrustModalState } from '../room/useRoomCollaboration';
 import type { CollaborativeRoomClient } from '../../core/sync/roomClient';
 
 export interface UseWorkspaceBindingsParams {
@@ -20,7 +19,6 @@ export interface UseWorkspaceBindingsParams {
   rf: ReactFlowInstance;
   effectiveNodesRef: MutableRefObject<Record<string, EffectiveBlueprintNode>>;
   effectiveAnnotationsRef: MutableRefObject<Record<string, CanvasAnnotation>>;
-  trustModalEntriesRef: MutableRefObject<TrustModalState['entries']>;
   renderedScriptsRef: MutableRefObject<Set<string>>;
   roomClientRef: MutableRefObject<CollaborativeRoomClient | null>;
   setTemplateDrawerOpen: Dispatch<SetStateAction<boolean>>;
@@ -34,8 +32,6 @@ export interface UseWorkspaceBindingsParams {
   setSaveModalOpen: Dispatch<SetStateAction<boolean>>;
   setSaveKeyInput: Dispatch<SetStateAction<string>>;
   setQuickAddPos: Dispatch<SetStateAction<{ screenX: number; screenY: number; worldX: number; worldY: number } | null>>;
-  setTrustModalState: Dispatch<SetStateAction<TrustModalState>>;
-  setUntrustedScriptKeys: Dispatch<SetStateAction<Set<string>>>;
   setChunkSyncTick: Dispatch<SetStateAction<number>>;
   setStatusLog: Dispatch<SetStateAction<string>>;
   setRoomWsUrl: Dispatch<SetStateAction<string>>;
@@ -71,7 +67,6 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     rf,
     effectiveNodesRef,
     effectiveAnnotationsRef,
-    trustModalEntriesRef,
     renderedScriptsRef,
     roomClientRef,
     setTemplateDrawerOpen,
@@ -85,8 +80,6 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     setSaveModalOpen,
     setSaveKeyInput,
     setQuickAddPos,
-    setTrustModalState,
-    setUntrustedScriptKeys,
     setChunkSyncTick,
     setStatusLog,
     setRoomWsUrl,
@@ -124,7 +117,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       ui.historyDrawerOpen, ui.roomStatus, ui.inspectingNode, ui.scriptLogsByNode, ui.roomName,
       ui.roomHistory, ui.historyLoading, ui.isSavingBase, ui.saveKeyInput, ui.saveKeyError,
       ui.rollbackError, ui.inspectingEdge, ui.inspectingEdgeSourceTitle, ui.inspectingEdgeTargetTitle,
-      ui.statusLog, ui.searchOpen, ui.quickAddPos, ui.trustModalState, ui.roomModalOpen,
+      ui.statusLog, ui.searchOpen, ui.quickAddPos, ui.roomModalOpen,
       ui.roomWsUrl, ui.saveModalOpen, ui.showMinimap, ui.annotationEditMode, ui.showDiagnostics, ui.isDark,
     ]
   );
@@ -184,22 +177,6 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       onJumpToPoint: (wx, wy, z, selectId) => {
         rf.setCenter(wx, wy, { zoom: z ?? 0.95, duration: 350 });
         if (selectId) setInspectingNodeId(selectId);
-      },
-      onKeepScriptsLocked: () => {
-        setTrustModalState((s) => ({ ...s, open: false }));
-        setStatusLog('外部脚本保持禁用锁定态（安全只读）');
-      },
-      onTrustAllScripts: () => {
-        const approvedKeys = new Set(trustModalEntriesRef.current.map((e) => e.key));
-        setUntrustedScriptKeys((prev) => {
-          const next = new Set(prev);
-          for (const k of approvedKeys) next.delete(k);
-          return next;
-        });
-        setTrustModalState({ open: false, sourceLabel: '', entries: [] });
-        renderedScriptsRef.current.clear();
-        setChunkSyncTick((t) => t + 1);
-        setStatusLog('已信任并启用已审阅的外部脚本');
       },
       onChangeRoomWsUrl: setRoomWsUrl,
       onChangeRoomName: setRoomName,

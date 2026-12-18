@@ -189,11 +189,6 @@ function HybridCanvasWorkspace() {
     setSearchOpen,
     roomModalOpen,
     setRoomModalOpen,
-    untrustedScriptKeys,
-    setUntrustedScriptKeys,
-    untrustedScriptKeysRef,
-    trustModalState,
-    setTrustModalState,
     statusLog,
     setStatusLog,
     scriptLogsByNode,
@@ -390,8 +385,6 @@ function HybridCanvasWorkspace() {
     setStatusLog,
     setChunkSyncTick,
     setScriptLogsByNode,
-    setUntrustedScriptKeys,
-    setTrustModalState,
     renderedScriptsRef,
   });
 
@@ -409,8 +402,6 @@ function HybridCanvasWorkspace() {
     setOverlay,
     setStatusLog,
     setChunkSyncTick,
-    setUntrustedScriptKeys,
-    setTrustModalState,
     setScriptLogsByNode,
     setInspectingNodeId,
     renderedScriptsRef,
@@ -563,7 +554,7 @@ function HybridCanvasWorkspace() {
     setStatusLog,
   });
 
-  const canvasCtx: CanvasHookCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef };
+  const canvasCtx: CanvasHookCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
   const {
     handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit,
@@ -698,8 +689,6 @@ function HybridCanvasWorkspace() {
   const inspectingEdge = inspectingEdgeId && base.edges[inspectingEdgeId] ? base.edges[inspectingEdgeId] : null;
   const inspectingEdgeSourceTitle = inspectingEdge ? base.nodes[inspectingEdge.source]?.title || inspectingEdge.source : '';
   const inspectingEdgeTargetTitle = inspectingEdge ? base.nodes[inspectingEdge.target]?.title || inspectingEdge.target : '';
-  const trustModalEntriesRef = useRef(trustModalState.entries);
-  trustModalEntriesRef.current = trustModalState.entries;
 
   useEffect(() => {
     canvasStore.setState({
@@ -717,13 +706,13 @@ function HybridCanvasWorkspace() {
       canRedo: historyMeta.canRedo, historyDrawerOpen, roomStatus, allTemplates, inspectingNode,
       scriptLogsByNode, roomName, roomHistory, historyLoading, isSavingBase, saveKeyInput,
       saveKeyError, rollbackError, inspectingEdge, inspectingEdgeSourceTitle, inspectingEdgeTargetTitle,
-      statusLog, searchOpen, quickAddPos, trustModalState, roomModalOpen, roomWsUrl, saveModalOpen,
+      statusLog, searchOpen, quickAddPos, roomModalOpen, roomWsUrl, saveModalOpen,
       showMinimap, annotationEditMode, showDiagnostics, isDark,
     },
-    rf, effectiveNodesRef, effectiveAnnotationsRef, trustModalEntriesRef, renderedScriptsRef, roomClientRef,
+    rf, effectiveNodesRef, effectiveAnnotationsRef, renderedScriptsRef, roomClientRef,
     setTemplateDrawerOpen, setInspectingNodeId, setInspectingEdgeId, setSearchOpen, setRollbackError,
     setHistoryDrawerOpen, setRoomModalOpen, setSaveKeyError, setSaveModalOpen, setSaveKeyInput,
-    setQuickAddPos, setTrustModalState, setUntrustedScriptKeys, setChunkSyncTick, setStatusLog,
+    setQuickAddPos, setChunkSyncTick, setStatusLog,
     setRoomWsUrl, setRoomName, setShowMinimap, setAnnotationEditMode, setShowDiagnostics,
     handleCreateTemplateCenter, handleUndo, handleRedo, handleDeleteCustomTemplate,
     handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,

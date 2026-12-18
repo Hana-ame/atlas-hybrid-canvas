@@ -7,7 +7,7 @@ import { RoomWebRtcMesh, type RtcSignalMessage } from './webrtcMesh';
  * @description 多人实时协同房间客户端（WebSocket + 字段级 (rev, cid) CRDT + 指数退避自动重连 + 离线缓冲队列）。
  * - 负责将本地结构变更增量推送到房间，并按 mergeRecordFieldsLWW 合并远端变更；
  * - 断线后自动指数退避重连（500ms..15s），期间本地编辑暂存队列，重连成功后自动补发；
- * - 任何来自远端的脚本修改均会标记为待审阅，由前端接入 ScriptTrustModal 门禁，防止协同注入攻击。
+ * - 自 v143 起信任所有自定义 JS，远端脚本同步后直接生效。
  */
 import { mergeRecordFieldsLWW } from './crdt';
 import type { BaseBlueprint, BlueprintEdge, BlueprintNode, CanvasAnnotation } from '../types';

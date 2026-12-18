@@ -1,8 +1,7 @@
 /**
  * @file remoteBlueprint.ts
  * @description 远端蓝图 URL 解析、白名单校验、载荷标准化与安全拉取（纯模块，无 DOM / React 依赖）。
- * 用于支持 `?blueprint=https://raw.githubusercontent.com/...` 场景；
- * 拉取后的蓝图必须交由 `auditBlueprintScripts` 审计并经 `ScriptTrustModal` 显式放行后才允许执行脚本。
+ * 用于支持 `?blueprint=https://raw.githubusercontent.com/...` 场景（v143 起直接信任自定义 JS）。
  */
 
 import type { BaseBlueprint, BlueprintEdge, BlueprintNode, CanvasAnnotation } from '../types';

@@ -1,10 +1,9 @@
 /**
  * @file useCanvasUiState.ts
- * @description 画布 UI 面板、弹窗、脚本信任锁与日志状态容器（从 App.tsx 抽离，降低组合根单文件认知负荷）。
+ * @description 画布 UI 面板、弹窗与脚本日志状态容器（从 App.tsx 抽离，降低组合根单文件认知负荷）。
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ScriptConsoleEntry } from '../../core/types';
-import type { TrustModalState } from './canvasCtx';
 
 export function useCanvasUiState() {
   const [showChunkGrid, setShowChunkGrid] = useState(true);
@@ -15,16 +14,6 @@ export function useCanvasUiState() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [roomModalOpen, setRoomModalOpen] = useState(false);
-
-  const [untrustedScriptKeys, setUntrustedScriptKeys] = useState<Set<string>>(() => new Set());
-  const untrustedScriptKeysRef = useRef<Set<string>>(untrustedScriptKeys);
-  untrustedScriptKeysRef.current = untrustedScriptKeys;
-
-  const [trustModalState, setTrustModalState] = useState<TrustModalState>({
-    open: false,
-    sourceLabel: '',
-    entries: [],
-  });
 
   const [statusLog, setStatusLog] = useState<string>('');
   const [scriptLogsByNode, setScriptLogsByNode] = useState<Record<string, ScriptConsoleEntry[]>>({});
@@ -80,11 +69,6 @@ export function useCanvasUiState() {
     setSearchOpen,
     roomModalOpen,
     setRoomModalOpen,
-    untrustedScriptKeys,
-    setUntrustedScriptKeys,
-    untrustedScriptKeysRef,
-    trustModalState,
-    setTrustModalState,
     statusLog,
     setStatusLog,
     scriptLogsByNode,

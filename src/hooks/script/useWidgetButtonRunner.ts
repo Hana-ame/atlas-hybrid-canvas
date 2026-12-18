@@ -41,8 +41,6 @@ export function useWidgetButtonRunner(
     setChunkSyncTick,
     setOverlay,
     setStatusLog,
-    setTrustModalState,
-    untrustedScriptKeysRef,
   } = ctx;
 
   const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec) => {

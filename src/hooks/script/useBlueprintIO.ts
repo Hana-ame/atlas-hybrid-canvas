@@ -1,6 +1,6 @@
 /**
  * @file useBlueprintIO.ts
- * @description 蓝图 JSON 导出、外部本地/远端 `?blueprint=` 导入（统一经脚本安全审计门禁）与 Chunk 深链复制 Hook。
+ * @description 蓝图 JSON 导出、外部本地/远端 `?blueprint=` 导入与 Chunk 深链复制 Hook。
  */
 
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
@@ -11,7 +11,6 @@ import {
   parseRemoteBlueprintQuery,
 } from '../../core/sync/remoteBlueprint';
 import type { BaseBlueprint, LocalOverlayState, ScriptConsoleEntry } from '../../core/types';
-import type { TrustModalState } from '../room/useRoomCollaboration';
 
 export interface UseBlueprintIOOptions {
   selfCid: string;
@@ -24,8 +23,6 @@ export interface UseBlueprintIOOptions {
   setStatusLog: Dispatch<SetStateAction<string>>;
   setChunkSyncTick: Dispatch<SetStateAction<number>>;
   setScriptLogsByNode: Dispatch<SetStateAction<Record<string, ScriptConsoleEntry[]>>>;
-  setUntrustedScriptKeys: Dispatch<SetStateAction<Set<string>>>;
-  setTrustModalState: Dispatch<SetStateAction<TrustModalState>>;
   renderedScriptsRef: MutableRefObject<Set<string>>;
   /** 是否在挂载时自动检测 `?blueprint=https://...` 参数（默认 true） */
   enableRemoteQueryAutoLoad?: boolean;
@@ -44,8 +41,6 @@ export function useBlueprintIO({
   setStatusLog,
   setChunkSyncTick,
   setScriptLogsByNode,
-  setUntrustedScriptKeys,
-  setTrustModalState,
   renderedScriptsRef,
   enableRemoteQueryAutoLoad = true,
   allowedRemoteBlueprintHosts,
@@ -60,7 +55,6 @@ export function useBlueprintIO({
       setBase(normalized);
       setOverlay(createEmptyOverlay());
       setChunkSyncTick((t) => t + 1);
-      setUntrustedScriptKeys(new Set());
       setStatusLog(`已导入蓝图「${sourceLabel}」（信任全部自定义 JS）`);
     },
     [
@@ -71,8 +65,6 @@ export function useBlueprintIO({
       setOverlay,
       setScriptLogsByNode,
       setStatusLog,
-      setTrustModalState,
-      setUntrustedScriptKeys,
     ]
   );
 

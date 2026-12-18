@@ -22,7 +22,7 @@ import { useWidgetButtonRunner, type ExecuteUnifiedWidgetScriptFn } from './useW
 import { useWidgetLiveInteractions } from './useWidgetLiveInteractions';
 
 export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
-  const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, setTrustModalState, threeRingBounds, untrustedScriptKeys, untrustedScriptKeysRef, validateConnectionByWidgetsRef } = ctx;
+  const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, threeRingBounds, validateConnectionByWidgetsRef } = ctx;
   const executeUnifiedWidgetScriptRef = useRef<ExecuteUnifiedWidgetScriptFn>(async () => {});
 
   const buildPeerSnapshots = useCallback(
@@ -470,7 +470,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       renderedScriptsRef.current.add(node.id);
       void executeUnifiedWidgetScript(node.id, { kind: 'render' });
     }
-  }, [overlayHydrated, effectiveNodes, threeRingBounds, executeUnifiedWidgetScript, untrustedScriptKeys]);
+  }, [overlayHydrated, effectiveNodes, threeRingBounds, executeUnifiedWidgetScript]);
 
   const handleRunScriptClick = useCallback(
     async (nodeId: string, buttonId: string) => {

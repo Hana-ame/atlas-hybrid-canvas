@@ -94,7 +94,6 @@ test('useBlueprintHistory, useBlueprintIO, useCanvasShortcuts, useOverlaySync, a
       setChunkSyncTick: setTick,
       renderedScriptsRef,
       pushHistory: capturedHistory.pushHistory,
-      mergeTrustEntries: () => {},
       selfCid: 'cid-test',
     });
 
@@ -125,7 +124,6 @@ test('useBlueprintHistory, useBlueprintIO, useCanvasShortcuts, useOverlaySync, a
       roomStatus: 'disconnected',
       setRoomStatus,
       setRoomModalOpen: () => {},
-      mergeTrustEntries: () => {},
     });
 
     return React.createElement('div', null, 'hooks-ready');

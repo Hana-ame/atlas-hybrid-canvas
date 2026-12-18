@@ -20,21 +20,8 @@ import type { RoomStatus } from '../../core/sync/roomClient';
 import type { EdgeSnapshot, PeerWidgetSnapshot, ScriptTriggerEvent } from '../../core/scriptSandbox';
 import type { computeThreeRingBounds } from '../../core/graph/viewportCulling';
 
-export interface ScriptAuditEntry {
-  key: string;
-  nodeId: string;
-  nodeTitle: string;
-  kind: string;
-  preview: string;
-}
-
 export type RFStore = ReturnType<typeof useStoreApi>;
 export type ThreeRingBounds = ReturnType<typeof computeThreeRingBounds>;
-export type TrustModalState = {
-  open: boolean;
-  sourceLabel: string;
-  entries: ScriptAuditEntry[];
-};
 
 export type ExecuteUnifiedWidgetScript = (
   nodeId: string,
@@ -96,10 +83,6 @@ export interface CanvasScriptRuntimeCtx {
   renderedScriptsRef: MutableRefObject<Set<string>>;
   setBusyButtonKey: Dispatch<SetStateAction<string | null>>;
   setScriptLogsByNode: Dispatch<SetStateAction<Record<string, ScriptConsoleEntry[]>>>;
-  setTrustModalState: Dispatch<SetStateAction<TrustModalState>>;
-  setUntrustedScriptKeys: Dispatch<SetStateAction<Set<string>>>;
-  untrustedScriptKeys: Set<string>;
-  untrustedScriptKeysRef: MutableRefObject<Set<string>>;
   validateConnectionByWidgetsRef: MutableRefObject<
     (
       source: string,
@@ -126,9 +109,9 @@ export type CanvasDragDropCtx = Pick<CanvasViewportCtx, 'rf' | 'rfStore'> &
 export type CanvasScriptExecutionCtx = CanvasGraphStateCtx &
   Pick<CanvasViewportCtx, 'threeRingBounds'> &
   Pick<CanvasCollabUiCtx, 'roomStatusRef' | 'setChunkSyncTick' | 'setStatusLog'> &
-  Omit<CanvasScriptRuntimeCtx, 'setScriptLogsByNode' | 'setUntrustedScriptKeys'>;
+  Omit<CanvasScriptRuntimeCtx, 'setScriptLogsByNode'>;
 
-/** useCanvasNodeOps 窄切片：仅消费节点操作、协同补丁与脚本信任审计所需字段 */
+/** useCanvasNodeOps 窄切片：仅消费节点操作与协同补丁所需字段 */
 export type CanvasNodeOpsCtx = Pick<
   CanvasGraphStateCtx,
   'SELF_CID' | 'baseRef' | 'edgesRef' | 'effectiveNodesRef' | 'pushHistory' | 'setBase' | 'setOverlay'
@@ -137,10 +120,7 @@ export type CanvasNodeOpsCtx = Pick<
     CanvasCollabUiCtx,
     'setChunkSyncTick' | 'setCustomTemplates' | 'setInspectingNodeId' | 'setStatusLog' | 'setTemplateDrawerOpen' | 'textEditHistoryTimerRef'
   > &
-  Pick<
-    CanvasScriptRuntimeCtx,
-    'renderedScriptsRef' | 'setScriptLogsByNode' | 'setTrustModalState' | 'setUntrustedScriptKeys' | 'untrustedScriptKeysRef'
-  > & {
+  Pick<CanvasScriptRuntimeCtx, 'renderedScriptsRef' | 'setScriptLogsByNode'> & {
     commitInteractiveNodePatches: (patches: Record<string, LocalNodePatch>) => void;
     executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
   };
@@ -165,7 +145,7 @@ export type CanvasEdgeConnectionsCtx = Pick<
 > &
   Pick<CanvasViewportCtx, 'rf'> &
   Pick<CanvasCollabUiCtx, 'setChunkSyncTick' | 'setStatusLog'> &
-  Pick<CanvasScriptRuntimeCtx, 'untrustedScriptKeys' | 'untrustedScriptKeysRef' | 'validateConnectionByWidgetsRef'> & {
+  Pick<CanvasScriptRuntimeCtx, 'validateConnectionByWidgetsRef'> & {
     executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
     buildEdgeSnapshots: BuildEdgeSnapshots;
     buildPeerSnapshots: BuildPeerSnapshots;

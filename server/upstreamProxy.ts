@@ -9,7 +9,7 @@
  *   - `ATLAS_GITGW_UPSTREAM`   -> `= /<ATLAS_GIT_OWNER>`, `^~ /<ATLAS_GIT_OWNER>/`
  *   - `ATLAS_S3_PROXY_ENABLED` -> `= /<ATLAS_S3_BUCKET>`, `^~ /<ATLAS_S3_BUCKET>/` (targets `ATLAS_S3_ENDPOINT`)
  *
- * Mounted BEFORE Canvas CSP, `express.json()`, and SPA/Vite fallbacks so:
+ * Mounted BEFORE `express.json()` and SPA/Vite fallbacks so:
  *   1. Raw/multipart request bodies reach backends untouched.
  *   2. Upstream CSP headers (e.g., pi-runner nonce CSP) are never overwritten by Canvas CSP.
  *   3. SSE event streams flush chunk-by-chunk with zero buffering.
@@ -141,10 +141,54 @@ function parseConnectionTokens(connHeader: string | string[] | undefined): Set<s
   return tokens;
 }
 
-export function createUpstreamProxyMiddleware(routes: readonly UpstreamProxyRoute[]): express.RequestHandler {
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 60_000;
+
+export interface UpstreamProxyOptions {
+  timeoutMs?: number;
+}
+
+export function resolveUpstreamTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = String(env.ATLAS_UPSTREAM_TIMEOUT_MS ?? '').trim();
+  if (!raw) return DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return DEFAULT_UPSTREAM_TIMEOUT_MS;
+  return Math.floor(n);
+}
+
+/**
+ * Detects dot-dot (`..`), encoded `%2e%2e` (up to 2 passes), backslash (`\`),
+ * or encoded slash traversal segments so `/pi/../api/health` is rejected with
+ * 400 rather than proxied upstream under the wrong prefix.
+ */
+export function hasTraversalSegment(pathname: string): boolean {
+  let candidate = pathname;
+  for (let pass = 0; pass < 3; pass++) {
+    if (candidate.includes('\\')) return true;
+    const segments = candidate.split('/');
+    for (const seg of segments) {
+      if (seg === '..') return true;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(candidate);
+    } catch {
+      return false;
+    }
+    if (decoded === candidate) break;
+    candidate = decoded;
+  }
+  return false;
+}
+
+export function createUpstreamProxyMiddleware(
+  routes: readonly UpstreamProxyRoute[],
+  options: UpstreamProxyOptions = {}
+): express.RequestHandler {
   if (routes.length === 0) {
     return (_req, _res, next) => next();
   }
+  const timeoutMs =
+    options.timeoutMs !== undefined ? Math.max(0, Math.floor(options.timeoutMs)) : resolveUpstreamTimeoutMs();
 
   return (req, res, next) => {
     const rawUrl = req.originalUrl || req.url || '/';
@@ -153,6 +197,13 @@ export function createUpstreamProxyMiddleware(routes: readonly UpstreamProxyRout
     const route = matchUpstreamRoute(pathname, routes);
     if (!route) {
       next();
+      return;
+    }
+    if (hasTraversalSegment(pathname)) {
+      res.status(400).json({
+        ok: false,
+        error: `Invalid path traversal segment in ${route.name} proxy request`,
+      });
       return;
     }
 
@@ -177,6 +228,8 @@ export function createUpstreamProxyMiddleware(routes: readonly UpstreamProxyRout
     const upstreamPath = `${basePath}${rawUrl}`;
     const transport = route.target.protocol === 'https:' ? https : http;
 
+    let timedOut = false;
+
     const upstreamReq = transport.request(
       {
         protocol: route.target.protocol,
@@ -189,11 +242,13 @@ export function createUpstreamProxyMiddleware(routes: readonly UpstreamProxyRout
       (upstreamRes) => {
         const resConnTokens = parseConnectionTokens(upstreamRes.headers.connection);
         const resHeaders = copyFilteredHeaders(upstreamRes.headers, resConnTokens);
-        // Disable reverse-proxy/browser buffering on SSE responses
+        // Disable reverse-proxy/browser buffering and idle timeout on SSE streams
         const contentType = String(upstreamRes.headers['content-type'] || '').toLowerCase();
         if (contentType.includes('text/event-stream')) {
           resHeaders['cache-control'] = 'no-cache, no-transform';
           resHeaders['x-accel-buffering'] = 'no';
+          upstreamReq.setTimeout(0);
+          upstreamRes.setTimeout(0);
         }
         res.writeHead(upstreamRes.statusCode || 502, resHeaders);
         res.flushHeaders();
@@ -201,9 +256,23 @@ export function createUpstreamProxyMiddleware(routes: readonly UpstreamProxyRout
       }
     );
 
+    if (timeoutMs > 0) {
+      upstreamReq.setTimeout(timeoutMs, () => {
+        timedOut = true;
+        upstreamReq.destroy(new Error(`Upstream ${route.name} timed out after ${timeoutMs}ms`));
+      });
+    }
+
     upstreamReq.on('error', (err) => {
       if (res.headersSent) {
         if (!res.writableEnded) res.end();
+        return;
+      }
+      if (timedOut) {
+        res.status(504).json({
+          ok: false,
+          error: `Upstream ${route.name} timed out after ${timeoutMs}ms`,
+        });
         return;
       }
       res.status(502).json({

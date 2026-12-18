@@ -15,7 +15,6 @@ import type {
   LODLevel,
   ScriptConsoleEntry,
 } from '../core/types';
-import type { TrustModalState } from '../hooks/canvas/canvasCtx';
 import type { RoomHistoryEntryItem } from './VersionHistoryDrawer';
 
 export interface CanvasUiContextValue {
@@ -46,7 +45,6 @@ export interface CanvasUiContextValue {
   annotationEditMode: boolean;
   showDiagnostics: boolean;
   isDark: boolean;
-  trustModalState: TrustModalState;
   roomModalOpen: boolean;
   roomWsUrl: string;
   saveModalOpen: boolean;
@@ -85,8 +83,6 @@ export interface CanvasActionsContextValue {
   onCloseQuickAdd: () => void;
   onCloseSearch: () => void;
   onJumpToPoint: (wx: number, wy: number, z?: number, selectId?: string) => void;
-  onKeepScriptsLocked: () => void;
-  onTrustAllScripts: () => void;
   onChangeRoomWsUrl: (url: string) => void;
   onChangeRoomName: (name: string) => void;
   onDisconnectRoom: () => void;
