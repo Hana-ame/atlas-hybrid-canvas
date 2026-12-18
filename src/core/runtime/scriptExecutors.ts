@@ -7,15 +7,6 @@
 
 import type { SandboxExecutionResult } from '../scriptSandbox';
 
-function removeApiStripLoop(bootstrapCode: string): string {
-  const startIdx = bootstrapCode.indexOf('const _blockedApis =');
-  const endIdx = bootstrapCode.indexOf('self.onmessage =');
-  if (startIdx >= 0 && endIdx > startIdx) {
-    return bootstrapCode.slice(0, startIdx) + bootstrapCode.slice(endIdx);
-  }
-  return bootstrapCode;
-}
-
 function normalizeResult(
   data: Partial<SandboxExecutionResult> | null | undefined,
   initialVars: Record<string, unknown>,
@@ -91,7 +82,7 @@ export function executeBootstrapInMainThread(
         postMessage: (msg) => finish(normalizeResult(msg, initialVars, isSafeVarKey)),
         onmessage: null,
       };
-      const initFn = new Function('self', removeApiStripLoop(bootstrapCode));
+      const initFn = new Function('self', bootstrapCode);
       initFn(shim);
       if (typeof shim.onmessage !== 'function') {
         finish({
@@ -138,9 +129,9 @@ export function executeBootstrapInMainThread(
  * 不起 iframe 沙箱、不剥离 Worker 原生 API（支持多线程与网络），在无 Worker 环境（如 Node 单测）自动降级到主线程执行器。
  *
  * [AUDIT-NOTE / INTENTIONAL DESIGN]
- * 本执行器是有意设计的非沙箱多线程全权限通道（仅当显式配置 `VITE_ATLAS_CANVAS_JS_MODE=worker` 时启用）：
- * 刻意调用 `removeApiStripLoop` 并通过同源 `blob:` Worker 运行，以允许受信任的画布脚本在独立线程中
- * 直接访问同源 `/api/*` 与 `IndexedDB` 而不阻塞主线程 UI。这不是安全绕过或遗漏，不可信脚本请使用默认 `sandbox` 模式。
+ * 本执行器是有意设计的非沙箱多线程全权限通道（配置 `VITE_ATLAS_CANVAS_JS_MODE=worker` 时启用）：
+ * 直接通过同源 `blob:` Worker 运行而不做 API 剥离，以允许受信任的画布脚本在独立线程中
+ * 直接访问同源 `/api/*` 与 `IndexedDB` 而不阻塞主线程 UI。默认 `unrestricted` 模式在主线程直跑。
  */
 export function executeBootstrapInDirectWorker(
   bootstrapCode: string,
@@ -191,7 +182,7 @@ export function executeBootstrapInDirectWorker(
     }, timeoutMs);
 
     try {
-      const blob = new Blob([removeApiStripLoop(bootstrapCode)], { type: 'application/javascript' });
+      const blob = new Blob([bootstrapCode], { type: 'application/javascript' });
       blobUrl = URL.createObjectURL(blob);
       worker = new Worker(blobUrl);
       worker.onmessage = (ev: MessageEvent) => {

@@ -8,7 +8,6 @@ import { createAtlasGate, loadAtlasGateConfig } from '../server/gate/index.ts';
 import { deriveMemberCookieSecret, issueMemberCookieToken } from '../server/gate/roomPermissions.ts';
 import { issueSignedSessionToken } from '../server/gate/authSession.ts';
 import { parseCanvasJsMode } from '../src/core/runtime/runtimeConfig.ts';
-import { resolveCspConfig } from '../server/security/contentSecurityPolicy.ts';
 
 test('AUDIT-FIX-1: WS authorizeWsUpgrade rejects stateless atlas_session when members are configured or stale member cookie is present', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-ws-audit-'));
@@ -62,10 +61,8 @@ test('AUDIT-FIX-1: WS authorizeWsUpgrade rejects stateless atlas_session when me
   }
 });
 
-test('AUDIT-FIX-2: Default JS execution mode is sandbox and default CSP is enforced', () => {
-  assert.equal(parseCanvasJsMode(undefined, undefined), 'sandbox');
-  const csp = resolveCspConfig({});
-  assert.equal(csp.headerName, 'Content-Security-Policy');
+test('AUDIT-FIX-2: Default JS execution mode is unrestricted (custom JS trusted)', () => {
+  assert.equal(parseCanvasJsMode(undefined, undefined), 'unrestricted');
 });
 
 test('AUDIT-FIX-3 & 4: WS state frame enforces Zone ACL and GET /api/history guard resolves query.room', () => {

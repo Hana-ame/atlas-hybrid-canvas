@@ -31,6 +31,7 @@ export interface PiAgentBlockProps {
 
 export interface PiHealthInfo {
   ok: boolean;
+  noAuth?: boolean;
   piInstalled: boolean;
   piVersion: string | null;
   piInstallHint: string;

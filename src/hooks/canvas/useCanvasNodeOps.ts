@@ -1,5 +1,4 @@
 import { useCallback } from 'react';
-import { auditBlueprintScripts } from '../../core/runtime/scriptAudit';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
 import { pickLocalNodePatch } from '../../core/sync/layeredStore';
@@ -13,7 +12,7 @@ import {
 import type { CanvasNodeOpsCtx } from './canvasCtx';
 
 export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
-  const { SELF_CID, baseRef, commitInteractiveNodePatches, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, setTrustModalState, setUntrustedScriptKeys, textEditHistoryTimerRef, untrustedScriptKeysRef } = ctx;
+  const { SELF_CID, baseRef, commitInteractiveNodePatches, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef } = ctx;
   const handlePatchNode = useCallback((nodeId: string, patch: Partial<EffectiveBlueprintNode>, options?: { debounceHistory?: boolean }) => {
     const cleanPatch = pickLocalNodePatch(patch);
     if (Object.keys(cleanPatch).length === 0) return;
@@ -249,37 +248,6 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
       rev: 1,
       cid: SELF_CID,
     };
-    // 若原节点存在未信任脚本或按钮，副本同步继承锁定态，防止通过复制绕过审计门禁
-    const inheritedUntrusted: string[] = [];
-    if (untrustedScriptKeysRef.current.has(`${nodeId}:__script__`)) {
-      inheritedUntrusted.push(`${newId}:__script__`);
-    }
-    for (const b of copy.buttons ?? []) {
-      if (untrustedScriptKeysRef.current.has(`${nodeId}:${b.id}`)) {
-        inheritedUntrusted.push(`${newId}:${b.id}`);
-      }
-    }
-    if (inheritedUntrusted.length > 0) {
-      const dupEntries = auditBlueprintScripts({
-        version: baseRef.current.version,
-        chunkSize: baseRef.current.chunkSize,
-        nodes: { [newId]: copy },
-        annotations: {},
-        edges: {},
-      }).filter((e) => inheritedUntrusted.includes(e.key));
-      setUntrustedScriptKeys((prev) => {
-        const next = new Set(prev);
-        for (const k of inheritedUntrusted) next.add(k);
-        return next;
-      });
-      if (dupEntries.length > 0) {
-        setTrustModalState((prev) => {
-          const byKey = new Map(prev.entries.map((e) => [e.key, e]));
-          for (const e of dupEntries) byKey.set(e.key, e);
-          return { ...prev, sourceLabel: prev.sourceLabel || `复制节点 (${copy.title})`, entries: Array.from(byKey.values()) };
-        });
-      }
-    }
     setBase((prev) => ({
       ...prev,
       version: prev.version + 1,
@@ -342,14 +310,6 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
   }, [pushHistory, executeUnifiedWidgetScript]);
 
   const handleSaveAsTemplate = useCallback((node: EffectiveBlueprintNode) => {
-    const hasUntrusted =
-      untrustedScriptKeysRef.current.has(`${node.id}:__script__`) ||
-      (node.buttons ?? []).some((b) => untrustedScriptKeysRef.current.has(`${node.id}:${b.id}`));
-    if (hasUntrusted) {
-      setTrustModalState((s) => ({ ...s, open: true }));
-      setStatusLog('该节点包含尚未信任的外部脚本，请先在审计弹窗中审阅后再存为模板');
-      return;
-    }
     const name = window.prompt('为这个自定义模板起个名字：', node.title);
     if (!name) return;
     const tpl = nodeToCustomTemplate(node, name);

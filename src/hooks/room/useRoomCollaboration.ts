@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { beats, computeRecordDiff, mergeRecordFieldsLWW } from '../../core/sync/crdt';
 import { CollaborativeRoomClient, mergeRemoteBlueprintCRDT, type RoomStatus } from '../../core/sync/roomClient';
-import { auditBlueprintScripts, type ScriptAuditEntry } from '../../core/runtime/scriptAudit';
+import type { ScriptAuditEntry } from '../canvas/canvasCtx';
 import type { BaseBlueprint, LocalOverlayState } from '../../core/types';
 import type { ScriptConsoleEntry } from '../../core/types';
 import { canvasStore } from '../../store/canvasStore';
@@ -108,8 +108,6 @@ export function useRoomCollaboration({
           };
 
           if (msg.t === 'state' && msg.blueprint) {
-            const entries = auditBlueprintScripts(msg.blueprint);
-            mergeTrustEntries(`协同房间 ${roomNameRef.current}`, entries);
             if (msg.replace) {
               maxSyncedMetaRef.current.clear();
             }
@@ -144,21 +142,6 @@ export function useRoomCollaboration({
             const probe = mergeRecordFieldsLWW(curLocal, remoteNode);
             if (probe.changed || beatsLocalAndSynced('node', remoteNode, curLocal)) {
               recordSyncedMeta('node', remoteNode);
-              const singleBp: BaseBlueprint = {
-                version: baseRef.current.version,
-                chunkSize: baseRef.current.chunkSize,
-                nodes: { [probe.merged.id]: probe.merged },
-                annotations: {},
-                edges: {},
-              };
-              const entries = auditBlueprintScripts(singleBp);
-              const scriptChanged =
-                !curLocal ||
-                curLocal.script !== probe.merged.script ||
-                JSON.stringify(curLocal.buttons ?? []) !== JSON.stringify(probe.merged.buttons ?? []);
-              if (entries.length > 0 && scriptChanged) {
-                mergeTrustEntries(`协同远端更新 (${probe.merged.title})`, entries);
-              }
               setBase((prev) => {
                 const cur = prev.nodes[remoteNode.id];
                 const res = mergeRecordFieldsLWW(cur, remoteNode);

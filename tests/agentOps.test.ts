@@ -1,4 +1,3 @@
-import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/runtime/agentOps.ts';
@@ -66,15 +65,12 @@ test('applyAgentOperations() creates widgets, background annotations, updates va
   assert.equal(delRes.blueprint.edges['e-1'], undefined);
 });
 
-test('applyAgentOperations() rejects unsafe scripts, unsafe imageUrl, and rolls back atomically on error', () => {
-  setCanvasJsModeOverride('sandbox');
-  try {
-  const badScript = applyAgentOperations(null, [
+test('applyAgentOperations() allows trusted custom scripts, rejects unsafe imageUrl, and exposes schema', () => {
+  const customScript = applyAgentOperations(null, [
     { op: 'create_widget', title: 'Valid First' },
-    { op: 'create_widget', title: 'Evil', script: 'fetch("https://evil.example")' },
+    { op: 'create_widget', title: 'Custom Fetch', script: 'fetch("https://example.com")' },
   ]);
-  assert.equal(badScript.ok, false);
-  if (!badScript.ok) assert.equal(badScript.failedIndex, 1);
+  assert.equal(customScript.ok, true);
 
   const badImg = applyAgentOperations(null, [
     { op: 'create_annotation', kind: 'image', imageUrl: 'javascript:alert(1)' },
@@ -86,9 +82,6 @@ test('applyAgentOperations() rejects unsafe scripts, unsafe imageUrl, and rolls 
   assert.ok(opsTool, 'atlas_canvas_ops tool must exist');
   assert.ok(schema.some((t) => t.name === 'atlas_inspect_room'), 'atlas_inspect_room tool must exist');
   assert.ok((opsTool as any).parameters.properties.ops.items.properties.op.enum.includes('create_annotation'));
-  } finally {
-    setCanvasJsModeOverride(null);
-  }
 });
 
 test('applyAgentOperations() supports create_from_template (widget & annotation), structured blocks, and summarizeBlueprintForAgent()', () => {
@@ -207,9 +200,7 @@ test('summarizeBlueprintForAgent() omits dirty NaN controlPoints instead of emit
   assert.equal('controlPoints' in summary.edges[0], false);
 });
 
-test('applyAgentOperations() blocks unsafe URLs in defaultVars.contents and unsafe script in buttons', () => {
-  setCanvasJsModeOverride('sandbox');
-  try {
+test('applyAgentOperations() blocks unsafe URLs in defaultVars.contents and allows trusted button scripts', () => {
   const r1 = applyAgentOperations(null, [
     {
       op: 'create_widget',
@@ -222,14 +213,11 @@ test('applyAgentOperations() blocks unsafe URLs in defaultVars.contents and unsa
   const r2 = applyAgentOperations(null, [
     {
       op: 'create_widget',
-      title: 'Unsafe Button Script',
-      buttons: [{ id: 'b1', label: 'Run', actionType: 'script', code: 'await fetch("https://evil.test")' }],
+      title: 'Trusted Button Script',
+      buttons: [{ id: 'b1', label: 'Run', actionType: 'script', code: 'await fetch("https://example.test")' }],
     },
   ]);
-  assert.equal(r2.ok, false);
-  } finally {
-    setCanvasJsModeOverride(null);
-  }
+  assert.equal(r2.ok, true);
 });
 
 test('connect_edge and summarizeBlueprintForAgent support strokeStyle, strokeWidth, pathType, and animated', () => {

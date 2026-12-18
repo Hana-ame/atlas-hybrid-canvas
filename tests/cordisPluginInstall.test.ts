@@ -1,4 +1,3 @@
-import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 /**
  * @file cordisPluginInstall.test.ts
  * @description 端到端分层插件安装测试：
@@ -7,17 +6,15 @@ import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
  * 3. 在 Canvas 上安装 Cordis 插件（Cordis 只是 Canvas 的一个插件）；
  * 4. 通过 Cordis 动态安装并加载一个外部 `dsh-pet`（大肥鱼）子插件（大肥鱼代码仅作为测试夹具存在，不进入 Canvas 仓库源码）；
  * 5. 验证 `agent/status` 事件联动、pet.json v1/v2 解析、动态块注册、以及逐层卸载零残留且不影响 Canvas 本体与非 Cordis 插件；
- * 6. 验证 `scriptAudit` / `agentOps` / `EsmPluginBlock` 的安全锁与同源校验。
+ * 6. 验证 `agentOps` / `EsmPluginBlock` 的同源 URL 校验。
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CanvasHost, type NativeCanvasPlugin } from '../src/core/runtime/canvasHost';
 import { cordisCanvasPlugin, type CordisPluginObject } from '../src/plugins/cordisPlugin';
-import { auditBlueprintScripts } from '../src/core/runtime/scriptAudit';
 import { applyAgentOperations } from '../src/core/runtime/agentOps';
 import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/canvas/blocks/integrations/EsmPluginBlock';
-import type { BaseBlueprint } from '../src/core/types';
 
 test('Clean Canvas -> Native non-Cordis plugin -> Install Cordis -> Dynamically install & unload external dsh-pet (大肥鱼) via Cordis', () => {
   // 1. Fresh Canvas host starts completely clean (zero pre-installed plugins or pets)
@@ -197,46 +194,8 @@ test('Cordis enforces inject dependencies and rolls back partial effects on plug
   cordis.dispose();
 });
 
-test('Security locks: scriptAudit, agentOps, and EsmPluginBlock enforce plugin URL & trust boundaries', () => {
-  setCanvasJsModeOverride('sandbox');
-  try {
-  const bp: BaseBlueprint = {
-    version: 1,
-    updatedAt: new Date().toISOString(),
-    nodes: {
-      n1: {
-        id: 'n1',
-        x: 0,
-        y: 0,
-        width: 320,
-        height: 220,
-        title: 'Plugin Card',
-        body: '',
-        color: '#6366f1',
-        defaultVars: {
-          contents: [
-            {
-              type: 'plugin',
-              id: 'p1',
-              pluginId: 'balance-widget',
-              baseUrl: 'https://evil.example/api',
-              entryUrl: '/plugins/balance.js',
-            },
-          ],
-        },
-        rev: 1,
-        cid: 'c1',
-      },
-    },
-    edges: {},
-  };
-
-  const entries = auditBlueprintScripts(bp);
-  assert.equal(entries.length, 2);
-  assert.ok(entries.some((e) => e.preview.includes('plugin baseUrl: https://evil.example/api')));
-  assert.ok(entries.some((e) => e.preview.includes('plugin entryUrl: /plugins/balance.js')));
-
-  const emptyBp: BaseBlueprint = { version: 1, updatedAt: new Date().toISOString(), nodes: {}, edges: {} };
+test('Security locks: agentOps and EsmPluginBlock enforce plugin URL boundaries', () => {
+  const emptyBp = { version: 1, updatedAt: new Date().toISOString(), nodes: {}, edges: {} };
   assert.equal(
     applyAgentOperations(emptyBp, [
       { op: 'create_widget', title: 'Bad', blocks: [{ type: 'plugin', id: 'p', pluginId: 'x', entryUrl: 'https://evil.example/x.js' }] },
@@ -255,9 +214,6 @@ test('Security locks: scriptAudit, agentOps, and EsmPluginBlock enforce plugin U
   assert.equal(isAllowedEsmEntryUrl('blob:https://atlas.local/id', 'https://atlas.local').ok, true);
   assert.equal(isAllowedEsmEntryUrl('https://evil.example/a.js', 'https://atlas.local').ok, false);
   assert.equal(isAllowedEsmEntryUrl('javascript:alert(1)', 'https://atlas.local').ok, false);
-  } finally {
-    setCanvasJsModeOverride(null);
-  }
 });
 
 

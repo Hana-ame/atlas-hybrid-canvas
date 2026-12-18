@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CanvasErrorBoundary } from '../src/components/CanvasErrorBoundary.tsx';
 import { TemplateDrawer } from '../src/components/TemplateDrawer.tsx';
 import { SearchJumpModal } from '../src/components/SearchJumpModal.tsx';
-import { ScriptTrustModal } from '../src/components/ScriptTrustModal.tsx';
 import { NodeInspectorPanel } from '../src/components/NodeInspectorPanel.tsx';
 import { VersionHistoryDrawer } from '../src/components/VersionHistoryDrawer.tsx';
 import { WidgetHistoryPopover } from '../src/components/WidgetHistoryPopover.tsx';
@@ -50,7 +49,7 @@ test('CanvasErrorBoundary renders children normally and derives error state for 
   assert.ok(nodeFallback.includes('重试渲染'));
 });
 
-test('UI modals and panels (TemplateDrawer, SearchJumpModal, ScriptTrustModal, NodeInspectorPanel) render expected content', () => {
+test('UI modals and panels (TemplateDrawer, SearchJumpModal, NodeInspectorPanel) render expected content', () => {
   const drawerHtml = renderToStaticMarkup(
     React.createElement(TemplateDrawer, {
       open: true,
@@ -81,26 +80,6 @@ test('UI modals and panels (TemplateDrawer, SearchJumpModal, ScriptTrustModal, N
     })
   );
   assert.ok(searchHtml.includes(firstNode.title));
-
-  const trustHtml = renderToStaticMarkup(
-    React.createElement(ScriptTrustModal, {
-      open: true,
-      sourceLabel: '测试来源',
-      entries: [
-        {
-          key: 'node:n1:script',
-          nodeId: 'n1',
-          nodeTitle: 'Risky Node',
-          kind: 'unified_script',
-          summary: '包含自定义脚本',
-          codePreview: 'return 1;',
-        },
-      ],
-      onTrustAll: () => {},
-      onKeepLocked: () => {},
-    })
-  );
-  assert.ok(trustHtml.includes('Risky Node'));
 
   const inspectorHtml = renderToStaticMarkup(
     React.createElement(NodeInspectorPanel, {

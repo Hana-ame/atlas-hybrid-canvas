@@ -65,13 +65,6 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         }
         return;
       }
-      if (untrustedScriptKeysRef.current.has(`${nodeId}:__script__`)) {
-        if (trigger.kind !== 'render') {
-          setTrustModalState((s) => ({ ...s, open: true }));
-          setStatusLog('该外部控件脚本处于安全只读锁定态，请先审阅信任');
-        }
-        return;
-      }
 
       const activeEdges = edgesOverride ?? edgesRef.current;
       const peers = buildPeerSnapshots(effectiveNodesRef.current, peerOverrides);

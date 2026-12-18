@@ -17,9 +17,16 @@ import type {
   ScriptConsoleEntry,
 } from '../../core/types';
 import type { RoomStatus } from '../../core/sync/roomClient';
-import type { ScriptAuditEntry } from '../../core/runtime/scriptAudit';
 import type { EdgeSnapshot, PeerWidgetSnapshot, ScriptTriggerEvent } from '../../core/scriptSandbox';
 import type { computeThreeRingBounds } from '../../core/graph/viewportCulling';
+
+export interface ScriptAuditEntry {
+  key: string;
+  nodeId: string;
+  nodeTitle: string;
+  kind: string;
+  preview: string;
+}
 
 export type RFStore = ReturnType<typeof useStoreApi>;
 export type ThreeRingBounds = ReturnType<typeof computeThreeRingBounds>;

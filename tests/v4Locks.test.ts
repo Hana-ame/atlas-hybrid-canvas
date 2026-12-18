@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveCspConfig } from '../server/security/contentSecurityPolicy.ts';
 import { isPrivateOrReservedIP } from '../server/security/proxySecurity.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -13,17 +12,7 @@ const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), 'utf
 // 且几条断言针对的是从未进入 GH main 的 v7 patch 行为（/api/storage/*、
 // /api/proxy/* 的 410 退役、roomServer delRev）。这里按本仓实际约定重写：
 // node:test + node:assert、真实导出名 resolveCspConfig / isPrivateOrReservedIP，
-// 只保留当前代码真正成立的不变量。
-
-test('AC-P0-1 LOCK: ATLAS_CSP_ENFORCE defaults to enforcing and false forces Report-Only', () => {
-  assert.equal(resolveCspConfig({}).headerName, 'Content-Security-Policy');
-  assert.equal(resolveCspConfig({ ATLAS_CSP_ENFORCE: 'true' }).headerName, 'Content-Security-Policy');
-  assert.equal(
-    resolveCspConfig({ ATLAS_CSP_ENFORCE: 'false' }).headerName,
-    'Content-Security-Policy-Report-Only',
-    'ATLAS_CSP_ENFORCE=false must force Report-Only'
-  );
-});
+// 只保留当前代码真正成立的不变量（自定义 JS 沙箱与 CSP 兜底已移除）。
 
 test('AC-P0-5 LOCK: SSRF filter blocks CGNAT, 198.18.0.0/15, NAT64 and Teredo', () => {
   for (const ip of [

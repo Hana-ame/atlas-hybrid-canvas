@@ -58,7 +58,6 @@ import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
 import { NodeInspectorPanel } from './components/NodeInspectorPanel';
 import { EdgeInspectorPanel } from './components/EdgeInspectorPanel';
-import { auditBlueprintScripts } from './core/runtime/scriptAudit';
 import { getReactiveTargetNodeIds } from './core/graph/edgeGraph';
 import { useCanvasShortcuts } from './hooks/canvas/useCanvasShortcuts';
 import { useCanvasToolbarState } from './hooks/canvas/useCanvasToolbarState';

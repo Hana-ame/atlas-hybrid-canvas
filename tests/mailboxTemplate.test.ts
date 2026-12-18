@@ -22,7 +22,7 @@ import {
   MAIL_FILTER_TEMPLATE,
 } from '../src/core/templates/mailboxTemplate.ts';
 import { BUILTIN_TEMPLATES } from '../src/core/templates/widgetTemplates.ts';
-import { validateScriptSafety, validateScriptSyntax } from '../src/core/scriptSandbox.ts';
+import { validateScriptSyntax } from '../src/core/scriptSandbox.ts';
 import { createMailboxStore } from '../server/storage/mailboxStore.ts';
 import { registerMailboxRoutes } from '../server/routes/mailboxRoutes.ts';
 
@@ -78,13 +78,12 @@ async function runCardScript(
   return posted;
 }
 
-test('Mailbox 三件套均已注册到 BUILTIN_TEMPLATES 且通过语法与安全预检', () => {
+test('Mailbox 三件套均已注册到 BUILTIN_TEMPLATES 且通过语法预检', () => {
   for (const id of ['tpl-mail-hub', 'tpl-mailbox', 'tpl-mail-filter']) {
     const found = BUILTIN_TEMPLATES.find((t) => t.id === id);
     assert.ok(found, `BUILTIN_TEMPLATES 应包含 ${id}`);
   }
   for (const code of [MAIL_HUB_SCRIPT, MAILBOX_SCRIPT, MAIL_FILTER_SCRIPT]) {
-    assert.equal(validateScriptSafety(code).ok, true);
     assert.equal(validateScriptSyntax(code).ok, true);
   }
 });

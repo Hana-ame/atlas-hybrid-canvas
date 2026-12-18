@@ -20,6 +20,8 @@ export type PiMuxListener = (envelope: PiMuxEnvelope) => void;
 export interface SubscribePiMuxOptions {
   /** 默认仅允许同源（prefix === ''）自动订阅；非同源必须显式传入 true 才允许建立连接。 */
   allowCrossOrigin?: boolean;
+  /** 仅当 `/pi/health` 明确返回 `no_auth: true` 时允许空 `adminKey` 建立订阅。 */
+  allowNoAuth?: boolean;
 }
 
 export interface SseParseState {
@@ -145,12 +147,15 @@ async function startChannelLoop(ch: ChannelState): Promise<void> {
   try {
     const prefix = ch.baseUrl.trim().replace(/\/+$/, '');
     const url = `${prefix}/pi/admin/events/stream?afterSeq=${ch.lastSeq}`;
+    const headers: Record<string, string> = {
+      'Last-Event-ID': String(ch.lastSeq),
+    };
+    if (ch.adminKey) {
+      headers['X-Pi-Admin-Key'] = ch.adminKey;
+    }
     const resp = await fetch(url, {
       method: 'GET',
-      headers: {
-        'X-Pi-Admin-Key': ch.adminKey,
-        'Last-Event-ID': String(ch.lastSeq),
-      },
+      headers,
       signal: ac.signal,
     });
     if (resp.status === 401 || resp.status === 403) {
@@ -228,7 +233,7 @@ export function subscribePiMux(
   options?: SubscribePiMuxOptions
 ): () => void {
   const trimmedKey = adminKey.trim();
-  if (!trimmedKey) return () => {};
+  if (!trimmedKey && !options?.allowNoAuth) return () => {};
   const prefix = baseUrl.trim().replace(/\/+$/, '');
   if (prefix !== '' && !options?.allowCrossOrigin) {
     return () => {};

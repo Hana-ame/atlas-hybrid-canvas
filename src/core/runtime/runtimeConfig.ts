@@ -33,17 +33,14 @@ const RAW_GIT_PROXY_URL = String(
   (import.meta.env ?? {} as Record<string, string | undefined>).VITE_ATLAS_GIT_PROXY_URL ?? ''
 ).trim();
 
-export type CanvasJsMode = 'sandbox' | 'worker' | 'unrestricted';
+export type CanvasJsMode = 'worker' | 'unrestricted';
 
 /**
- * 解析画布 JS 执行与安全策略：
- * - `sandbox`（默认）：零源 `<iframe sandbox="allow-scripts">` + 词法拦截 + API 剥离 + 信任审计
- * - `worker`：原生 Web Worker（多线程、无 iframe 隔离、不剥离 API、跳过词法与信任拦截）。
- *   [AUDIT-NOTE / INTENTIONAL DESIGN] `worker` 是面向受信任自建画布的显式 opt-in 多线程全权限档位，
- *   有意保留同源 `blob:` Worker 与原生 `fetch`/`IndexedDB` 能力（不剥离 API、不套零源 iframe），
- *   并非用于隔离不可信脚本的安全沙箱；需要隔离时请保持默认 `sandbox` 模式。
- * - `unrestricted`：彻底关闭对画布 JS 的一切限制（主线程直跑、可访问完整 JS/DOM、跳过词法与信任拦截）
- * 快捷开关 `VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true` 等价于 `unrestricted`。
+ * 解析画布 JS 执行模式：
+ * - `unrestricted`（默认）：信任全部自定义 JS，主线程直跑，无沙箱/词法/信任弹窗限制。
+ * - `worker`：原生 Web Worker（多线程、无隔离、不剥离 API）。
+ *   [AUDIT-NOTE / INTENTIONAL DESIGN] 所有自定义 JS 均受信任并全权限执行（`unrestricted` 默认，
+ *   `worker` 为可选多线程通道），不再启用零源 iframe 沙箱或词法拦截。
  */
 export function parseCanvasJsMode(
   rawMode: string | undefined,
@@ -54,20 +51,10 @@ export function parseCanvasJsMode(
     return 'unrestricted';
   }
   const norm = String(rawMode ?? '').trim().toLowerCase();
-  if (norm === 'sandbox' || norm === 'strict') {
-    return 'sandbox';
-  }
   if (norm === 'worker') {
     return 'worker';
   }
-  if (norm === 'unrestricted' || norm === 'off' || norm === 'none' || norm === 'direct') {
-    return 'unrestricted';
-  }
-  if (unres === 'false' || unres === '0' || unres === 'no' || unres === 'off') {
-    return 'sandbox';
-  }
-  // 默认安全沙箱模式（显式设 VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true 或 VITE_ATLAS_CANVAS_JS_MODE=unrestricted 可放开）
-  return 'sandbox';
+  return 'unrestricted';
 }
 
 let runtimeCanvasJsModeOverride: CanvasJsMode | null = null;

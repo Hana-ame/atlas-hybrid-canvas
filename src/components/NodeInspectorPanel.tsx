@@ -1,7 +1,7 @@
 import { canvasStore, useCanvasStore } from '../store/canvasStore';
 import { useEffect, useState } from 'react';
 import { BookmarkPlus, Copy, Plus, RotateCcw, Terminal, Trash2, X } from 'lucide-react';
-import { validateScriptSafety, validateScriptSyntax } from '../core/scriptSandbox';
+import { validateScriptSyntax } from '../core/scriptSandbox';
 import { shouldUseBackendProxy } from '../core/runtime/runtimeConfig';
 import type { EffectiveBlueprintNode, ScriptConsoleEntry, WidgetButtonSpec } from '../core/types';
 
@@ -206,14 +206,6 @@ vars.updatedAt = lib.now();`,
           {(() => {
             const code = node.script ?? '';
             if (!code.trim()) return null;
-            const safe = validateScriptSafety(code);
-            if (!safe.ok) {
-              return (
-                <div className="mt-1.5 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
-                  安全预检拦截：{safe.reason}
-                </div>
-              );
-            }
             const syn = validateScriptSyntax(code);
             if (!syn.ok) {
               return (
@@ -224,7 +216,7 @@ vars.updatedAt = lib.now();`,
             }
             return (
               <div className="mt-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-700">
-                ✓ 语法与安全预检通过（支持 onChange / onValidateConnect / emitDownstream）
+                ✓ 语法预检通过（已信任全部自定义 JS）
               </div>
             );
           })()}

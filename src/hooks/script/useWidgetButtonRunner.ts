@@ -60,11 +60,6 @@ export function useWidgetButtonRunner(
     setBusyButtonKey(key);
 
     try {
-      if (untrustedScriptKeysRef.current.has(`${nodeId}:${btn.id}`)) {
-        setTrustModalState((s) => ({ ...s, open: true }));
-        setStatusLog('该外部按钮脚本尚未获得信任授权，请先在审计弹窗中审阅');
-        return;
-      }
       if (btn.actionType === 'script' && !getClientAuthCapabilities().canRunScripts) {
         setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
         return;

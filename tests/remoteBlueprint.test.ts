@@ -1,4 +1,3 @@
-import { setCanvasJsModeOverride } from '../src/core/runtime/runtimeConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,7 +7,6 @@ import {
   parseRemoteBlueprintQuery,
   validateRemoteBlueprintUrl,
 } from '../src/core/sync/remoteBlueprint.ts';
-import { auditBlueprintScripts } from '../src/core/runtime/scriptAudit.ts';
 
 test('parseRemoteBlueprintQuery extracts ?blueprint= and ignores missing/empty values', () => {
   assert.equal(
@@ -70,9 +68,7 @@ test('normalizeBlueprintPayload strips prototype pollution keys and clamps inval
   assert.equal(res.blueprint.nodes.n1.defaultVars.ok, 1);
 });
 
-test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, and returns normalized blueprint for audit', async () => {
-  setCanvasJsModeOverride('sandbox');
-  try {
+test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, and returns normalized blueprint', async () => {
   let capturedInit: RequestInit | undefined;
   const sampleBlueprint = {
     version: 1,
@@ -114,9 +110,7 @@ test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, 
   assert.equal(capturedInit?.credentials, 'omit');
   if (okRes.ok) {
     assert.equal(okRes.sourceLabel, 'raw.githubusercontent.com/gongwen-room.blueprint.json');
-    const audited = auditBlueprintScripts(okRes.blueprint);
-    assert.equal(audited.length, 1, 'remote blueprint scripts must be caught by auditBlueprintScripts for ScriptTrustModal');
-    assert.equal(audited[0].nodeId, 'gw-export');
+    assert.ok(okRes.blueprint.nodes['gw-export']);
   }
 
   // Oversized Content-Length rejected before parsing
@@ -135,7 +129,4 @@ test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, 
     { fetchImpl: notFoundFetch }
   );
   assert.equal(nfRes.ok, false);
-  } finally {
-    setCanvasJsModeOverride(null);
-  }
 });

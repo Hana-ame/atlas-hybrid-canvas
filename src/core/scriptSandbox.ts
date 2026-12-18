@@ -2,15 +2,6 @@ import type { LocalAnnotationOverride } from './types';
 import { getCanvasJsMode } from './runtime/runtimeConfig';
 import { executeBootstrapInDirectWorker, executeBootstrapInMainThread } from './runtime/scriptExecutors';
 
-const BLOCKED_TOKENS = [
-  'window', 'document', 'globalThis', 'self', 'caches', 'EventSource', 'BroadcastChannel',
-  'setTimeout', 'setInterval', 'localStorage', 'sessionStorage',
-  'indexedDB', 'cookie', 'eval', 'Function', 'AsyncFunction', 'Proxy',
-  'Reflect', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Worker',
-  'import', 'importScripts', 'navigator', 'location', 'history', 'postMessage',
-  '__proto__', 'prototype', 'constructor', 'setPrototypeOf', 'getPrototypeOf',
-];
-
 const BLOCKED_VAR_KEYS = new Set([
   '__proto__', 'prototype', 'constructor', 'toString', 'valueOf', 'hasOwnProperty',
 ]);
@@ -19,122 +10,6 @@ export const MAX_COMPUTE_MS = 5000;
 
 export function isSafeVarKey(key: string): boolean {
   return typeof key === 'string' && key.trim().length > 0 && key.length <= 64 && !BLOCKED_VAR_KEYS.has(key);
-}
-
-export function validateScriptSafety(code: string): { ok: boolean; reason?: string } {
-  if (getCanvasJsMode() !== 'sandbox') {
-    return { ok: true };
-  }
-  if (code.length > 24576) {
-    return { ok: false, reason: '脚本超过 24KB 长度上限' };
-  }
-  for (const token of BLOCKED_TOKENS) {
-    const re = new RegExp(`\\b${token}\\b`);
-    if (re.test(code)) {
-      return { ok: false, reason: `安全拦截：禁止在控件脚本中使用 ${token}` };
-    }
-  }
-  return { ok: true };
-}
-
-function generateSandboxNonce(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  throw new Error('密码学安全随机数生成器不可用，拒绝创建沙箱 Nonce');
-}
-
-/**
- * 载体文档地址：必须跟随部署基路径（`VITE_BASE_PATH` → `import.meta.env.BASE_URL`）。
- *
- * 写成裸 `/sandbox-runner.html` 只在服务端根路径挂载时成立；GitHub Pages 项目页部署在
- * `/<repo>/` 子路径下，绝对路径会打到域名根而 404 —— iframe 永远收不到 `__atlasSandboxReady`，
- * 每个控件脚本都要白等一个 `MAX_COMPUTE_MS` 超时。相对基路径解析后，自托管（`/`）与
- * Pages 静态预览（`/<repo>/`）都能命中同一份载体文档。
- */
-const SANDBOX_RUNNER_SRC = (() => {
-  const raw = String((import.meta.env ?? {} as Record<string, string | undefined>).BASE_URL ?? '/');
-  const base = raw.endsWith('/') ? raw : `${raw}/`;
-  return `${base}sandbox-runner.html`;
-})();
-
-/**
- * 独立辅助工具：在零源（null-origin）`<iframe sandbox="allow-scripts">`（不含 `allow-same-origin`）
- * 中执行不受信任的控件脚本，并由载体文档自身下发的 CSP（自托管走 per-request nonce）保证断网
- * （`default-src 'none'`）；纯静态托管无响应头能力时，退化为载体脚本自身的 API 剥离。
- *
- * 说明：主执行链路 `runInIsolatedWorker()` 已切换至同款零源 `<iframe sandbox="allow-scripts">`
- * 隔离机制（搭配父文档 `frame-src 'self'` 与子文档 `default-src 'none'`），同时保留上方
- * `validateScriptSafety()` 作为纵深防御。
- */
-
-export function runInSandboxedIframe(
-  code: string,
-  payload: Record<string, unknown>,
-  timeoutMs = MAX_COMPUTE_MS
-): Promise<{ ok: boolean; result?: unknown; error?: string }> {
-  if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
-    return Promise.resolve({ ok: false, error: 'DOM unavailable for sandboxed iframe execution' });
-  }
-  let nonce: string;
-  try {
-    nonce = generateSandboxNonce();
-  } catch (err) {
-    return Promise.resolve({
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-
-  return new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('sandbox', 'allow-scripts');
-    iframe.style.display = 'none';
-    let settled = false;
-    let dispatched = false;
-    const cleanup = () => {
-      window.removeEventListener('message', onMsg);
-      clearTimeout(timer);
-      iframe.remove();
-    };
-    const onMsg = (ev: MessageEvent) => {
-      if (ev.origin !== 'null') return;
-      if (ev.source !== iframe.contentWindow) return;
-      const data = ev.data as Record<string, unknown> | null;
-      if (!data) return;
-      if (data.__atlasSandboxReady === true && !dispatched) {
-        dispatched = true;
-        iframe.contentWindow?.postMessage(
-          { __atlasNonce: nonce, mode: 'eval', code, payload: payload ?? {} },
-          '*'
-        );
-        return;
-      }
-      if (data.__atlasNonce !== nonce) return;
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(
-        data.ok
-          ? { ok: true, result: data.result }
-          : { ok: false, error: String(data.error || 'Script error') }
-      );
-    };
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve({ ok: false, error: `沙箱执行超时 (${timeoutMs}ms)` });
-    }, timeoutMs);
-    window.addEventListener('message', onMsg);
-    iframe.src = SANDBOX_RUNNER_SRC;
-    document.body.appendChild(iframe);
-  });
 }
 
 /**
@@ -149,7 +24,6 @@ export function validateScriptSyntax(code: string): { ok: boolean; error?: strin
     ) => unknown;
     new AsyncFunction(
       'vars', 'ctx', 'lib', 'log', 'canvas', 'widgets', 'emit', 'broadcast', 'emitDownstream', 'on', 'onSubmit', 'onChange', 'onValidateConnect',
-      'window', 'document', 'self', 'fetch', 'localStorage',
       `'use strict';\n${trimmed}`
     );
     return { ok: true };
@@ -396,32 +270,9 @@ export async function runInIsolatedWorker(
     trigger?: ScriptTriggerEvent;
   }
 ): Promise<SandboxExecutionResult> {
-  const canvasJsMode = getCanvasJsMode();
-  if (canvasJsMode === 'sandbox') {
-    const check = validateScriptSafety(code);
-    if (!check.ok) {
-      return {
-        ok: false,
-        updatedVars: initialVars,
-        annotationOps: [],
-        widgetOps: [],
-        emitOps: [],
-        edgeOps: [],
-        logs: [],
-        error: check.reason,
-      };
-    }
-  }
-
   const workerBootstrap = `
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const _post = self.postMessage.bind(self);
-    const _blockedApis = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'setTimeout', 'setInterval', 'postMessage', 'Worker', 'SharedWorker', 'Blob', 'URL', 'WebTransport', 'WebAssembly', 'navigator', 'location', 'Atomics'];
-    for (let _cur = self; _cur && _cur !== Object.prototype; _cur = Object.getPrototypeOf(_cur)) {
-      for (const api of _blockedApis) {
-        try { Object.defineProperty(_cur, api, { value: undefined, writable: false, configurable: false }); } catch {}
-      }
-    }
     self.onmessage = async (ev) => {
       const { code, initialVars, selfEntity, peers, edges, trigger } = ev.data;
       const logs = [];
@@ -495,24 +346,10 @@ export async function runInIsolatedWorker(
         evalJs: (src, scope) => {
           const body = String(src || '').trim();
           if (!body) return undefined;
-          // 这段源码在 worker 内才被 new Function 编译，外层 validateScriptSafety
-          // 看不见它 —— 不补这道检查，一句 lib.evalJs('return this') 就能拿到
-          // worker 全局，把 BLOCKED_TOKENS 里 self / globalThis 的封禁整条绕过。
-          if (body.length > 4096) throw new Error('evalJs 源码超过 4KB 上限');
-          const bannedTokens = [
-            'self', 'globalThis', 'window', 'document', 'importScripts', 'fetch',
-            'XMLHttpRequest', 'WebSocket', 'postMessage', 'Function', 'constructor',
-            'getPrototypeOf', 'setPrototypeOf', '__proto__', 'prototype', 'eval', 'import',
-          ];
-          for (const token of bannedTokens) {
-            if (new RegExp('\\b' + token + '\\b').test(body)) {
-              throw new Error('evalJs 拒绝执行：禁止使用 ' + token);
-            }
-          }
           const keys = scope && typeof scope === 'object' ? Object.keys(scope) : [];
           const vals = keys.map((k) => scope[k]);
           const FnCtor = Object.getPrototypeOf(function () {}).constructor;
-          const wrapped = /\breturn\b/.test(body) ? body : ('return (' + body + ');');
+          const wrapped = /(?:^|[^a-zA-Z0-9_$])return(?:[^a-zA-Z0-9_$]|$)/.test(body) ? body : ('return (' + body + ');');
           return new FnCtor(...keys, wrapped)(...vals);
         },
       };
@@ -827,12 +664,10 @@ export async function runInIsolatedWorker(
         changeHandlers = Object.create(null);
         const fn = new AsyncFunction(
           'vars', 'ctx', 'lib', 'log', 'canvas', 'widgets', 'emit', 'broadcast', 'emitDownstream', 'on', 'onSubmit', 'onChange', 'onValidateConnect',
-          'window', 'document', 'self', 'fetch', 'localStorage',
           "'use strict'; " + code
         );
         await fn(
-          vars, ctx, lib, log, canvas, widgets, emit, broadcast, emitDownstream, on, onSubmit, onChange, onValidateConnect,
-          undefined, undefined, undefined, undefined, undefined
+          vars, ctx, lib, log, canvas, widgets, emit, broadcast, emitDownstream, on, onSubmit, onChange, onValidateConnect
         );
       };
 
@@ -954,12 +789,7 @@ export async function runInIsolatedWorker(
 }
 
 /**
- * 零源（null-origin）`<iframe sandbox="allow-scripts">` 一次性隔离执行器：
- * - 不授予 `allow-same-origin`，使子文档拥有不透明 `null` 源，彻底阻断同源 Cookie/存储访问；
- * - 子文档是独立载体的 `SANDBOX_RUNNER_SRC` 文档（随部署基路径解析），自托管时由服务端下发
- *   `default-src 'none'` + per-request nonce 的 CSP，即使绕过静态正则触发动态 `import()`
- *   也无法发起任何网络/同源请求；
- * - 每次执行独立创建并在结算/超时后立即销毁，0 池复用，彻底杜绝跨控件污染。
+ * 信任所有自定义 JS：默认在主线程直接运行，设为 `worker` 时走原生 Web Worker。
  */
 function executeBootstrapInSandboxedIframe(
   bootstrapCode: string,
@@ -967,111 +797,8 @@ function executeBootstrapInSandboxedIframe(
   initialVars: Record<string, unknown>,
   timeoutMs = MAX_COMPUTE_MS
 ): Promise<SandboxExecutionResult> {
-  const canvasJsMode = getCanvasJsMode();
-  if (canvasJsMode === 'unrestricted') {
-    return executeBootstrapInMainThread(bootstrapCode, payload, initialVars, isSafeVarKey, timeoutMs);
-  }
-  if (canvasJsMode === 'worker') {
+  if (getCanvasJsMode() === 'worker') {
     return executeBootstrapInDirectWorker(bootstrapCode, payload, initialVars, isSafeVarKey, timeoutMs);
   }
-  if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) {
-    return Promise.resolve({
-      ok: false,
-      updatedVars: initialVars,
-      annotationOps: [],
-      widgetOps: [],
-      emitOps: [],
-      edgeOps: [],
-      logs: [],
-      error: '零源沙箱需要浏览器 DOM 环境',
-    });
-  }
-
-  let nonce: string;
-  try {
-    nonce = generateSandboxNonce();
-  } catch (err) {
-    return Promise.resolve({
-      ok: false,
-      updatedVars: initialVars,
-      annotationOps: [],
-      widgetOps: [],
-      emitOps: [],
-      edgeOps: [],
-      logs: [],
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-
-  return new Promise<SandboxExecutionResult>((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('sandbox', 'allow-scripts');
-    iframe.style.display = 'none';
-    let settled = false;
-    let dispatched = false;
-
-    const cleanup = () => {
-      window.removeEventListener('message', onMsg);
-      clearTimeout(timer);
-      iframe.remove();
-    };
-
-    const finish = (res: SandboxExecutionResult) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(res);
-    };
-
-    const timer = setTimeout(() => {
-      finish({
-        ok: false,
-        updatedVars: initialVars,
-        annotationOps: [],
-        widgetOps: [],
-        emitOps: [],
-        edgeOps: [],
-        logs: [],
-        error: `脚本执行超时（超过 ${timeoutMs / 1000}s 已销毁沙箱）`,
-      });
-    }, timeoutMs);
-
-    const onMsg = (ev: MessageEvent) => {
-      if (ev.origin !== 'null') return;
-      if (ev.source !== iframe.contentWindow) return;
-      const envelope = ev.data as {
-        __atlasSandboxReady?: unknown;
-        __atlasNonce?: unknown;
-        result?: SandboxExecutionResult;
-      } | null;
-      if (!envelope) return;
-      if (envelope.__atlasSandboxReady === true && !dispatched) {
-        dispatched = true;
-        iframe.contentWindow?.postMessage(
-          { __atlasNonce: nonce, mode: 'bootstrap', bootstrapCode, payload },
-          '*'
-        );
-        return;
-      }
-      if (envelope.__atlasNonce !== nonce || !envelope.result) return;
-      const data = envelope.result;
-      const sanitized: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(data.updatedVars || {})) {
-        if (isSafeVarKey(k)) sanitized[k] = v;
-      }
-      finish({
-        ...data,
-        updatedVars: sanitized,
-        annotationOps: Array.isArray(data.annotationOps) ? data.annotationOps : [],
-        widgetOps: Array.isArray(data.widgetOps) ? data.widgetOps : [],
-        emitOps: Array.isArray(data.emitOps) ? data.emitOps : [],
-        edgeOps: Array.isArray(data.edgeOps) ? data.edgeOps : [],
-        logs: Array.isArray(data.logs) ? data.logs : [],
-      });
-    };
-
-    window.addEventListener('message', onMsg);
-    iframe.src = SANDBOX_RUNNER_SRC;
-    document.body.appendChild(iframe);
-  });
+  return executeBootstrapInMainThread(bootstrapCode, payload, initialVars, isSafeVarKey, timeoutMs);
 }

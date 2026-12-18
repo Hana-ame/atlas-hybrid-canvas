@@ -39,7 +39,7 @@ import {
   type ApiResult,
   type HttpFetcher,
 } from '../src/core/net/apiCore';
-import { resolveCspConfig } from './security/contentSecurityPolicy';
+import { createUpstreamProxyMiddleware, resolveUpstreamProxyRoutes } from './upstreamProxy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -142,42 +142,21 @@ async function startServer() {
   } = gate;
 
   const app = express();
+  // Optional built-in reverse proxy (/pi, /fn, /<owner>, /<bucket>) — MUST run BEFORE
+  // Canvas CSP, express.json(), and Vite/SPA fallbacks so bodies, SSE, and upstream CSP stay intact.
+  const upstreamRoutes = resolveUpstreamProxyRoutes(process.env);
+  if (upstreamRoutes.length > 0) {
+    app.use(createUpstreamProxyMiddleware(upstreamRoutes));
+    console.log(
+      `[Atlas] built-in upstream proxy enabled: ${upstreamRoutes.map((r) => `${r.prefix} -> ${r.target.origin}`).join(', ')}`
+    );
+  }
   const corsAllowedOrigins = new Set(
     String(process.env.ATLAS_CORS_ALLOWED_ORIGINS || '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
   );
-
-  // ---------------------------------------------------------------
-  // Content-Security-Policy — browser-enforced backstop for the widget
-  // script sandbox. The worker sandbox in src/core/scriptSandbox.ts is a
-  // lexical/token defence that obfuscation can bypass; CSP guarantees that
-  // even fully successful script execution cannot reach the network, load
-  // remote code, or be framed by an untrusted parent.
-  //
-  // Registered FIRST so it also covers static assets and error responses.
-  // Defaults to ENFORCE (ATLAS_CSP_ENFORCE=true); override via ATLAS_CSP_MODE / ATLAS_CSP_ENFORCE.
-  // Sets `res.locals.cspNonce` for any future inline <script> that needs it.
-  // ---------------------------------------------------------------
-  const cspConfig = resolveCspConfig(process.env);
-  // Dedicated zero-origin widget sandbox carrier document.
-  // Served as a standalone navigation target (<iframe sandbox="allow-scripts" src="/sandbox-runner.html">)
-  // so it does NOT inherit the parent SPA's CSP (unlike srcdoc), uses a per-request script nonce
-  // (which works under opaque null-origin where 'self' does not match), and blocks all network/import().
-  app.get('/sandbox-runner.html', (_req, res) => {
-    const runnerNonce = crypto.randomBytes(16).toString('base64');
-    res.setHeader(
-      'Content-Security-Policy',
-      `default-src 'none'; script-src 'nonce-${runnerNonce}' 'unsafe-eval';`
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.status(200).send(
-      `<!doctype html><html><head><meta charset="utf-8"><title>Atlas Sandbox</title></head><body><script nonce="${runnerNonce}" src="/sandbox-runner.js"></script></body></html>`
-    );
-  });
 
   // Dedicated minimal static key-exchange page (/auth#key=...) for converting Atlas keys to HttpOnly cookies.
   // Served before global CSP & Vite/SPA fallback with per-request nonce CSP, no-store, and no-referrer.
@@ -217,12 +196,6 @@ async function startServer() {
     res.status(200).send(renderedHtml);
   });
   app.use(attachAtlasRequestIdMiddleware(Boolean(noAuth)));
-  if (cspConfig.headerName) {
-    app.use((_req, res, next) => {
-      res.setHeader(cspConfig.headerName as string, cspConfig.headerValue);
-      next();
-    });
-  }
 
   app.use((req, res, next) => {
     const origin = String(req.header('origin') || '').trim();

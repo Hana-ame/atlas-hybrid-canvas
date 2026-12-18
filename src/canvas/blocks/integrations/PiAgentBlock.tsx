@@ -171,6 +171,7 @@ function PiAgentBlockInner({
       if (data && typeof data === 'object') {
         setHealth({
           ok: Boolean(data.ok),
+          noAuth: Boolean(data.no_auth),
           piInstalled: data.piInstalled !== false,
           piVersion: typeof data.piVersion === 'string' ? data.piVersion : null,
           piInstallHint: typeof data.piInstallHint === 'string' ? data.piInstallHint : '',
@@ -251,8 +252,10 @@ function PiAgentBlockInner({
     [commitResult]
   );
 
+  const effectiveNoAuth = Boolean(health?.noAuth);
+
   const ensureAdminStream = useCallback(
-    (key: string, allowCrossOrigin = false) => {
+    (key: string, allowCrossOrigin = false, allowNoAuth = effectiveNoAuth) => {
       if (muxUnsubRef.current) return;
       muxUnsubRef.current = subscribePiMux(
         prefix,
@@ -267,25 +270,25 @@ function PiAgentBlockInner({
             setStatusText('exited');
           }
         },
-        { allowCrossOrigin }
+        { allowCrossOrigin, allowNoAuth }
       );
     },
-    [applyPiEvent, nodeId, prefix, roomPath]
+    [applyPiEvent, effectiveNoAuth, nodeId, prefix, roomPath]
   );
 
   // 默认仅对同源（prefix === ''）自动订阅复用 SSE，避免跨 origin 自动外发密钥
   useEffect(() => {
-    if (mode !== 'admin' || !adminKey.trim() || prefix !== '') {
+    if (mode !== 'admin' || (!adminKey.trim() && !effectiveNoAuth) || prefix !== '') {
       muxUnsubRef.current?.();
       muxUnsubRef.current = null;
       return;
     }
-    ensureAdminStream(adminKey.trim(), false);
+    ensureAdminStream(adminKey.trim(), false, effectiveNoAuth);
     return () => {
       muxUnsubRef.current?.();
       muxUnsubRef.current = null;
     };
-  }, [adminKey, ensureAdminStream, mode, prefix]);
+  }, [adminKey, effectiveNoAuth, ensureAdminStream, mode, prefix]);
 
   const handlePublicRun = useCallback(
     async (overrideInputs?: Record<string, string>) => {
@@ -361,7 +364,7 @@ function PiAgentBlockInner({
       const msg = (overridePrompt ?? quickPrompt).trim();
       if (!msg) return;
       const key = adminKey.trim();
-      if (!key) {
+      if (!key && !effectiveNoAuth) {
         setErrorText('请先点击右上角设置填写 PI_ADMIN_KEY');
         setShowConfig(true);
         return;
@@ -373,7 +376,7 @@ function PiAgentBlockInner({
       setToolCount(0);
       setStatusText('running');
 
-      ensureAdminStream(key, true);
+      ensureAdminStream(key, true, effectiveNoAuth);
 
       const stopCondition: Record<string, unknown> = { autoApproveUi };
       if (Number(maxTurns) > 0) stopCondition.maxTurns = Number(maxTurns);
@@ -381,9 +384,11 @@ function PiAgentBlockInner({
       if (Number(maxDurationSec) > 0) stopCondition.maxDurationMs = Number(maxDurationSec) * 1000;
 
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (key) headers['X-Pi-Admin-Key'] = key;
         const resp = await fetch(`${prefix}/pi/admin/${encodedRoom}/${encodedNode}/prompt`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Pi-Admin-Key': key },
+          headers,
           body: JSON.stringify({
             message: msg,
             provider,
@@ -414,6 +419,7 @@ function PiAgentBlockInner({
       adminKey,
       autoApproveUi,
       commitResult,
+      effectiveNoAuth,
       encodedNode,
       encodedRoom,
       ensureAdminStream,
@@ -433,18 +439,18 @@ function PiAgentBlockInner({
     if (upstreamInput === lastUpstreamRef.current) return;
     lastUpstreamRef.current = upstreamInput;
     if (!autoRunOnUpstream || !upstreamInput.trim() || running) return;
-    if (mode === 'admin' && adminKey.trim()) {
+    if (mode === 'admin' && (adminKey.trim() || effectiveNoAuth)) {
       void handleAdminRun(upstreamInput);
     } else if (mode === 'public') {
       const nextInputs = { ...inputs, [ports[0]]: upstreamInput };
       setInputs(nextInputs);
       void handlePublicRun(nextInputs);
     }
-  }, [adminKey, autoRunOnUpstream, handleAdminRun, handlePublicRun, inputs, mode, ports, running, upstreamInput]);
+  }, [adminKey, autoRunOnUpstream, effectiveNoAuth, handleAdminRun, handlePublicRun, inputs, mode, ports, running, upstreamInput]);
 
   const handleToggleMcp = useCallback(async () => {
     const key = adminKey.trim();
-    if (!key) {
+    if (!key && !effectiveNoAuth) {
       setErrorText('请先填写 PI_ADMIN_KEY');
       setShowConfig(true);
       return;
@@ -453,9 +459,11 @@ function PiAgentBlockInner({
     setMcpBusy(true);
     try {
       const nextEnable = !atlasMcpInjected;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (key) headers['X-Pi-Admin-Key'] = key;
       const resp = await fetch(`${prefix}/pi/admin/${encodedRoom}/${encodedNode}/mcp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Pi-Admin-Key': key },
+        headers,
         body: JSON.stringify({ enable: nextEnable, restart: true }),
       });
       const data = await resp.json().catch(() => ({ ok: false }));
@@ -463,26 +471,28 @@ function PiAgentBlockInner({
         setAtlasMcpInjected(Boolean(data.atlasMcpInjected));
         muxUnsubRef.current?.();
         muxUnsubRef.current = null;
-        ensureAdminStream(key, true);
+        ensureAdminStream(key, true, effectiveNoAuth);
       } else {
         setErrorText(String(data.error || `HTTP ${resp.status}`));
       }
     } finally {
       setMcpBusy(false);
     }
-  }, [adminKey, atlasMcpInjected, encodedNode, encodedRoom, ensureAdminStream, mcpBusy, prefix]);
+  }, [adminKey, atlasMcpInjected, effectiveNoAuth, encodedNode, encodedRoom, ensureAdminStream, mcpBusy, prefix]);
 
   const handleAbort = useCallback(async () => {
     const key = adminKey.trim();
-    if (!key) return;
+    if (!key && !effectiveNoAuth) return;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (key) headers['X-Pi-Admin-Key'] = key;
     await fetch(`${prefix}/pi/admin/${encodedRoom}/${encodedNode}/abort`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Pi-Admin-Key': key },
+      headers,
       body: '{}',
     }).catch(() => {});
     setRunning(false);
     commitResult('aborted', outputRef.current, '');
-  }, [adminKey, commitResult, encodedNode, encodedRoom, prefix]);
+  }, [adminKey, commitResult, effectiveNoAuth, encodedNode, encodedRoom, prefix]);
 
   const stopSummary = useMemo(() => {
     const parts: string[] = [];

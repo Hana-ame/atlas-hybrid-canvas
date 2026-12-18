@@ -11,16 +11,12 @@ import { useCanvasActions, useCanvasUi } from './CanvasWorkspaceContext';
 const SearchJumpModal = lazy(() =>
   import('./SearchJumpModal').then((m) => ({ default: m.SearchJumpModal }))
 );
-const ScriptTrustModal = lazy(() =>
-  import('./ScriptTrustModal').then((m) => ({ default: m.ScriptTrustModal }))
-);
 
 export const CanvasModalsOverlay: React.FC = () => {
   const {
     searchOpen,
     quickAddPos,
     allTemplates,
-    trustModalState,
     roomModalOpen,
     roomWsUrl,
     roomName,
@@ -35,8 +31,6 @@ export const CanvasModalsOverlay: React.FC = () => {
     onCloseQuickAdd,
     onCloseSearch,
     onJumpToPoint,
-    onKeepScriptsLocked,
-    onTrustAllScripts,
     onChangeRoomWsUrl,
     onChangeRoomName,
     onDisconnectRoom,
@@ -68,18 +62,6 @@ export const CanvasModalsOverlay: React.FC = () => {
             annotations={searchTargets.annotations}
             onClose={onCloseSearch}
             onJumpToPoint={onJumpToPoint}
-          />
-        </Suspense>
-      )}
-
-      {trustModalState.open && (
-        <Suspense fallback={null}>
-          <ScriptTrustModal
-            open={trustModalState.open}
-            sourceLabel={trustModalState.sourceLabel}
-            entries={trustModalState.entries}
-            onKeepLocked={onKeepScriptsLocked}
-            onTrustAll={onTrustAllScripts}
           />
         </Suspense>
       )}

@@ -10,7 +10,6 @@ import {
   normalizeBlueprintPayload,
   parseRemoteBlueprintQuery,
 } from '../../core/sync/remoteBlueprint';
-import { auditBlueprintScripts } from '../../core/runtime/scriptAudit';
 import type { BaseBlueprint, LocalOverlayState, ScriptConsoleEntry } from '../../core/types';
 import type { TrustModalState } from '../room/useRoomCollaboration';
 
@@ -56,20 +55,13 @@ export function useBlueprintIO({
   const applyImportedBlueprint = useCallback(
     (normalized: BaseBlueprint, sourceLabel: string) => {
       pushHistory();
-      const entries = auditBlueprintScripts(normalized);
       renderedScriptsRef.current.clear();
       setScriptLogsByNode({});
       setBase(normalized);
       setOverlay(createEmptyOverlay());
       setChunkSyncTick((t) => t + 1);
-      if (entries.length > 0) {
-        setUntrustedScriptKeys(new Set(entries.map((e) => e.key)));
-        setTrustModalState({ open: true, sourceLabel, entries });
-        setStatusLog(`已导入「${sourceLabel}」，检测到 ${entries.length} 条外部脚本已默认锁定等待审阅`);
-      } else {
-        setUntrustedScriptKeys(new Set());
-        setStatusLog(`已安全导入蓝图「${sourceLabel}」`);
-      }
+      setUntrustedScriptKeys(new Set());
+      setStatusLog(`已导入蓝图「${sourceLabel}」（信任全部自定义 JS）`);
     },
     [
       pushHistory,

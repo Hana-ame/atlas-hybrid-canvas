@@ -17,7 +17,7 @@ import http from 'node:http';
 import WebSocket from 'ws';
 import { evaluateZoneAccess } from '../src/core/graph/zonePermissions.ts';
 import { BUILTIN_TEMPLATES } from '../src/core/templates/widgetTemplates.ts';
-import { validateScriptSafety, validateScriptSyntax } from '../src/core/scriptSandbox.ts';
+import { validateScriptSyntax } from '../src/core/scriptSandbox.ts';
 import { attachRoomServer } from '../server/roomServer.ts';
 import type { CanvasAnnotation } from '../src/core/types.ts';
 
@@ -174,7 +174,6 @@ test('已彻底移除 tpl-elyfn-runner，保留通用 tpl-fetch 卡片', () => {
   assert.equal(BUILTIN_TEMPLATES.some((t) => t.id === 'tpl-elyfn-runner'), false);
   const fetchTpl = BUILTIN_TEMPLATES.find((t) => t.id === 'tpl-fetch');
   assert.ok(fetchTpl, '应存在 tpl-fetch 卡片');
-  assert.equal(validateScriptSafety(fetchTpl.nodePreset?.script ?? '').ok, true);
   assert.equal(validateScriptSyntax(fetchTpl.nodePreset?.script ?? '').ok, true);
 });
 

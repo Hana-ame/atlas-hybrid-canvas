@@ -10,7 +10,7 @@
  *
  * 特性：
  * 1. 自动防重叠布局（缺省 x/y 时调用 findNonOverlappingPosition）；
- * 2. 写入前强制安全校验（validateScriptSafety 校验脚本，isSafeImageUrl 校验背景图）；
+ * 2. 写入前保留拓扑与图片 URL 校验（信任所有自定义 JS，不再拦截脚本内容）；
  * 3. 批处理全有或全无（任一操作失败则整批回滚，不产生半截状态）；
  * 4. 提供面向 LLM 低 Token 消耗的状态摘要 summarizeBlueprintForAgent()。
  */
@@ -42,7 +42,7 @@ import {
 } from '../boundarySchemas';
 import { isSafeImageUrl, isSafePdfUrl, isSafePollUrl, isSafeVideoUrl } from '../net/blockUrlSafety';
 import { sanitizeControlPoints } from '../graph/edgePath';
-import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateScriptSafety, validateSingleEdgePerPort, type RectBox } from './agentOpsSupport';
+import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateSingleEdgePerPort, type RectBox } from './agentOpsSupport';
 
 export type {
   AgentOperation,
@@ -198,17 +198,7 @@ function validateBlocksSafety(blocks: unknown[]): string | null {
   return null;
 }
 
-function validateButtonsSafety(buttons: unknown[]): string | null {
-  for (const rawBtn of buttons) {
-    if (!rawBtn || typeof rawBtn !== 'object') continue;
-    const btn = rawBtn as { actionType?: unknown; code?: unknown; label?: unknown };
-    if (btn.actionType === 'script' && typeof btn.code === 'string' && btn.code.trim()) {
-      const check = validateScriptSafety(btn.code);
-      if (!check.ok) {
-        return `按钮脚本安全校验未通过：${check.reason}`;
-      }
-    }
-  }
+function validateButtonsSafety(_buttons: unknown[]): string | null {
   return null;
 }
 
@@ -358,12 +348,6 @@ export function applyAgentOperations(
         }
         if (tpl.kind === 'node' && tpl.nodePreset) {
           const preset = JSON.parse(JSON.stringify(tpl.nodePreset)) as typeof tpl.nodePreset;
-          if (preset.script && preset.script.trim()) {
-            const check = validateScriptSafety(preset.script);
-            if (!check.ok) {
-              return { ok: false, error: `模板脚本安全校验未通过：${check.reason}`, failedIndex: i };
-            }
-          }
           const width = clampDim(item.width, preset.width || 320, 140, 1600);
           const height = clampDim(item.height, preset.height || 220, 80, 1400);
           let x = Number(item.x);
@@ -446,12 +430,6 @@ export function applyAgentOperations(
         if (typeof item.title !== 'string' || !item.title.trim()) {
           return { ok: false, error: 'create_widget 需要非空 title', failedIndex: i };
         }
-        if (typeof item.script === 'string' && item.script.trim()) {
-          const check = validateScriptSafety(item.script);
-          if (!check.ok) {
-            return { ok: false, error: `脚本安全校验未通过：${check.reason}`, failedIndex: i };
-          }
-        }
         const width = clampDim(item.width, 320, 140, 1600);
         const height = clampDim(item.height, 220, 80, 1400);
         let x = Number(item.x);
@@ -507,12 +485,6 @@ export function applyAgentOperations(
         const target = typeof item.id === 'string' ? next.nodes[item.id] : undefined;
         if (!target) {
           return { ok: false, error: `未找到控件节点：${String(item.id || '')}`, failedIndex: i };
-        }
-        if (typeof item.script === 'string' && item.script.trim()) {
-          const check = validateScriptSafety(item.script);
-          if (!check.ok) {
-            return { ok: false, error: `脚本安全校验未通过：${check.reason}`, failedIndex: i };
-          }
         }
         const nextVars: Record<string, unknown> =
           item.defaultVars && typeof item.defaultVars === 'object'
