@@ -1,17 +1,22 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Check,
   Download,
+  ExternalLink,
   History,
   KeyRound,
   Layers,
   Link2,
+  RefreshCw,
   RotateCcw,
   Save,
   Upload,
   Users,
   Zap,
 } from 'lucide-react';
+import { proxyHeaders } from '../core/net/apiClient';
 import { hasBackend } from '../core/runtime/runtimeConfig';
+import { buildBrowserRoomUrl, DEFAULT_ROOM_PATH } from '../core/sync/roomPath';
 
 export interface DiagnosticsPopoverProps {
   open: boolean;
@@ -141,45 +146,178 @@ export function RoomCollabModal({
   onClose,
   onConnect,
 }: RoomCollabModalProps) {
+  const [rooms, setRooms] = useState<string[]>([]);
+  const [activeInfo, setActiveInfo] = useState<{ rooms: number; members: number } | null>(null);
+  const [loadingRooms, setLoadingRooms] = useState(false);
+  const [roomsError, setRoomsError] = useState<string | null>(null);
+
+  const loadRooms = useCallback(async () => {
+    if (!hasBackend()) {
+      setRooms([DEFAULT_ROOM_PATH]);
+      setActiveInfo(null);
+      setRoomsError(null);
+      return;
+    }
+    setLoadingRooms(true);
+    setRoomsError(null);
+    try {
+      const res = await fetch('/api/rooms', { headers: proxyHeaders() });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        persisted?: string[];
+        active?: { rooms?: number; members?: number };
+        error?: string;
+      };
+      if (!res.ok || data.ok === false) {
+        setRoomsError(data.error || `拉取失败 (HTTP ${res.status})`);
+        return;
+      }
+      const list = Array.from(
+        new Set([DEFAULT_ROOM_PATH, ...(Array.isArray(data.persisted) ? data.persisted : [])])
+      );
+      setRooms(list);
+      setActiveInfo({
+        rooms: Number(data.active?.rooms ?? 0),
+        members: Number(data.active?.members ?? 0),
+      });
+    } catch (err) {
+      setRoomsError(err instanceof Error ? err.message : '拉取房间列表失败');
+    } finally {
+      setLoadingRooms(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) void loadRooms();
+  }, [open, loadRooms]);
+
   if (!open) return null;
+  const persistedSet = new Set(rooms);
+  const allShownRooms = Array.from(new Set([DEFAULT_ROOM_PATH, ...rooms, roomName.trim()].filter(Boolean)));
+
+  const handleSelectRoom = (target: string) => {
+    onChangeRoomName(target);
+    onClose();
+  };
+
   return (
     <div
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl"
+        className="w-full max-w-md rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#13161E] p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 text-slate-900">
-          <Users className="h-5 w-5 text-teal-700" />
-          <h3 className="text-sm font-bold">连接多人协同房间（CRDT）</h3>
+        <div className="flex items-center justify-between gap-2 text-slate-900 dark:text-slate-100">
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+            <h3 className="text-sm font-bold">房间列表 &amp; 多人协同（CRDT）</h3>
+          </div>
+          {activeInfo && (
+            <span className="rounded-full bg-slate-100 dark:bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
+              在线 {activeInfo.rooms} 房 / {activeInfo.members} 人
+            </span>
+          )}
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-600">
-          接入兼容 <code className="rounded bg-slate-100 px-1 font-mono">(rev, cid)</code> CRDT 协议的 WebSocket 房间服务（随 <code className="rounded bg-slate-100 px-1 font-mono">npm run dev</code> 一起启动，见 <code className="rounded bg-slate-100 px-1 font-mono">server/roomServer.ts</code>）。远端同步的新脚本会自动触发安全审计锁，绝不静默执行。
+        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          每个房间独立保存蓝图、历史与本地叠加层；点击下方列表直接切换，或输入新房间名按「加入房间」。
         </p>
         {!hasBackend() && (
-          <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">
-            当前是<strong>纯静态演示模式</strong>：未配置 <code className="font-mono">VITE_BACKEND_WS_URL</code>，页面数据存在本机 IndexedDB，与他人不同步。要真正协同，请部署 <code className="font-mono">server/server.ts</code> 并重新构建时填入该地址。
+          <p className="mt-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+            当前是<strong>纯静态演示模式</strong>：未配置 <code className="font-mono">VITE_BACKEND_WS_URL</code>，页面数据存在本机 IndexedDB，与他人不同步。
           </p>
         )}
+
+        <div className="mt-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              已有房间 ({allShownRooms.length})
+            </span>
+            <button
+              type="button"
+              disabled={loadingRooms}
+              onClick={() => void loadRooms()}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${loadingRooms ? 'animate-spin' : ''}`} />
+              刷新
+            </button>
+          </div>
+          {roomsError && (
+            <div className="mb-2 rounded border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-300">
+              {roomsError}
+            </div>
+          )}
+          <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-black/20 p-1.5">
+            {allShownRooms.map((r) => {
+              const isCurrent = r === roomName;
+              const isDefault = r === DEFAULT_ROOM_PATH;
+              const isPersisted = persistedSet.has(r);
+              const href = typeof window !== 'undefined'
+                ? buildBrowserRoomUrl(r, import.meta.env.BASE_URL)
+                : `/room/${encodeURIComponent(r)}`;
+              return (
+                <div
+                  key={r}
+                  className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs transition ${
+                    isCurrent
+                      ? 'bg-sky-500/15 text-sky-800 dark:text-sky-200 ring-1 ring-sky-400/40'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectRoom(r)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-mono"
+                  >
+                    {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-300" />}
+                    <span className="truncate font-semibold">{r}</span>
+                    {isDefault && (
+                      <span className="shrink-0 rounded bg-slate-200/80 dark:bg-white/10 px-1 py-0.5 font-sans text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                        默认
+                      </span>
+                    )}
+                    {!isDefault && isPersisted && (
+                      <span className="shrink-0 rounded bg-emerald-100 dark:bg-emerald-500/20 px-1 py-0.5 font-sans text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                        已保存
+                      </span>
+                    )}
+                  </button>
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="在新标签页打开"
+                    onClick={(e) => e.stopPropagation()}
+                    className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="mt-3 space-y-2.5 text-xs">
           <div>
-            <label className="mb-1 block font-semibold text-slate-700">WebSocket 地址</label>
-            <input
-              type="text"
-              value={roomWsUrl}
-              onChange={(e) => onChangeWsUrl(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-teal-600"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700">房间号</label>
+            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">切换 / 新建房间号</label>
             <input
               type="text"
               value={roomName}
               onChange={(e) => onChangeRoomName(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-teal-600"
+              placeholder="例如 team/design 或 sandbox"
+              className="w-full rounded-md border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181C26] px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-teal-600"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">WebSocket 地址</label>
+            <input
+              type="text"
+              value={roomWsUrl}
+              onChange={(e) => onChangeWsUrl(e.target.value)}
+              className="w-full rounded-md border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181C26] px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-teal-600"
             />
           </div>
         </div>
@@ -188,7 +326,7 @@ export function RoomCollabModal({
             <button
               type="button"
               onClick={onDisconnect}
-              className="mr-auto rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+              className="mr-auto rounded-md border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100"
             >
               断开连接
             </button>
@@ -196,9 +334,9 @@ export function RoomCollabModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+            className="rounded-md border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181C26] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230]"
           >
-            取消
+            关闭
           </button>
           <button
             type="button"

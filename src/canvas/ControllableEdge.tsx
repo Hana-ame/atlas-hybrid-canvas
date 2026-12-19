@@ -39,9 +39,53 @@ export interface ControllableEdgeData extends Record<string, unknown> {
   onOpenSettings?: (edgeId: string) => void;
 }
 
-const HOVER_LEAVE_DELAY_MS = 120;
+const HOVER_LEAVE_DELAY_MS = 320;
 const LABEL_COLLISION_RADIUS_PX = 28;
-const ADD_HANDLE_LABEL_OFFSET_Y = 22;
+const ADD_HANDLE_LABEL_OFFSET_Y = 24;
+
+export interface EdgeHandleDescriptor {
+  kind: 'cp' | 'add';
+  index: number;
+  x: number;
+  y: number;
+}
+
+export function computeEdgeHandles(params: {
+  activePoints: EdgeControlPoint[];
+  segmentMidpoints: Array<{ x: number; y: number; insertIndex: number }>;
+  canUpdate: boolean;
+  isEditingLabel: boolean;
+  isDrafting: boolean;
+  hasVisibleLabel: boolean;
+  labelX: number;
+  labelY: number;
+}): EdgeHandleDescriptor[] {
+  const handles: EdgeHandleDescriptor[] = params.activePoints.map((pt, idx) => ({
+    kind: 'cp',
+    index: idx,
+    x: pt.x,
+    y: pt.y,
+  }));
+  if (
+    params.canUpdate &&
+    !params.isEditingLabel &&
+    !params.isDrafting &&
+    params.activePoints.length < MAX_EDGE_CONTROL_POINTS
+  ) {
+    for (const mid of params.segmentMidpoints) {
+      const collidesLabel =
+        params.hasVisibleLabel &&
+        Math.hypot(mid.x - params.labelX, mid.y - params.labelY) < LABEL_COLLISION_RADIUS_PX;
+      handles.push({
+        kind: 'add',
+        index: mid.insertIndex,
+        x: mid.x,
+        y: collidesLabel ? mid.y + ADD_HANDLE_LABEL_OFFSET_Y : mid.y,
+      });
+    }
+  }
+  return handles;
+}
 
 export const ControllableEdge = React.memo(function ControllableEdge(props: EdgeProps) {
   const {
@@ -259,6 +303,18 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
       : '双击编辑标签 · 拖出「+」或 Alt+双击添加控制点 · 右键/双击控制点删除';
 
   const hasVisibleLabel = Boolean(label) || isEditingLabel || edgeFlag;
+  const edgeHandles = isActive
+    ? computeEdgeHandles({
+        activePoints,
+        segmentMidpoints,
+        canUpdate: Boolean(onUpdate),
+        isEditingLabel,
+        isDrafting: draftPoints !== null,
+        hasVisibleLabel,
+        labelX,
+        labelY,
+      })
+    : [];
 
   return (
     <g
@@ -271,7 +327,7 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
         d={path}
         fill="none"
         stroke="transparent"
-        strokeWidth={18}
+        strokeWidth={22}
         className="react-flow__edge-interaction"
       />
 
@@ -340,94 +396,123 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
         />
       )}
 
-      {/* 控制点手柄（显式 pointerEvents="all" + nodrag nopan，避免被 React Flow 拖拽画布吞掉事件） */}
-      {isActive &&
-        activePoints.map((pt, idx) => (
-          <g
-            key={`${id}-cp-${idx}`}
-            className="nodrag nopan edge-control-handle"
-            transform={`translate(${pt.x}, ${pt.y})`}
-            pointerEvents="all"
-            style={{
-              cursor: onUpdate ? (dragging ? 'grabbing' : 'grab') : 'default',
-              pointerEvents: 'all',
-              touchAction: 'none',
-            }}
-            onMouseDown={onUpdate ? stopCanvasPanPropagation : undefined}
-            onTouchStart={onUpdate ? stopCanvasPanPropagation : undefined}
-            onPointerDown={onUpdate ? (ev) => startDragControlPoint(idx, activePoints, ev, false) : undefined}
-            onDoubleClick={onUpdate ? (ev) => handleDeleteControlPoint(idx, ev) : undefined}
-            onContextMenu={onUpdate ? (ev) => handleDeleteControlPoint(idx, ev) : undefined}
-          >
-            <title>{onUpdate ? '左键拖动调整弯曲路径 · 双击或右键删除此控制点' : '路径控制点'}</title>
-            <circle r={12} fill="transparent" pointerEvents="all" />
-            <circle
-              r={6}
-              fill="var(--atlas-edge-handle-bg, #FFFFFF)"
-              stroke={stroke}
-              strokeWidth={2.4}
-              pointerEvents="all"
-            />
-            <circle r={2.2} fill={stroke} pointerEvents="all" />
-          </g>
-        ))}
-
-      {/* 每段曲线真实 B(0.5) 中点 "+" 插入手柄（若与标签胶囊重合则自动下移避让） */}
-      {isActive &&
-        onUpdate &&
-        !isEditingLabel &&
-        activePoints.length < MAX_EDGE_CONTROL_POINTS &&
-        draftPoints === null &&
-        segmentMidpoints.map((mid) => {
-          const collidesLabel =
-            hasVisibleLabel &&
-            Math.hypot(mid.x - labelX, mid.y - labelY) < LABEL_COLLISION_RADIUS_PX;
-          const handleX = mid.x;
-          const handleY = collidesLabel ? mid.y + ADD_HANDLE_LABEL_OFFSET_Y : mid.y;
-
-          return (
-            <g
-              key={`${id}-add-${mid.insertIndex}`}
-              className="nodrag nopan edge-control-handle"
-              transform={`translate(${handleX}, ${handleY})`}
-              pointerEvents="all"
-              style={{
-                cursor: 'copy',
-                pointerEvents: 'all',
-                touchAction: 'none',
-              }}
-              onMouseDown={stopCanvasPanPropagation}
-              onTouchStart={stopCanvasPanPropagation}
-              onPointerDown={(ev) => {
-                if (ev.button !== 0) return;
-                const inserted = insertControlPoint(committedPoints, mid.insertIndex, {
-                  x: handleX,
-                  y: handleY,
-                });
-                startDragControlPoint(mid.insertIndex, inserted, ev, true);
-              }}
-            >
-              <title>左键点击或拖出新增控制点</title>
-              <circle r={10} fill="transparent" pointerEvents="all" />
-              <circle
-                r={5.5}
-                fill="var(--atlas-edge-handle-bg, #FFFFFF)"
-                fillOpacity={0.95}
-                stroke={stroke}
-                strokeWidth={1.5}
-                strokeDasharray="2 1.5"
-                pointerEvents="all"
-              />
-              <path
-                d="M -2.5 0 L 2.5 0 M 0 -2.5 L 0 2.5"
-                stroke={stroke}
-                strokeWidth={1.4}
-                strokeLinecap="round"
-                pointerEvents="none"
-              />
-            </g>
-          );
-        })}
+      {/* 控制点与 "+" 插入手柄渲染在 EdgeLabelRenderer（HTML 浮层，高于卡片层 z-index），
+          确保即使连线穿过卡片背后，hover / 选中时依然清晰可见且可拖拽，同时不把连线抬到卡片之上。 */}
+      {edgeHandles.length > 0 && (
+        <EdgeLabelRenderer>
+          {edgeHandles.map((h) =>
+            h.kind === 'cp' ? (
+              <div
+                key={`${id}-cp-${h.index}`}
+                className="nodrag nopan edge-control-handle"
+                title={onUpdate ? '左键拖动调整弯曲路径 · 双击或右键删除此控制点' : '路径控制点'}
+                onMouseEnter={handleMouseEnter}
+                onMouseLeave={handleMouseLeave}
+                onMouseDown={onUpdate ? stopCanvasPanPropagation : undefined}
+                onTouchStart={onUpdate ? stopCanvasPanPropagation : undefined}
+                onPointerDown={onUpdate ? (ev) => startDragControlPoint(h.index, activePoints, ev, false) : undefined}
+                onDoubleClick={onUpdate ? (ev) => handleDeleteControlPoint(h.index, ev) : undefined}
+                onContextMenu={onUpdate ? (ev) => handleDeleteControlPoint(h.index, ev) : undefined}
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: 28,
+                  height: 28,
+                  transform: `translate(-50%, -50%) translate(${h.x}px, ${h.y}px)`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  pointerEvents: 'all',
+                  touchAction: 'none',
+                  cursor: onUpdate ? (dragging ? 'grabbing' : 'grab') : 'default',
+                  zIndex: 30,
+                }}
+              >
+                <span
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: '9999px',
+                    background: 'var(--atlas-edge-handle-bg, #FFFFFF)',
+                    border: `2.5px solid ${stroke}`,
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.38)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: '9999px',
+                      background: stroke,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                </span>
+              </div>
+            ) : (
+              <div
+                key={`${id}-add-${h.index}`}
+                className="nodrag nopan edge-control-handle"
+                title="左键点击或拖出新增控制点"
+                onMouseEnter={handleMouseEnter}
+                onMouseLeave={handleMouseLeave}
+                onMouseDown={stopCanvasPanPropagation}
+                onTouchStart={stopCanvasPanPropagation}
+                onPointerDown={(ev) => {
+                  if (ev.button !== 0) return;
+                  const inserted = insertControlPoint(committedPoints, h.index, {
+                    x: h.x,
+                    y: h.y,
+                  });
+                  startDragControlPoint(h.index, inserted, ev, true);
+                }}
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: 26,
+                  height: 26,
+                  transform: `translate(-50%, -50%) translate(${h.x}px, ${h.y}px)`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  pointerEvents: 'all',
+                  touchAction: 'none',
+                  cursor: 'copy',
+                  zIndex: 30,
+                }}
+              >
+                <span
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: '9999px',
+                    background: 'var(--atlas-edge-handle-bg, #FFFFFF)',
+                    border: `2px dashed ${stroke}`,
+                    color: stroke,
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.38)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    lineHeight: 1,
+                    pointerEvents: 'none',
+                    userSelect: 'none',
+                  }}
+                >
+                  +
+                </span>
+              </div>
+            )
+          )}
+        </EdgeLabelRenderer>
+      )}
 
       {/* 连线标签 / 未读消息胶囊 / 样式设置按钮 / 画布内联标签输入框 */}
       {(isEditingLabel || Boolean(label) || edgeFlag || (Boolean(selected) && Boolean(onOpenSettings))) && (
@@ -445,7 +530,7 @@ export const ControllableEdge = React.memo(function ControllableEdge(props: Edge
                 position: 'absolute',
                 transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
                 pointerEvents: 'all',
-                zIndex: 1000,
+                zIndex: isEditingLabel ? 100 : 25,
               }}
               className="nodrag nopan"
             >

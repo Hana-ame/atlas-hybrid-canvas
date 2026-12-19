@@ -146,6 +146,39 @@ export function computeControlPointBezierSegments(
 ): CubicBezierSegment[] {
   const cps = sanitizeControlPoints(controlPoints);
   if (cps.length === 0) {
+    // Backward edge (target left of or aligned with source): detour vertically outside
+    // the card bbox so wires don't cut straight through card buttons/text.
+    if (targetX < sourceX + 20) {
+      const side = Math.max(72, Math.min(160, Math.abs(sourceX - targetX) * 0.25 + 48));
+      const arcDrop = Math.max(120, Math.min(240, Math.abs(sourceX - targetX) * 0.35 + 80));
+      const detourY =
+        targetY >= sourceY
+          ? Math.max(sourceY, targetY) + arcDrop
+          : Math.min(sourceY, targetY) - arcDrop;
+      const midX = (sourceX + targetX) * 0.5;
+      return [
+        {
+          x0: sourceX,
+          y0: sourceY,
+          cp1x: sourceX + side,
+          cp1y: sourceY,
+          cp2x: sourceX + side,
+          cp2y: detourY,
+          x: midX,
+          y: detourY,
+        },
+        {
+          x0: midX,
+          y0: detourY,
+          cp1x: targetX - side,
+          cp1y: detourY,
+          cp2x: targetX - side,
+          cp2y: targetY,
+          x: targetX,
+          y: targetY,
+        },
+      ];
+    }
     const dx = Math.max(48, Math.abs(targetX - sourceX) * 0.45);
     return [
       {
@@ -322,7 +355,7 @@ export function buildControlPointEdgePath(
 
   const segments = computeControlPointBezierSegments(sourceX, sourceY, targetX, targetY, cps);
 
-  if (cps.length === 0) {
+  if (cps.length === 0 && segments.length === 1) {
     const seg = segments[0];
     const path = `M ${seg.x0} ${seg.y0} C ${seg.cp1x} ${seg.cp1y}, ${seg.cp2x} ${seg.cp2y}, ${seg.x} ${seg.y}`;
     const mid = evalCubicBezier(seg, 0.5);

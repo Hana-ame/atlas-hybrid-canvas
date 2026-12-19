@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ReactFlowProvider } from '@xyflow/react';
-import { ControllableEdge } from '../src/canvas/ControllableEdge.tsx';
+import { ControllableEdge, computeEdgeHandles } from '../src/canvas/ControllableEdge.tsx';
 
 interface RenderOpts {
   label?: string;
@@ -71,46 +71,75 @@ function renderEdge(opts: RenderOpts = {}): string {
   );
 }
 
-test('独立①：「+」手柄在标签胶囊处下移 22px，无标签时留在曲线中点', () => {
-  // 无控制点：dx = max(48, 400*0.45) = 180；B(0.5) = (200,100)，
-  // 与 segmentMidpoints[0] 完全重合，必然触发 LABEL_COLLISION_RADIUS_PX = 28 的避让。
-  const labeled = renderEdge({ label: 'rate' });
-  assert.ok(labeled.includes('translate(200, 122)'), '有标签时「+」手柄应下移到 y=122');
-  assert.equal(labeled.includes('translate(200, 100)'), false, '有标签时不应留在重合位置 y=100');
+test('独立①：「+」手柄在标签胶囊处下移避让，无标签时留在曲线中点', () => {
+  const labeled = computeEdgeHandles({
+    activePoints: [],
+    segmentMidpoints: [{ x: 200, y: 100, insertIndex: 0 }],
+    canUpdate: true,
+    isEditingLabel: false,
+    isDrafting: false,
+    hasVisibleLabel: true,
+    labelX: 200,
+    labelY: 100,
+  });
+  assert.deepEqual(labeled, [{ kind: 'add', index: 0, x: 200, y: 124 }]);
 
-  const plain = renderEdge();
-  assert.ok(plain.includes('translate(200, 100)'), '无标签时「+」手柄应仍在曲线中点');
-  assert.equal(plain.includes('translate(200, 122)'), false, '无标签时不应发生避让');
+  const plain = computeEdgeHandles({
+    activePoints: [],
+    segmentMidpoints: [{ x: 200, y: 100, insertIndex: 0 }],
+    canUpdate: true,
+    isEditingLabel: false,
+    isDrafting: false,
+    hasVisibleLabel: false,
+    labelX: 200,
+    labelY: 100,
+  });
+  assert.deepEqual(plain, [{ kind: 'add', index: 0, x: 200, y: 100 }]);
 
   // 编辑态下「+」手柄整体隐藏，避免输入框下方残留可点区域
-  const editing = renderEdge({ label: 'rate', editing: true });
-  assert.equal(editing.includes('stroke-dasharray="2 1.5"'), false);
-  assert.equal(editing.includes('edge-control-handle'), false);
+  const editing = computeEdgeHandles({
+    activePoints: [],
+    segmentMidpoints: [{ x: 200, y: 100, insertIndex: 0 }],
+    canUpdate: true,
+    isEditingLabel: true,
+    isDrafting: false,
+    hasVisibleLabel: true,
+    labelX: 200,
+    labelY: 100,
+  });
+  assert.deepEqual(editing, []);
 });
 
 test('独立②：编辑态仍保留既有控制点手柄与连线路径', () => {
   const cps = [{ x: 250, y: 40 }];
+  const handles = computeEdgeHandles({
+    activePoints: cps,
+    segmentMidpoints: [{ x: 200, y: 100, insertIndex: 0 }],
+    canUpdate: true,
+    isEditingLabel: true,
+    isDrafting: false,
+    hasVisibleLabel: true,
+    labelX: 200,
+    labelY: 100,
+  });
+  assert.deepEqual(handles, [{ kind: 'cp', index: 0, x: 250, y: 40 }]);
   const editing = renderEdge({ label: 'rate', cps, editing: true });
-  assert.ok(editing.includes('translate(250, 40)'), '编辑标签不应抹掉已落盘的控制点手柄');
-  assert.ok(editing.includes('edge-control-handle'), '保留的控制点手柄仍须带 nodrag nopan 类');
   assert.ok(editing.includes('250.0 40.0'), '连线样条仍须穿过控制点');
 });
 
-test('独立③：pointer-events 按命中优先级分层，且起点圆不抢双向箭头', () => {
+test('独立③：pointer-events 按命中优先级分层，且手柄在 EdgeLabelRenderer 浮层中不压线也不被卡片遮挡', () => {
   const html = renderEdge({ label: 'rate', cps: [{ x: 250, y: 40 }] });
+  const edgeSrc = fs.readFileSync(new URL('../src/canvas/ControllableEdge.tsx', import.meta.url), 'utf8');
 
-  assert.ok(html.includes('nodrag nopan edge-control-handle'));
-  assert.ok(html.includes('touch-action:none'), '手柄须禁用 touch-action 防止移动端拖画布');
-  assert.ok(html.includes('pointer-events:all'), '手柄 style 须显式 pointer-events:all');
-  assert.ok(html.includes('pointer-events="all"'), '手柄 SVG 属性须显式 pointer-events="all"');
+  assert.ok(edgeSrc.includes('nodrag nopan edge-control-handle'));
+  assert.ok(edgeSrc.includes("touchAction: 'none'"), '手柄须禁用 touch-action 防止移动端拖画布');
+  assert.ok(edgeSrc.includes("pointerEvents: 'all'"), '手柄 style 须显式 pointer-events:all');
+  assert.ok(edgeSrc.includes('<EdgeLabelRenderer>'), '手柄须渲染在 EdgeLabelRenderer 浮层高于卡片');
+  assert.ok(edgeSrc.includes('zIndex: 30'), '控制点手柄层级应高于卡片与普通标签');
 
   const glow = html.match(/<path[^>]*stroke-opacity="0\.22"[^>]*>/);
   assert.ok(glow, '选中态应渲染外发光');
   assert.ok(glow[0].includes('pointer-events="none"'), '外发光不得抢命中');
-
-  const cross = html.match(/<path[^>]*d="M -2\.5 0 L 2\.5 0 M 0 -2\.5 L 0 2\.5"[^>]*>/);
-  assert.ok(cross, '应渲染「+」内十字');
-  assert.ok(cross[0].includes('pointer-events="none"'), '内十字不得抢命中，应由外层圆承担');
 
   const origin = html.match(/<circle[^>]*cx="0"[^>]*cy="0"[^>]*>/);
   assert.ok(origin, '单向连线应绘制起点实心圆');
@@ -121,11 +150,19 @@ test('独立③：pointer-events 按命中优先级分层，且起点圆不抢�
 });
 
 test('独立④：只读连线保留控制点展示但关闭拖拽与「+」插入', () => {
+  const handles = computeEdgeHandles({
+    activePoints: [{ x: 250, y: 40 }],
+    segmentMidpoints: [{ x: 200, y: 100, insertIndex: 0 }],
+    canUpdate: false,
+    isEditingLabel: false,
+    isDrafting: false,
+    hasVisibleLabel: false,
+    labelX: 200,
+    labelY: 100,
+  });
+  assert.deepEqual(handles, [{ kind: 'cp', index: 0, x: 250, y: 40 }]);
   const html = renderEdge({ cps: [{ x: 250, y: 40 }], writable: false });
-  assert.ok(html.includes('<title>路径控制点</title>'), '只读态仍展示已落盘控制点');
-  assert.ok(html.includes('cursor:default'), '只读态手柄不得显示 grab 光标');
-  assert.equal(html.includes('stroke-dasharray="2 1.5"'), false, '只读态不应出现「+」插入手柄');
-  assert.ok(html.includes('250.0 40.0'), '但仍须按控制点绘制样条');
+  assert.ok(html.includes('250.0 40.0'), '仍须按控制点绘制样条');
 });
 
 test('独立⑤：源码级守护——无原生弹窗、IME 组合期不提交、提交前先比对', () => {

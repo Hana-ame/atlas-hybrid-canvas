@@ -110,7 +110,7 @@ vars.updatedAt = lib.now();`,
   };
 
   return (
-    <aside className="pointer-events-auto absolute top-16 right-3 bottom-12 z-30 flex w-96 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:h-[60vh] max-md:w-auto max-md:rounded-2xl">
+    <aside className="pointer-events-auto absolute top-3 right-3 bottom-16 z-30 flex w-96 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:h-[60vh] max-md:w-auto max-md:rounded-2xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
         <div className="min-w-0">
           <div className="truncate text-sm font-bold text-slate-900">编辑控件属性</div>

@@ -72,12 +72,52 @@ body {
 }
 
 /* Studio Dark MiniMap styling */
-.react-flow__minimap {
-  background: var(--atlas-surface) !important;
-  border: 1px solid var(--atlas-border) !important;
-  border-radius: 12px !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24) !important;
+.atlas-minimap-shell {
+  background: var(--atlas-surface);
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
   overflow: hidden;
+  width: 220px;
+}
+.atlas-minimap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--atlas-edge-label-text);
+  border-bottom: 1px solid var(--atlas-border);
+}
+.react-flow__minimap {
+  position: static !important;
+  margin: 0 !important;
+  width: 220px !important;
+  height: 140px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Keep wires strictly below widget cards so cards never fall behind lines or flicker on edge selection */
+.react-flow__edges {
+  z-index: 1 !important;
+}
+.react-flow__nodes {
+  z-index: 5 !important;
+}
+.react-flow__edgelabel-renderer {
+  z-index: 6 !important;
+}
+
+/* Smooth programmatic position changes (e.g. pos.x +80 / reset / undo) without lagging manual drags */
+.react-flow__node.react-flow__node-widget:not(.dragging) {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.react-flow__node.react-flow__node-widget.dragging {
+  transition: none !important;
 }
 
 
@@ -114,11 +154,15 @@ html, body, #root {
   display: none;
 }
 
-/* 连线控制点与新增手柄：覆盖 .react-flow__edge 的 visibleStroke 继承，确保透明命中热区与圆心可完整响应拖拽 */
+/* 连线控制点与新增手柄：覆盖 .react-flow__edge 的 visibleStroke 继承，并在 EdgeLabelRenderer 浮层保持可拖拽 */
 .react-flow__edge .edge-control-handle,
-.react-flow__edge .edge-control-handle * {
+.react-flow__edge .edge-control-handle *,
+.react-flow__edgelabel-renderer .edge-control-handle {
   pointer-events: all !important;
   touch-action: none !important;
+}
+.react-flow__edgelabel-renderer .edge-control-handle > * {
+  pointer-events: none !important;
 }
 
 .no-scrollbar {

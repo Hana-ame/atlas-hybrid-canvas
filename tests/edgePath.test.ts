@@ -201,8 +201,10 @@ test('resolveNodePortY() aligns macro multi-port Y with WidgetNode and ZONE F ca
   const idle = seed.nodes['fsm-idle'];
   const yIn1 = resolveNodePortY(idle, 'in-1', 'input');
   const yIn2 = resolveNodePortY(idle, 'in-2', 'input');
-  assert.equal(yIn1, idle.y + idle.height * (1 / 3));
-  assert.equal(yIn2, idle.y + idle.height * (2 / 3));
+  const yIn3 = resolveNodePortY(idle, 'in-3', 'input');
+  assert.equal(yIn1, idle.y + idle.height * 0.25);
+  assert.equal(yIn2, idle.y + idle.height * 0.5);
+  assert.equal(yIn3, idle.y + idle.height * 0.75);
 
   const banner = seed.annotations['ann-zone-fsm'];
   const cancelEdge = seed.edges['edge-fsm-run-idle'];
@@ -217,6 +219,16 @@ test('resolveNodePortY() aligns macro multi-port Y with WidgetNode and ZONE F ca
   const pathInfo = buildControlPointEdgePath(0, 0, 200, 0, [{ x: 100, y: -120 }]);
   assert.equal(pathInfo.segmentMidpoints[0].x, Math.round(b05.x));
   assert.equal(pathInfo.segmentMidpoints[0].y, Math.round(b05.y));
+
+  // Backward edge with zero controlPoints (e.g. edge-hub-ops) must render all detour segments
+  // and end strictly at (targetX, targetY) rather than truncating mid-air.
+  const backPath = buildControlPointEdgePath(380, 215, 240, 665, []);
+  const segCount = (backPath.path.match(/C /g) || []).length;
+  assert.equal(segCount, 2, 'zero-control-point backward edge should render both U-turn segments');
+  assert.ok(
+    backPath.path.trim().endsWith('240.0 665.0'),
+    `backward edge path must terminate at target (240.0, 665.0), got: ${backPath.path}`
+  );
 });
 
 test('resolveNodePortY() falls back to DEFAULT_INPUT_PORTS when node.inputPorts is undefined', () => {

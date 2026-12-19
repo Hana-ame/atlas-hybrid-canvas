@@ -1,6 +1,7 @@
 import { useMemo, useState, type DragEvent } from 'react';
-import { BookmarkPlus, GripVertical, Play, Globe, Plus, Search, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, GripVertical, Layers, Play, Globe, Plus, Search, Trash2, X } from 'lucide-react';
 import type { BlueprintTemplate, TemplateGroup } from '../core/types';
+import type { GroupTemplate } from '../core/templates/groupTemplates';
 
 import { TEMPLATE_DRAG_MIME } from '../core/types';
 export { TEMPLATE_DRAG_MIME };
@@ -8,28 +9,32 @@ export { TEMPLATE_DRAG_MIME };
 interface TemplateDrawerProps {
   open: boolean;
   templates: BlueprintTemplate[];
+  groupTemplates?: GroupTemplate[];
   onClose: () => void;
   onCreateCenter: (tpl: BlueprintTemplate) => void;
   onDeleteCustomTemplate: (id: string) => void;
+  onInstantiateGroupTemplate?: (tpl: GroupTemplate) => void;
+  onDeleteGroupTemplate?: (id: string) => void;
 }
 
 const GROUPS: Array<TemplateGroup | '全部'> = [
-  '全部',
-  '知识地图',
-  '策划与世界观',
-  '工程与运维',
-  '注释与基础',
+  '核心',
+  '其他',
   '我的模板',
+  '全部',
 ];
 
 export function TemplateDrawer({
   open,
   templates,
+  groupTemplates = [],
   onClose,
   onCreateCenter,
   onDeleteCustomTemplate,
+  onInstantiateGroupTemplate,
+  onDeleteGroupTemplate,
 }: TemplateDrawerProps) {
-  const [group, setGroup] = useState<TemplateGroup | '全部'>('全部');
+  const [group, setGroup] = useState<TemplateGroup | '全部'>('核心');
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
@@ -54,7 +59,7 @@ export function TemplateDrawer({
   if (!open) return null;
 
   return (
-    <aside className="pointer-events-auto absolute top-16 left-3 bottom-12 z-30 flex w-80 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:h-[56vh] max-md:w-auto max-md:rounded-2xl">
+    <aside className="pointer-events-auto absolute top-3 left-3 bottom-16 z-30 flex w-80 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:h-[56vh] max-md:w-auto max-md:rounded-2xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5">
         <div className="flex items-center gap-1.5">
           <BookmarkPlus className="h-4 w-4 text-blue-700" />
@@ -99,7 +104,56 @@ export function TemplateDrawer({
       </div>
 
       <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
-        {filtered.length === 0 && (
+        {(group === '全部' || group === '我的模板') && groupTemplates.length > 0 && (
+          <div className="space-y-1.5 border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <Layers className="h-3.5 w-3.5 text-sky-600" />
+              <span>组合大模板 ({groupTemplates.length})</span>
+            </div>
+            {groupTemplates
+              .filter((g) => {
+                const q = query.trim().toLowerCase();
+                return !q || g.name.toLowerCase().includes(q);
+              })
+              .map((gt) => (
+                <div
+                  key={gt.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-bold text-slate-900">{gt.name}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {gt.nodes.length} 个组件 · {gt.edges.length} 条内部连线
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {onInstantiateGroupTemplate && (
+                      <button
+                        type="button"
+                        title="插入到当前视口中央"
+                        onClick={() => onInstantiateGroupTemplate(gt)}
+                        className="rounded p-1 text-sky-700 hover:bg-sky-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {onDeleteGroupTemplate && (
+                      <button
+                        type="button"
+                        title="删除大模板"
+                        onClick={() => onDeleteGroupTemplate(gt.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+
+        {filtered.length === 0 && groupTemplates.length === 0 && (
           <div className="py-8 text-center text-xs text-slate-400">没有匹配的模板</div>
         )}
 
@@ -179,7 +233,11 @@ export function TemplateDrawer({
                   </div>
                 ) : (
                   <div
-                    className="mt-1.5 line-clamp-2 whitespace-pre-line rounded px-2 py-1 font-bold"
+                    className={`mt-1.5 whitespace-pre-line font-bold ${
+                      ap?.shape === 'circle'
+                        ? 'mx-auto flex h-16 w-16 items-center justify-center rounded-full p-2 text-center leading-tight'
+                        : 'line-clamp-2 rounded px-2 py-1'
+                    }`}
                     style={{
                       color: ap?.color || '#0F766E',
                       backgroundColor: ap?.bgColor && ap.bgColor !== 'transparent' ? ap.bgColor : 'transparent',

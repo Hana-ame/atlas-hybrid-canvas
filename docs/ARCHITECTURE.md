@@ -1,58 +1,90 @@
-# 系统架构与工程防坑手册
+# Atlas Hybrid Canvas 系统架构说明
 
-本文档说明 **Atlas Hybrid Canvas** 的混合渲染管线、双层状态模型以及几个最关键的性能与稳定性工程决策。
+本文档说明 **Atlas Hybrid Canvas**（`v0.144.0`）的整体拓扑、前端混合渲染与交互分层、多房间路由与后端持久化方案，以及关键防频闪与稳定性决策。
 
-## 一、混合渲染架构：为什么同时用 React Flow 和 Canvas 2D？
+## 一、四进程零 Nginx 单入口架构
 
-纯 DOM 节点图（如原生 React Flow）在放大精编时拥有无敌的表单/输入法/组件生态，但缩远至全景同时看到几百上千节点时会触发严重 DOM 重排卡顿；纯 Canvas 2D 则相反，缩远性能极强，但每新增一个输入框、下拉菜单或颜色选择器都需要手写几何排版和焦点管理。
+`:8787` 既托管构建后的前端静态资源与 SPA 回退，也承载实时协同 / Agent / 存储 API，并通过 [`server/upstreamProxy.ts`](../server/upstreamProxy.ts) 直接把子路径反代到其余三个本地服务，**无需 Nginx**：
 
-本框架采用**按 LOD 动静分离的混合双层渲染**：
-
-1. **近景精编（`micro`，`zoom >= 0.72`）与中景浏览（`meso`，`0.32 <= zoom < 0.72`）**：
-   - 上层 React Flow **仅挂载当前视口可见 Chunk 网格内的节点**；
-   - 底层 `ChunkUnderlayCanvas` 负责绘制 `512×512` 无限网格与**锁定态的背景文本框/插图（离屏瓦片缓存，点击完全穿透）**。
-2. **全景瓦片（`macro`，`zoom < 0.32`）**：
-   - 上层 React Flow 自动切为空数组 `rfNodes = []`（**0 个 DOM 节点挂载**）；
-   - 底层 `ChunkUnderlayCanvas` 接管全部节点的简化色块绘制（烘焙进 `ChunkTileCache` 离屏瓦片），并在瓦片之上按屏幕像素恒定补偿绘制清晰的截断大字标题（约 `13.5px` 节点标题 + `15px` 区域标牌，带白描边）。
-
-## 二、四大核心防频闪与性能工程决策
-
-### 1. 迟滞区间 LOD（Hysteresis）
-为避免用户在 `35%` 临界点微调滚轮时在 DOM 与瓦片之间反复闪切，LOD 切换采用迟滞带：
-- 缩小时：`zoom < 0.32` 才切入 `macro`；
-- 放大时：`zoom > 0.38` 才切回 `meso` / `micro`。
-
-### 2. 底层 Canvas 通过 Zustand 订阅实现零 React 重渲染
-`ChunkUnderlayCanvas` **严禁调用 `useViewport()`**。它通过 `useStoreApi().subscribe()` 直接监听 React Flow 内部的 `transform: [tx, ty, zoom]`，在 `d3-zoom` 修改 DOM `translate3d` 的同一同步时机重绘 `<canvas>`，并采用与 React Flow 完全一致的左上角矩阵变换：
-
-```ts
-ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-ctx.translate(tx, ty);
-ctx.scale(zoom, zoom);
+```mermaid
+flowchart LR
+  Browser["浏览器 / MCP 客户端"] -->|HTTP / WS :8787| Canvas["Atlas Hybrid Canvas (:8787)<br/>server/server.ts"]
+  Canvas -->|"静态 dist/ + SPA 回退"| UI["React Flow v12 +<br/>ChunkUnderlayCanvas (512px 瓦片)"]
+  Canvas -->|"WS /ws/&lt;room&gt; + REST /api/*"| Core["RoomServer (CRDT) +<br/>agentOps + authGate"]
+  Core --> Store["unifiedStore.ts<br/>wal-jsonl (默认) / SQLite (可选)"]
+  Canvas -->|"upstreamProxy: /pi, /fn"| Pi["pi-runner (:4000)<br/>Agent 会话 & SSE"]
+  Canvas -->|"upstreamProxy: /&lt;owner&gt;"| Git["git-gateway (:8000)<br/>仓库 PR / TODO"]
+  Canvas -->|"upstreamProxy: /&lt;bucket&gt;"| S3["s3proxy (:9000)<br/>SigV4 对象存储"]
 ```
 
-同时，顶层 `App.tsx` 也不直接订阅 `transform`，而是通过 `useStore` 选择器只订阅粗粒度整数网格键 `viewportBucketKey = "${minCx},${maxCx},${minCy},${maxCy}"`。只要平移没有跨越新的 Chunk 边界，整个 `App` 组件树零重渲染。
+- 代理挂载在 `express.json()` 与静态回退之前，保留上游响应头（如 SSE `x-accel-buffering: no`、SigV4 所需 `Host` 头），拦截路径遍历（`..` / `%2e%2e` / `\`）返回 `400`，默认上游超时 `60s` 返回 `504`（SSE 流除外）。
+- 若未设置 `ATLAS_FN_UPSTREAM`，`/fn` 默认回落到 `ATLAS_PI_UPSTREAM`。
 
-### 3. React Flow v12 拖动节点防“消失重现”原则
-在 `@xyflow/react` v12 中，任何丢失了内部 `measured: { width, height }` 属性的受控节点都会被暂时置为 `visibility: hidden` 等待 `ResizeObserver` 重测。因此：
-- 必须维护受控状态 `[rfNodes, setRfNodes]` 并在 `onNodesChange` 中调用 `applyNodeChanges(changes, prev)`；
-- **拖拽进行中（`dragging === true`）绝不重建节点对象、绝不清空 `tileCache`、绝不写入 `overlay`**；
-- 仅在拖拽松手（`dragging === false`）时，一次性将最终整数坐标写回 `overlay.nodePatches` 并刷新 Chunk 空间索引；
-- 增删动态端口（`inputPorts` / `outputPorts`）或缩放节点尺寸后，在 `WidgetNode` 中调用 `useUpdateNodeInternals(entity.id)` 通知 React Flow 刷新 Handle 锚点坐标。
+## 二、前端混合渲染与层级架构
 
-### 4. 单帧瓦片烘焙预算
-`ChunkUnderlayCanvas` 每帧限制最多烘焙 `MAX_BAKES_PER_FRAME = 6` 块离屏瓦片或累计耗时 `< 6ms`。超预算分区先沿用旧瓦片并调度下一帧 `requestAnimationFrame` 渐进补烘，确保拖拽与缩放始终稳定高帧率。
+### 1. 按 LOD 动静分离的混合双层渲染
+- **近景精编（`micro`，`zoom >= 0.72`）与中景浏览（`meso`，`0.32 <= zoom < 0.72`）**：上层 React Flow 仅挂载 3-Ring 视口裁剪内的 DOM 节点；底层 `ChunkUnderlayCanvas` 绘制 `512×512` 网格和锁定态注释层（点击穿透）。
+- **全景瓦片（`macro`，`zoom < 0.32`）**：上层 DOM 节点切为空数组（0 节点挂载），底层 `ChunkUnderlayCanvas` 烘焙节点色块到 `ChunkTileCache`，并在矢量层补绘节点连线箭头、高对比节点标题与自适应胶囊注释横幅（夜间模式下深底亮字、低亮度节点边框自动提亮）。
+- **迟滞区间（Hysteresis）**：缩小时 `< 0.32` 切入 `macro`，放大时 `> 0.38` 才切回 `meso`/`micro`，防止边界抖动闪切。
 
-## 三、双层状态模型：权威底座 + 个人本地叠加层
+### 2. 图层 `z-index` 严格分层（根治卡片被压线与选中频闪）
+在 [`src/index.css`](../src/index.css) 与 [`src/canvas/ControllableEdge.tsx`](../src/canvas/ControllableEdge.tsx) 中固定三层：
 
+| 层级 | 元素 | 目的 |
+| --- | --- | --- |
+| `z-index: 1` | `.react-flow__edges` | 连线 SVG 本体永远在卡片下方，不压卡片 |
+| `z-index: 5` | `.react-flow__nodes` | 卡片 DOM 层（`WidgetNode` / `AnnotationNode`） |
+| `z-index: 6`（内含 `25` / `30` / `100`） | `.react-flow__edgelabel-renderer` | 普通标签胶囊（`25`）、控制点与 `+` 插入手柄（`30`）、内联标签输入框（`100`）；即使连线穿过卡片背后，hover/选中时手柄仍清晰可见且可拖动 |
+
+同时移除 `elevateEdgesOnSelect`，避免选中连线时把 SVG 层反复拉前导致失焦频闪循环。
+
+### 3. 其他关键前端模块
+- **统一底部纯图标悬浮栏**：[`CanvasFloatingToolbar.tsx`](../src/components/CanvasFloatingToolbar.tsx)（经 [`CanvasTopBar.tsx`](../src/components/CanvasTopBar.tsx) 宿主挂载）收口模板库、新建、框选、撤销/重做、定位、缩放/适配、小地图、注释层、主题、诊断、历史、协同与保存；状态提示置于顶部 `top-4`，避免遮挡底栏。
+- **框选与组合大模板**：[`groupTemplates.ts`](../src/core/templates/groupTemplates.ts) 支持左键拖框多选、整体拖动（单条历史提交）、整体复制、整体删除及保存为大模板（`localStorage: atlas-custom-group-templates-v1`）。
+- **固定尺寸小地图**：[`AtlasMiniMapNode.tsx`](../src/components/AtlasMiniMapNode.tsx) 在 `220×140` 固定小地图内按实际像素宽高居中渲染短标签，带 `<clipPath>` 裁切与对比度字色适配。
+- **自定义 JS 执行模式**：默认 `unrestricted` 主线程直接信任运行（可选 `worker` 原生 Web Worker），无零源 iframe 沙箱或信任弹窗；保留语法预检、DAG/单端口约束与原型污染键过滤（`isSafeVarKey`）。
+- **零重渲染 Canvas 同步**：`ChunkUnderlayCanvas` 通过 `useStoreApi().subscribe()` 同步监听 `transform`；`App.tsx` 仅订阅量化后的 `viewportBucketKey`；每帧瓦片烘焙限制 `6` 块 / `6ms`。
+- **拖动防“消失重现”**：受控 `rfNodes` + `applyNodeChanges` 保留 React Flow v12 内部 `measured`；拖拽中不写入 `overlay` 或清空瓦片；松手（`dragging === false`）时按批次提交。
+
+## 三、双层状态模型、多房间路由与后端存储
+
+### 1. 前端双层状态合并
 ```text
 EffectiveNode       = merge(BaseBlueprint.nodes[id], LocalOverlay.nodePatches[id])
 EffectiveVars       = { ...BaseNode.defaultVars, ...LocalOverlay.runtimeVars[id] }
 EffectiveAnnotation = merge(BaseBlueprint.annotations[id], LocalOverlay.annotationOverrides[id])
 ```
 
-- **BaseBlueprint（权威底座）**：存放经管理员审核的蓝图结构、默认变量 `defaultVars` 与背景注释，通过带密钥鉴权的 `POST /api/blueprint/publish` 持久化到后端。
-- **LocalOverlay（个人本地叠加层）**：存放当前用户在浏览器里拖动的位置、改写的文案、按钮脚本产出的 `runtimeVars` 以及脚本触发的背景变色 `annotationOverrides`。全部以**字段级稀疏补丁**形式异步持久化在 **IndexedDB（`atlas-hybrid-canvas-db`）** 中：
-  - 后端升级了某节点的新脚本或新按钮时，只要本地补丁没改那个字段，新架构就会自动生效；
-  - 后端删除了某节点时，`resolveEffectiveNodes` 自动过滤孤儿本地缓存；
-  - 用户可随时单节点或全局一键「重置本地」，无损回到后端基线。
+- **BaseBlueprint（权威底座）**：构建时若设置 `VITE_BACKEND_WS_URL=/ws`（同源后端模式），通过 `/api/rooms/<roomPath>/blueprint` 读取、通过 `/api/rooms/<roomPath>/blueprint/publish` 发布并经 WS 广播。未配置 `VITE_BACKEND_WS_URL` 时降级为纯静态演示模式（`mockApi` 拦截到浏览器 IndexedDB）。
+- **LocalOverlay（个人叠加层）**：字段级稀疏补丁，按房间名隔离保存在浏览器 IndexedDB（`atlas-hybrid-canvas-db`），支持单节点或全局重置回后端基线。
+
+### 2. 多房间（Room）路由规则（[`src/core/sync/roomPath.ts`](../src/core/sync/roomPath.ts)）
+- **默认房间**：`DEFAULT_ROOM_PATH = 'atlas-main'`（访问 `/` 或 `/index.html` 时默认进入 `atlas-main`）。
+- **浏览器访问形态**：`/room/<roomPath>`、`/r/<roomPath>`、`/<roomPath>` 或 `/?room=<roomPath>`（子路径部署优先用 `?room=`）。
+- **WebSocket 通道**：`/ws/<roomPath>?cid=...`（兼容 `/ws?room=<roomPath>&cid=...`）。
+- **REST API**：`/api/rooms`（列出活跃与已持久化房间）、`/api/rooms/<roomPath>/blueprint`、`/api/rooms/<roomPath>/blueprint/publish`、`/api/rooms/<roomPath>/ops`、`/api/rooms/<roomPath>/agent/state`、`/api/rooms/<roomPath>/rollback`。
+
+### 3. 后端统一存储（[`server/storage/unifiedStore.ts`](../server/storage/unifiedStore.ts)）
+将房间蓝图（`rooms`）、历史版本（`history`，默认保留 50 条）与成员权限（`members`）统一收口到 `<DATA_DIR>/unified-store/`：
+- **默认驱动（`wal-jsonl`）**：`createAtlasUnifiedStore` 默认 `forceWalOnly ?? true`，使用串行追加写日志 `atlas-wal.jsonl` + 原子压缩快照 `atlas-snapshot.json`（容忍崩溃尾部半截行）。
+- **可选 SQLite 驱动**：传入 `forceWalOnly: false` 时自动探测 `node:sqlite`（`sqlite-node`）或 `better-sqlite3`（`sqlite-native`，WAL 模式）。
+
+## 四、目录职责速览
+
+| 目录 / 文件 | 职责 |
+| --- | --- |
+| `src/App.tsx` | 顶层工作台装配、ReactFlow 容器、框选与组合大模板操作 |
+| `src/canvas/` | `WidgetNode`、`ControllableEdge`、`ChunkUnderlayCanvas`、内容积木渲染器 |
+| `src/components/` | `CanvasFloatingToolbar`（底栏）、`AtlasMiniMapNode`、抽屉与对话框、双层 Context |
+| `src/core/graph/` | 分块索引 `chunkManager`、贝塞尔路径与反向绕行 `edgePath`、视口裁剪、端口规则 |
+| `src/core/sync/` | 房间路径 `roomPath`、分层状态 `layeredStore`、CRDT / WS 客户端、IndexedDB |
+| `src/core/templates/` | 内置模板、种子蓝图、自定义与组合大模板持久化 |
+| `server/server.ts` | Express + WS 单进程入口、静态托管与反代挂载 |
+| `server/upstreamProxy.ts` | `/pi`、`/fn`、`/<owner>`、`/<bucket>` 零依赖反向代理 |
+| `server/roomServer.ts` | 多房间 CRDT 状态机与 WebSocket 广播 |
+| `server/routes/` | `roomRoutes`、`agentRoutes`、`storageRoutes`、`mailboxRoutes` |
+| `server/gate/` | 会话 Cookie、房间/Zone 权限、代理信任与请求 ID |
+| `server/storage/` | `unifiedStore`、`sqliteBackend`、`s3StorageClient`、`mailboxStore` |
+| `server/mcpServer.ts` | stdio MCP Server |
+
+更多细节见 [`docs/BACKEND_AND_SECURITY.md`](BACKEND_AND_SECURITY.md)、[`docs/SCRIPT_API_GUIDE.md`](SCRIPT_API_GUIDE.md) 与 [`README.md`](../README.md)。

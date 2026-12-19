@@ -33,11 +33,14 @@ export const CanvasSideDrawers: React.FC = () => {
     inspectingEdgeSourceTitle,
     inspectingEdgeTargetTitle,
     statusLog,
+    groupTemplates,
   } = useCanvasUi();
   const {
     onCloseTemplateDrawer,
     onCreateCenter,
     onDeleteCustomTemplate,
+    onInstantiateGroupTemplate,
+    onDeleteGroupTemplate,
     onClearScriptLogs,
     onCloseInspector,
     onPatchNode,
@@ -62,9 +65,12 @@ export const CanvasSideDrawers: React.FC = () => {
       <TemplateDrawer
         open={templateDrawerOpen}
         templates={allTemplates}
+        groupTemplates={groupTemplates}
         onClose={onCloseTemplateDrawer}
         onCreateCenter={onCreateCenter}
         onDeleteCustomTemplate={onDeleteCustomTemplate}
+        onInstantiateGroupTemplate={onInstantiateGroupTemplate}
+        onDeleteGroupTemplate={onDeleteGroupTemplate}
       />
 
       {inspectingNode && (
@@ -121,7 +127,7 @@ export const CanvasSideDrawers: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-slate-200 bg-slate-900/90 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur"
+          className="pointer-events-none absolute top-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-slate-200 dark:border-white/15 bg-slate-900/90 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur"
         >
           {statusLog}
         </div>

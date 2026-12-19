@@ -173,7 +173,9 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
   return (
     <div
       data-hover-role={hoverHighlightRole ?? undefined}
-      className={`group relative flex h-full w-full flex-col rounded-xl border bg-white/95 dark:bg-[#13161E]/95 shadow-sm dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all duration-150 hover:shadow-md ${
+      className={`group relative flex h-full w-full flex-col rounded-xl border bg-white/95 dark:bg-[#13161E]/95 shadow-sm dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] ${
+        liveSize ? 'transition-[box-shadow,border-color,opacity]' : 'transition-[width,height,box-shadow,border-color,opacity]'
+      } duration-150 ease-out hover:shadow-md ${
         entity.locked ? 'cursor-default ring-1 ring-slate-300 dark:ring-slate-700' : 'cursor-grab active:cursor-grabbing'
       } ${
         selected
@@ -237,7 +239,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
             {port.label && (
               <span
                 style={{ top: topPct }}
-                className="pointer-events-none absolute left-3 -translate-y-1/2 select-none rounded bg-white/85 dark:bg-[#181C26]/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-300 opacity-0 shadow-xs ring-1 ring-slate-200/80 dark:ring-white/10 transition-opacity group-hover:opacity-100"
+                className="pointer-events-none absolute right-full z-20 mr-2.5 -translate-y-1/2 whitespace-nowrap select-none rounded bg-white/95 dark:bg-[#181C26]/95 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-300 opacity-0 shadow-xs ring-1 ring-slate-200/80 dark:ring-white/10 transition-opacity group-hover:opacity-100"
               >
                 {port.label}
               </span>
@@ -261,7 +263,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
             {port.label && (
               <span
                 style={{ top: topPct }}
-                className="pointer-events-none absolute right-3 -translate-y-1/2 select-none rounded bg-white/85 dark:bg-[#181C26]/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700 dark:text-sky-300 opacity-0 shadow-xs ring-1 ring-sky-200/80 dark:ring-sky-500/25 transition-opacity group-hover:opacity-100"
+                className="pointer-events-none absolute left-full z-20 ml-2.5 -translate-y-1/2 whitespace-nowrap select-none rounded bg-white/95 dark:bg-[#181C26]/95 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700 dark:text-sky-300 opacity-0 shadow-xs ring-1 ring-sky-200/80 dark:ring-sky-500/25 transition-opacity group-hover:opacity-100"
               >
                 {port.label}
               </span>

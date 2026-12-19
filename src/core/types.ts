@@ -330,6 +330,7 @@ export interface CanvasAnnotation {
   color: string;
   bgColor?: string;
   bgOpacity?: number;
+  shape?: 'rect' | 'circle';
   imageUrl?: string;
   weight?: 'normal' | 'bold';
   nonInteractive: boolean;
@@ -417,6 +418,7 @@ export interface LocalAnnotationOverride {
   color?: string;
   bgColor?: string;
   bgOpacity?: number;
+  shape?: 'rect' | 'circle';
   imageUrl?: string;
 }
 
@@ -447,7 +449,7 @@ export interface EffectiveBlueprintNode extends BlueprintNode {
   hasRuntimeVars: boolean;
 }
 
-export type TemplateGroup = '知识地图' | '策划与世界观' | '工程与运维' | '注释与基础' | '我的模板';
+export type TemplateGroup = '核心' | '其他' | '我的模板';
 
 export interface BlueprintTemplate {
   id: string;

@@ -17,7 +17,7 @@ export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
     id: 'tpl-js-node',
     name: '通用 JS 节点卡 (支持 1→N / N→1 / 自定义逻辑)',
     description: '通用可编程 JS 处理卡：支持多入口（自动忽略悬空边）与多出口，通过自定义 JS 代码实现 1→N 分发、N→1 汇聚或任意数据变换，快捷按钮仅填入代码模板',
-    group: '工程与运维',
+    group: '核心',
     kind: 'node',
     color: '#0EA5E9',
     nodePreset: {
@@ -108,7 +108,7 @@ vars.contents = [
     id: 'tpl-pi-agent',
     name: 'Pi Agent 运行卡',
     description: '连接 pi-runner 桥接服务，支持公开受限输入口模式与管理员完全权限（多轮/插话/中断/审批）模式',
-    group: '工程与运维',
+    group: '核心',
     kind: 'node',
     color: '#2563EB',
     nodePreset: {
@@ -144,7 +144,7 @@ vars.contents = [
   {
     id: 'tpl-fetch',
     name: 'Fetch HTTP 调用 / 轮询卡',
-    group: '工程与运维',
+    group: '其他',
     color: '#0284C7',
     description: '统一 HTTP Fetch 与定时轮询抓取卡：支持手动调用 /fn/* 或任意接口，也支持开启定时轮询、JSON Path 提取、指数退避与离屏自动暂停',
     kind: 'node',
@@ -158,11 +158,11 @@ vars.contents = [
       inputPorts: [{ id: 'in-1', label: 'payload' }],
       outputPorts: [{ id: 'out-1', label: 'response' }],
       defaultVars: {
-        fetchUrl: '/fn/setup/check-pi-env',
-        fetchMethod: 'POST',
-        fetchBody: '{"dryRun": true}',
-        fetchPath: '',
-        pollIntervalSec: 10,
+        fetchUrl: '/api/health',
+        fetchMethod: 'GET',
+        fetchBody: '',
+        fetchPath: 'ok',
+        pollIntervalSec: 15,
         pollUseProxy: forceBackendProxy(),
         pollEnabled: false,
         pollLastValue: '',
@@ -177,9 +177,9 @@ vars.contents = [
           label: 'Fetch 发送',
           variant: 'primary',
           actionType: 'proxy_http',
-          proxyMethod: 'POST',
-          proxyUrl: '/fn/setup/check-pi-env',
-          proxyBody: '{"dryRun": true}',
+          proxyMethod: 'GET',
+          proxyUrl: '/api/health',
+          proxyBody: '',
         },
       ],
       script: `const up = (vars.input || [])[0];
@@ -196,12 +196,7 @@ if (out) {
   out.tag = vars.pollEnabled ? ('轮询中 ' + (vars.pollStatus || 'OK')) : (resText ? '已响应' : '待调用');
 }
 vars.contents = [
-  { type: 'text', text: 'Fetch / 轮询卡 · 手动调用 /fn/* 或开启定时轮询 + JSON Path 提取', bold: true, color: '#0284C7' },
-  [
-    { type: 'input', id: 'mIn', bind: 'fetchMethod', placeholder: 'GET / POST' },
-    { type: 'input', id: 'uIn', bind: 'fetchUrl', placeholder: '/fn/xxx 或 https://...' },
-  ],
-  { type: 'textarea', id: 'bIn', bind: 'fetchBody', placeholder: 'JSON 请求体（POST/PUT）…', width: 386, height: 68 },
+  { type: 'text', text: 'Fetch / 轮询卡 · 手动调用 /api/health / /fn/* 或开启定时轮询 + JSON Path 提取', bold: true, color: '#38BDF8' },
   {
     type: 'api_poller',
     id: 'fetchPoller',
@@ -212,6 +207,7 @@ vars.contents = [
     bindProxy: 'pollUseProxy',
     bindEnabled: 'pollEnabled',
   },
+  { type: 'textarea', id: 'bIn', bind: 'fetchBody', placeholder: '可选 JSON 请求体（POST/PUT）…', width: 386, height: 60 },
 ];`,
     },
   },
@@ -219,7 +215,7 @@ vars.contents = [
     id: 'tpl-git-gateway',
     name: 'git-gateway 仓库看板 & CI 失败巡检',
     description: '合并仓库看板与 PR CI 失败巡检：查看 Open PR、CI 状态日志与 TODO，留空地址保持静默；识别到 CI 失败时一键组装修复指令派发给下游 Agent',
-    group: '工程与运维',
+    group: '核心',
     kind: 'node',
     color: '#059669',
     nodePreset: {
@@ -294,10 +290,166 @@ on('fixBtn', () => {
     },
   },
   {
+    id: 'tpl-button-node',
+    name: '按钮控件',
+    description: '独立触发按钮：点击累加计数并向下游 out-1 发射事件脉冲，可连到 Pi / JS / Git 等节点',
+    group: '核心',
+    kind: 'node',
+    color: '#2563EB',
+    nodePreset: {
+      width: 240,
+      height: 150,
+      title: '按钮',
+      body: '',
+      category: '按钮',
+      color: '#2563EB',
+      outputPorts: [{ id: 'out-1', label: '触发输出' }],
+      defaultVars: { label: '触发', count: 0, payload: 'click' },
+      script: `const count = Number(vars.count || 0);
+const label = String(vars.label || '触发');
+const out = (vars.output || [])[0];
+if (out) {
+  out.tag = '#' + count;
+}
+vars.contents = [
+  [
+    { type: 'button', id: 'fire', label: label + ' (' + count + ')', variant: 'primary' }
+  ]
+];
+on('fire', () => {
+  const next = Number(vars.count || 0) + 1;
+  vars.count = next;
+  emit('out-1', vars.payload ?? next);
+  log('按钮触发 #' + next);
+});`,
+    },
+  },
+  {
+    id: 'tpl-input-node',
+    name: '输入框控件',
+    description: '独立文本输入框：输入后按回车或点发送，将内容推入下游 out-1（可直连 Pi / JS / Git）',
+    group: '核心',
+    kind: 'node',
+    color: '#0D9488',
+    nodePreset: {
+      width: 320,
+      height: 165,
+      title: '输入框',
+      body: '',
+      category: '输入',
+      color: '#0D9488',
+      outputPorts: [{ id: 'out-1', label: '文本输出' }],
+      defaultVars: { draft: '', lastValue: '', placeholder: '输入内容后回车或点发送…' },
+      script: `const last = String(vars.lastValue || '');
+const out = (vars.output || [])[0];
+if (out && last) {
+  out.msg = last;
+  out.tag = last.slice(0, 12);
+}
+vars.contents = [
+  [
+    { type: 'input', id: 'inp', bind: 'draft', placeholder: String(vars.placeholder || '输入内容后回车或点发送…') },
+    { type: 'button', id: 'send', label: '发送', width: 64, variant: 'primary' }
+  ],
+  { type: 'text', text: last ? ('最近发送：' + last) : '尚未发送内容', fontSize: 11, color: '#94A3B8', mono: true }
+];
+const submit = (val) => {
+  const text = String(val !== undefined ? val : (vars.draft || '')).trim();
+  if (!text) return;
+  vars.lastValue = text;
+  vars.draft = '';
+  emit('out-1', text);
+  log('已发送:', text);
+};
+onSubmit('inp', submit);
+on('send', () => submit());`,
+    },
+  },
+  {
+    id: 'tpl-rooms-list',
+    name: '全部房间列表',
+    description: '在画布上实时拉取 GET /api/rooms，列出全部房间并一键跳转',
+    group: '其他',
+    kind: 'node',
+    color: '#0D9488',
+    nodePreset: {
+      width: 360,
+      height: 320,
+      title: '全部 Canvas 房间',
+      body: '',
+      category: 'Rooms',
+      color: '#0D9488',
+      defaultVars: {
+        loaded: false,
+        rooms: ['atlas-main', 'architecture', 'native-mvp', 'zero-nginx', 'rooms'],
+        activeRooms: 0,
+        activeMembers: 0,
+        updatedAt: '',
+        err: '',
+      },
+      script: `async function pullRooms() {
+  try {
+    const res = await fetch('/api/rooms');
+    const data = await res.json();
+    if (res.ok && data && data.ok !== false) {
+      const list = Array.from(new Set(['atlas-main', ...(Array.isArray(data.persisted) ? data.persisted : [])]));
+      vars.rooms = list;
+      vars.activeRooms = Number((data.active && data.active.rooms) || 0);
+      vars.activeMembers = Number((data.active && data.active.members) || 0);
+      vars.updatedAt = new Date().toLocaleTimeString();
+      vars.err = '';
+    } else {
+      vars.err = (data && data.error) || ('HTTP ' + res.status);
+    }
+  } catch (e) {
+    vars.err = String(e && e.message ? e.message : e);
+  }
+  vars.loaded = true;
+}
+
+function renderList() {
+  const rooms = Array.isArray(vars.rooms) && vars.rooms.length ? vars.rooms : ['atlas-main'];
+  const items = [
+    [
+      { type: 'text', text: '共 ' + rooms.length + ' 房 · 在线 ' + (vars.activeRooms || 0) + ' 房 / ' + (vars.activeMembers || 0) + ' 人' + (vars.updatedAt ? (' · ' + vars.updatedAt) : ''), fontSize: 11.5, color: '#94A3B8', mono: true },
+      { type: 'button', id: 'refresh', label: '刷新', width: 58, variant: 'secondary' }
+    ]
+  ];
+  if (vars.err) {
+    items.push({ type: 'text', text: '拉取失败：' + vars.err, fontSize: 11, color: '#F87171', mono: true });
+  }
+  rooms.forEach((r, idx) => {
+    const btnId = 'open_' + idx;
+    const isDefault = r === 'atlas-main';
+    items.push([
+      { type: 'text', text: isDefault ? (r + ' (默认)') : r, fontSize: 12, color: '#E2E8F0', mono: true, box: true },
+      { type: 'button', id: btnId, label: '打开', width: 60, variant: isDefault ? 'primary' : 'secondary' }
+    ]);
+    on(btnId, () => {
+      if (typeof window !== 'undefined') {
+        window.location.href = isDefault ? '/' : ('/room/' + encodeURIComponent(r));
+      }
+    });
+  });
+  vars.contents = items;
+}
+
+if (!vars.loaded) {
+  await pullRooms();
+}
+renderList();
+
+on('refresh', async () => {
+  await pullRooms();
+  renderList();
+});`,
+    },
+  },
+  {
     id: 'tpl-pdf-reader',
     name: 'PDF 阅读器',
     description: '解包 PDF 为逐页图片，仿 Windows 图片查看器左右翻页与页码直达（fit 控件大小 · 一次性输入）',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#DC2626',
     nodePreset: {
@@ -325,7 +477,7 @@ vars.contents = [
     id: 'tpl-var-morph',
     name: 'vars 控形示例',
     description: '脚本用 vars.type / title / width / height / pos 实时变形与位移',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#0D9488',
     nodePreset: {
@@ -406,7 +558,7 @@ on('resetAll', () => {
     id: 'tpl-knowledge-card',
     name: '知识概念卡',
     description: '记录核心概念、参考要点与复习熟练度计数',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#2563EB',
     nodePreset: {
@@ -432,7 +584,7 @@ on('resetAll', () => {
     id: 'tpl-milestone',
     name: '任务 / 里程碑卡',
     description: '带完成进度与状态一键切换的计划节点',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#059669',
     nodePreset: {
@@ -465,7 +617,7 @@ on('resetAll', () => {
     id: 'tpl-decision',
     name: '对比决策卡',
     description: '用于方案取舍、利弊记录与团队投票计数',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#7C3AED',
     nodePreset: {
@@ -500,7 +652,7 @@ on('resetAll', () => {
     id: 'tpl-world-zone',
     name: '世界观 / 区域设定',
     description: '大地图策划区域、势力分布与审阅状态',
-    group: '策划与世界观',
+    group: '其他',
     kind: 'node',
     color: '#0F766E',
     nodePreset: {
@@ -533,7 +685,7 @@ on('resetAll', () => {
     id: 'tpl-quest-node',
     name: '剧情 / 关卡节点',
     description: '串联主线支线、触发条件与通关奖励',
-    group: '策划与世界观',
+    group: '其他',
     kind: 'node',
     color: '#D97706',
     nodePreset: {
@@ -559,7 +711,7 @@ on('resetAll', () => {
     id: 'tpl-character',
     name: '角色 / NPC 档案',
     description: '含基础属性变量与一键模拟升级计算',
-    group: '策划与世界观',
+    group: '其他',
     kind: 'node',
     color: '#BE123C',
     nodePreset: {
@@ -587,7 +739,7 @@ on('resetAll', () => {
     id: 'tpl-api-service',
     name: '微服务 / API 节点',
     description: '带服务端代理探活按钮与响应状态记录',
-    group: '工程与运维',
+    group: '其他',
     kind: 'node',
     color: '#1D4ED8',
     nodePreset: {
@@ -614,7 +766,7 @@ on('resetAll', () => {
     id: 'tpl-metric-card',
     name: '监控指标卡',
     description: '模拟负载采样、延迟告警阈值演示',
-    group: '工程与运维',
+    group: '其他',
     kind: 'node',
     color: '#B45309',
     nodePreset: {
@@ -640,7 +792,7 @@ on('resetAll', () => {
     id: 'tpl-gateway',
     name: '条件分支 / 路由网关',
     description: '用于架构蓝图中的流量或逻辑分流说明',
-    group: '工程与运维',
+    group: '其他',
     kind: 'node',
     color: '#0369A1',
     nodePreset: {
@@ -667,7 +819,7 @@ on('resetAll', () => {
     id: 'tpl-script-spawner',
     name: '跨控件联动控制台（脚本）',
     description: '内置输入框+回车发送+动态造子控件+emit消息通信',
-    group: '工程与运维',
+    group: '其他',
     kind: 'node',
     color: '#2563EB',
     nodePreset: {
@@ -702,7 +854,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-usage-cheatsheet',
     name: '全能控件用法示例卡 (e.g.)',
     description: '一卡切换速查所有 14 种 vars.contents 声明块、沙箱事件 API、跨控件通信与 Agent/MCP 用法',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#1D4ED8',
     nodePreset: {
@@ -720,7 +872,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-reactive-onchange',
     name: '响应式与校验示例 (onChange / onValidateConnect)',
     description: '演示 textarea 多行输入、onChange 多键派生、broadcast 全局广播与 onValidateConnect 连线拦截',
-    group: '工程与运维',
+    group: '其他',
     kind: 'node',
     color: '#4338CA',
     nodePreset: {
@@ -742,7 +894,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-blank-widget',
     name: '空白自由控件',
     description: '无预设按钮的干净节点，随时点击编辑扩展',
-    group: '注释与基础',
+    group: '其他',
     kind: 'node',
     color: '#334155',
     nodePreset: {
@@ -760,7 +912,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-ann-textbox',
     name: '背景文本框（色块）',
     description: '支持设文字颜色与色块底色，也能被控件脚本动态变色',
-    group: '注释与基础',
+    group: '其他',
     kind: 'annotation',
     color: '#B45309',
     annotationPreset: {
@@ -777,10 +929,31 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     },
   },
   {
+    id: 'tpl-ann-circle-text',
+    name: '圆形背景文字',
+    description: '居中圆形底色文字标记，可在注释编辑栏随时切换圆形/矩形',
+    group: '其他',
+    kind: 'annotation',
+    color: '#2563EB',
+    annotationPreset: {
+      kind: 'text',
+      shape: 'circle',
+      width: 180,
+      height: 180,
+      text: '圆形标记\n双击改字',
+      fontSize: 18,
+      color: '#1E3A8A',
+      bgColor: '#DBEAFE',
+      bgOpacity: 0.92,
+      weight: 'bold',
+      nonInteractive: true,
+    },
+  },
+  {
     id: 'tpl-ann-header',
     name: '区域大标题（透明穿透）',
     description: '30px 粗体地图分区标牌，缩远全景依然清晰',
-    group: '注释与基础',
+    group: '其他',
     kind: 'annotation',
     color: '#0F766E',
     annotationPreset: {
@@ -800,7 +973,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-image-node',
     name: '图片节点',
     description: '纯外链图片节点，支持等比/裁切切换、Portal 大图灯箱预览与视口裁剪',
-    group: '注释与基础',
+    group: '其他',
     kind: 'node',
     color: '#4F46E5',
     nodePreset: {
@@ -826,7 +999,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-video-node',
     name: '视频节点',
     description: '纯外链 MP4/WebM 视频节点，带倍速/循环/静音与移出视口自动暂停',
-    group: '注释与基础',
+    group: '其他',
     kind: 'node',
     color: '#E11D48',
     nodePreset: {
@@ -852,7 +1025,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
     id: 'tpl-slider-node',
     name: '拖动条控件',
     description: '实时拖动调节数值并触发脚本 onChange，可连线驱动下游节点参数',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#2563EB',
     nodePreset: {
@@ -889,7 +1062,7 @@ onChange(['value', 'scale'], () => {
     id: 'tpl-pad2d-node',
     name: '2D Pad 拖动板',
     description: '二维触控板：拖动时实时输出 X/Y 到下游，press / release 时触发事件并写入 out 边通道',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#D97706',
     nodePreset: {
@@ -974,7 +1147,7 @@ vars.contents = [
     id: 'tpl-image-button-node',
     name: '图片按钮 (4态)',
     description: '用图片替代按钮，支持 on / off / hover / click 四种状态贴图与悬停快捷换图',
-    group: '知识地图',
+    group: '其他',
     kind: 'node',
     color: '#059669',
     nodePreset: {
@@ -1030,7 +1203,7 @@ on('imgToggleBtn', () => {
     id: 'tpl-ann-image',
     name: '背景插图（等比不拉伸）',
     description: '所见即所得插图组件，支持换本地图与设背景色块',
-    group: '注释与基础',
+    group: '其他',
     kind: 'annotation',
     color: '#2563EB',
     annotationPreset: {

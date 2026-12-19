@@ -164,6 +164,10 @@ vars.contents = [
       body: '点下方按钮可在隔离 Web Worker 中运行脚本；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。',
       category: 'CORE',
       color: '#1D4ED8',
+      outputPorts: [
+        { id: 'out-1', label: '引用设定' },
+        { id: 'out-2', label: '跨 Chunk 联动' },
+      ],
       defaultVars: { visits: 1, stage: 'alpha' },
       buttons: [
         {
@@ -793,22 +797,28 @@ on('imgToggleBtn', () => {
       category: '联动',
       color: '#0F766E',
       inputPorts: [
-        { id: 'in-1', label: '连续数值入口' },
-        { id: 'in-2', label: '开关状态入口' },
+        { id: 'in-1', label: '滑块数值' },
+        { id: 'in-2', label: '2D 坐标' },
+        { id: 'in-3', label: '开关状态' },
       ],
       outputPorts: [{ id: 'out-1', label: '汇总输出' }],
       defaultVars: {},
-      script: String.raw`const numPeers = widgets.inputs('in-1');
-const switchPeers = widgets.inputs('in-2');
+      script: String.raw`const sliderPeers = widgets.inputs('in-1');
+const padPeers = widgets.inputs('in-2');
+const switchPeers = widgets.inputs('in-3');
 const lines = [];
 
-for (const p of numPeers) {
+for (const p of sliderPeers) {
+  const pv = p.vars || {};
+  if (pv.value !== undefined) {
+    const out = Math.round(Number(pv.value ?? 0) * Number(pv.scale ?? 1) * 10) / 10;
+    lines.push('拖动条：' + Number(pv.value ?? 0) + '% × ' + Number(pv.scale ?? 1) + ' = ' + out);
+  }
+}
+for (const p of padPeers) {
   const pv = p.vars || {};
   if (pv.padX !== undefined || pv.padY !== undefined) {
     lines.push('2D Pad：(' + Number(pv.padX ?? 0) + ', ' + Number(pv.padY ?? 0) + ')');
-  } else if (pv.value !== undefined) {
-    const out = Math.round(Number(pv.value ?? 0) * Number(pv.scale ?? 1) * 10) / 10;
-    lines.push('拖动条：' + Number(pv.value ?? 0) + '% × ' + Number(pv.scale ?? 1) + ' = ' + out);
   }
 }
 
@@ -819,9 +829,9 @@ for (const p of switchPeers) {
 }
 
 vars.contents = [
-  { type: 'text', text: '已接入交互源：' + (numPeers.length + switchPeers.length) + ' 个', color: '#0F766E', fontSize: 12, bold: true },
-  { type: 'text', text: lines.length > 0 ? lines.join('  |  ') : '拖动左侧滑块或 2D Pad 实时查看变化', color: '#0F172A', fontSize: 12 },
-  { type: 'text', text: swText, color: '#334155', fontSize: 12 },
+  { type: 'text', text: '已接入交互源：' + (sliderPeers.length + padPeers.length + switchPeers.length) + ' 个', color: '#14B8A6', fontSize: 12, bold: true },
+  { type: 'text', text: lines.length > 0 ? lines.join('  |  ') : '拖动左侧滑块或 2D Pad 实时查看变化', color: '#94A3B8', fontSize: 12 },
+  { type: 'text', text: swText, color: '#94A3B8', fontSize: 12 },
   { type: 'text', text: '提示：拖动滑块/2D Pad 松手或点击图片按钮后，本卡片自动同步刷新', color: '#64748B', fontSize: 11 }
 ];`,
       rev: 1,
@@ -838,8 +848,9 @@ vars.contents = [
       category: '● ACTIVE',
       color: '#2563EB',
       inputPorts: [
-        { id: 'in-1', label: '取消/回退' },
-        { id: 'in-2', label: '重置/重启' },
+        { id: 'in-1', label: 'cancel 入口' },
+        { id: 'in-2', label: 'reset 入口' },
+        { id: 'in-3', label: 'restart 入口' },
       ],
       outputPorts: [{ id: 'out-1', label: 'start' }],
       defaultVars: { active: true, visits: 1, lastFrom: '初始态' },
@@ -890,7 +901,11 @@ on('enter', (msg) => {
         { id: 'in-1', label: 'start 入口' },
         { id: 'in-2', label: 'resume 入口' },
       ],
-      outputPorts: [{ id: 'out-1', label: '状态转移出口' }],
+      outputPorts: [
+        { id: 'out-1', label: 'finish 出口' },
+        { id: 'out-2', label: 'pause 出口' },
+        { id: 'out-3', label: 'cancel 出口' },
+      ],
       defaultVars: { active: false, visits: 0, lastFrom: '-' },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
@@ -954,7 +969,10 @@ on('enter', (msg) => {
       category: 'PAUSED',
       color: '#94A3B8',
       inputPorts: [{ id: 'in-1', label: 'pause 入口' }],
-      outputPorts: [{ id: 'out-1', label: 'resume / reset' }],
+      outputPorts: [
+        { id: 'out-1', label: 'resume 出口' },
+        { id: 'out-2', label: 'reset 出口' },
+      ],
       defaultVars: { active: false, visits: 0, lastFrom: '-' },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
@@ -1058,7 +1076,8 @@ on('enter', (msg) => {
       color: '#2563EB',
       inputPorts: [
         { id: 'in-1', label: 'cancel 入口' },
-        { id: 'in-2', label: 'reset/restart 入口' },
+        { id: 'in-2', label: 'reset 入口' },
+        { id: 'in-3', label: 'restart 入口' },
       ],
       outputPorts: [{ id: 'out-1', label: 'start 出口' }],
       defaultVars: { active: true, visits: 1, lastFrom: '初始态' },
@@ -1432,9 +1451,9 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
     }),
     'eg-fetch-card': nodeFromBuiltinTemplate('tpl-fetch', 'eg-fetch-card', 40, 3090, {
       width: 435,
-      height: 330,
-      title: 'e.g. Fetch HTTP 调用卡（调用 /fn）',
-      defaultVarsPatch: { fetchUrl: '/fn/setup/check-pi-env', fetchBody: '{"dryRun": true}' },
+      height: 300,
+      title: 'e.g. Fetch HTTP 调用卡（/api/health）',
+      defaultVarsPatch: { fetchMethod: 'GET', fetchUrl: '/api/health', fetchBody: '', fetchPath: 'ok' },
     }),
     'eg-pi-agent': nodeFromBuiltinTemplate('tpl-pi-agent', 'eg-pi-agent', 40, 3515, {
       width: 435,

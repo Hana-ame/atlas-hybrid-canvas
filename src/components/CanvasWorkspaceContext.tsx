@@ -16,6 +16,7 @@ import type {
   ScriptConsoleEntry,
 } from '../core/types';
 import type { RoomHistoryEntryItem } from './VersionHistoryDrawer';
+import type { GroupTemplate } from '../core/templates/groupTemplates';
 
 export interface CanvasUiContextValue {
   templateDrawerOpen: boolean;
@@ -48,6 +49,8 @@ export interface CanvasUiContextValue {
   roomModalOpen: boolean;
   roomWsUrl: string;
   saveModalOpen: boolean;
+  multiSelectMode?: boolean;
+  groupTemplates?: GroupTemplate[];
 }
 
 export interface CanvasActionsContextValue {
@@ -102,6 +105,9 @@ export interface CanvasActionsContextValue {
   onToggleAnnotationMode: () => void;
   onToggleDiagnostics: () => void;
   onToggleTheme: () => void;
+  onToggleMultiSelectMode?: () => void;
+  onInstantiateGroupTemplate?: (tpl: GroupTemplate) => void;
+  onDeleteGroupTemplate?: (id: string) => void;
 }
 
 const CanvasUiContext = createContext<CanvasUiContextValue | null>(null);

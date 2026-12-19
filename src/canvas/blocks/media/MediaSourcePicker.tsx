@@ -63,15 +63,17 @@ export function MediaSourcePicker({
   return (
     <div className="flex w-full max-w-[340px] flex-col gap-2">
       {uploadEnabled && (
-        <div className="flex rounded-md bg-slate-200/70 p-0.5 text-[11px] font-medium">
+        <div className="flex rounded-md bg-slate-200/80 dark:bg-slate-800 p-0.5 text-[11px] font-medium">
           <button
             type="button"
             onClick={() => {
               setMode('url');
               setErrorMsg('');
             }}
-            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 ${
-              mode === 'url' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 transition-colors ${
+              mode === 'url'
+                ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Link2 className="h-3.5 w-3.5" />
@@ -83,8 +85,10 @@ export function MediaSourcePicker({
               setMode('upload');
               setErrorMsg('');
             }}
-            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 ${
-              mode === 'upload' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 transition-colors ${
+              mode === 'upload'
+                ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -106,7 +110,7 @@ export function MediaSourcePicker({
                 onApplyUrl(urlDraft.trim());
               }
             }}
-            className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-indigo-500"
+            className="min-w-0 flex-1 rounded border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:border-indigo-500"
           />
           <button
             type="button"
@@ -135,7 +139,7 @@ export function MediaSourcePicker({
         <button
           type="button"
           onClick={onCancel}
-          className="self-center rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-200/70"
+          className="self-center rounded px-2 py-1 text-xs text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-white/10"
         >
           取消
         </button>

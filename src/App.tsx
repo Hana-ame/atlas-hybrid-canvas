@@ -30,6 +30,8 @@ import {
 import {
   ReactFlow,
   MiniMap,
+  Panel,
+  SelectionMode,
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
@@ -40,6 +42,8 @@ import {
   type NodeChange,
 } from '@xyflow/react';
 import {
+  BookmarkPlus,
+  Copy,
   Download,
   KeyRound,
   Layers,
@@ -47,7 +51,9 @@ import {
   Moon,
   RotateCcw,
   Sun,
+  Trash2,
   Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import { AnnotationNode, type AnnotationNodeData } from './canvas/AnnotationNode';
@@ -74,6 +80,7 @@ import type { RoomStatus } from './core/sync/roomClient';
 import { ConnectedFloatingToolbar, LOD_LABELS, toFiniteNum } from './components/CanvasChrome';
 import { DiagnosticsPopover } from './components/CanvasDialogs';
 import { CanvasTopBar } from './components/CanvasTopBar';
+import { AtlasMiniMapNode } from './components/AtlasMiniMapNode';
 import { CanvasWorkspaceProvider, type CanvasActionsContextValue, type CanvasUiContextValue } from './components/CanvasWorkspaceContext';
 import { CanvasSideDrawers } from './components/CanvasSideDrawers';
 import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
@@ -117,6 +124,13 @@ import {
   nodeToCustomTemplate,
   saveCustomTemplates,
 } from './core/templates/widgetTemplates';
+import {
+  buildGroupTemplateFromSelection,
+  instantiateGroupTemplate,
+  loadGroupTemplates,
+  saveGroupTemplates,
+  type GroupTemplate,
+} from './core/templates/groupTemplates';
 import type {
   BaseBlueprint,
   BlueprintEdge,
@@ -147,6 +161,8 @@ function HybridCanvasWorkspace() {
   const [base, setBase] = useState<BaseBlueprint>(() => createSeedBlueprint());
   const [overlay, setOverlay] = useState<LocalOverlayState>(() => createEmptyOverlay());
   const [customTemplates, setCustomTemplates] = useState<BlueprintTemplate[]>([]);
+  const [groupTemplates, setGroupTemplates] = useState<GroupTemplate[]>(() => loadGroupTemplates());
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
   const overlayHydratedRef = useRef(false);
 
   const {
@@ -588,6 +604,119 @@ function HybridCanvasWorkspace() {
     return s;
   }, [rfNodes]);
 
+  const selectedWidgetIds = useMemo(
+    () => rfNodes.filter((n) => n.selected && n.type === 'widget').map((n) => n.id),
+    [rfNodes]
+  );
+
+  const handleSaveGroupTemplate = useCallback(() => {
+    if (selectedWidgetIds.length === 0) return;
+    const defaultName = `组合模板 (${selectedWidgetIds.length} 组件)`;
+    const input = typeof window !== 'undefined' ? window.prompt('请输入大模板名称：', defaultName) : defaultName;
+    if (input === null) return;
+    const tpl = buildGroupTemplateFromSelection(input, selectedWidgetIds, effectiveNodesRef.current, baseRef.current.edges);
+    if (!tpl) {
+      setStatusLog('未能创建大模板：所选节点无效');
+      return;
+    }
+    setGroupTemplates((prev) => {
+      const next = [tpl, ...prev];
+      saveGroupTemplates(next);
+      return next;
+    });
+    setTemplateDrawerOpen(true);
+    setStatusLog(`已保存大模板「${tpl.name}」（${tpl.nodes.length} 组件 / ${tpl.edges.length} 连线）`);
+  }, [selectedWidgetIds, setStatusLog, setTemplateDrawerOpen]);
+
+  const handleInstantiateGroupTemplate = useCallback(
+    (tpl: GroupTemplate) => {
+      const center = rf.screenToFlowPosition({
+        x: typeof window !== 'undefined' ? window.innerWidth * 0.5 : 640,
+        y: typeof window !== 'undefined' ? window.innerHeight * 0.5 : 360,
+      });
+      const created = instantiateGroupTemplate(
+        tpl,
+        center.x - tpl.width * 0.5,
+        center.y - tpl.height * 0.5,
+        SELF_CID
+      );
+      if (created.nodes.length === 0) return;
+      pushHistory();
+      setBase((prev) => {
+        const nextNodes = { ...prev.nodes };
+        const nextEdges = { ...prev.edges };
+        for (const n of created.nodes) nextNodes[n.id] = n;
+        for (const e of created.edges) nextEdges[e.id] = e;
+        return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
+      });
+      setChunkSyncTick((t) => t + 1);
+      setStatusLog(`已插入大模板「${tpl.name}」（${created.nodes.length} 组件 / ${created.edges.length} 连线）`);
+    },
+    [pushHistory, rf, setBase, setChunkSyncTick, setStatusLog]
+  );
+
+  const handleDeleteGroupTemplate = useCallback(
+    (id: string) => {
+      setGroupTemplates((prev) => {
+        const next = prev.filter((g) => g.id !== id);
+        saveGroupTemplates(next);
+        return next;
+      });
+      setStatusLog('已删除组合大模板');
+    },
+    [setStatusLog]
+  );
+
+  const handleDuplicateSelectedGroup = useCallback(() => {
+    if (selectedWidgetIds.length === 0) return;
+    const tpl = buildGroupTemplateFromSelection('__dup__', selectedWidgetIds, effectiveNodesRef.current, baseRef.current.edges);
+    if (!tpl) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    for (const id of selectedWidgetIds) {
+      const node = effectiveNodesRef.current[id];
+      if (!node || node.danglingPlug) continue;
+      minX = Math.min(minX, node.x);
+      minY = Math.min(minY, node.y);
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) return;
+    const created = instantiateGroupTemplate(tpl, minX + 80, minY + 80, SELF_CID);
+    const createdIdSet = new Set(created.nodes.map((n) => n.id));
+    pushHistory();
+    setBase((prev) => {
+      const nextNodes = { ...prev.nodes };
+      const nextEdges = { ...prev.edges };
+      for (const n of created.nodes) nextNodes[n.id] = n;
+      for (const e of created.edges) nextEdges[e.id] = e;
+      return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
+    });
+    setRfNodes((prev) => prev.map((n) => ({ ...n, selected: createdIdSet.has(n.id) })));
+    setChunkSyncTick((t) => t + 1);
+    setStatusLog(`已整体复制 ${created.nodes.length} 个组件与 ${created.edges.length} 条内部连线`);
+  }, [pushHistory, selectedWidgetIds, setBase, setChunkSyncTick, setRfNodes, setStatusLog]);
+
+  const handleDeleteSelectedGroup = useCallback(() => {
+    if (selectedWidgetIds.length === 0) return;
+    const targetSet = new Set(selectedWidgetIds.filter((id) => !effectiveNodesRef.current[id]?.locked));
+    if (targetSet.size === 0) {
+      setStatusLog('所选组件均已锁定，请先解锁后再删除');
+      return;
+    }
+    pushHistory();
+    setBase((prev) => {
+      const nextNodes = { ...prev.nodes };
+      const nextEdges = { ...prev.edges };
+      for (const id of targetSet) delete nextNodes[id];
+      for (const [eid, e] of Object.entries(nextEdges)) {
+        if (targetSet.has(e.source) || targetSet.has(e.target)) delete nextEdges[eid];
+      }
+      return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
+    });
+    if (inspectingNodeId && targetSet.has(inspectingNodeId)) setInspectingNodeId(null);
+    setChunkSyncTick((t) => t + 1);
+    setStatusLog(`已整体删除 ${targetSet.size} 个组件及关联连线`);
+  }, [inspectingNodeId, pushHistory, selectedWidgetIds, setBase, setChunkSyncTick, setInspectingNodeId, setStatusLog]);
+
   const edgeCtx: CanvasEdgeOpsCtx = { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId };
   const {
     handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel,
@@ -708,6 +837,7 @@ function HybridCanvasWorkspace() {
       saveKeyError, rollbackError, inspectingEdge, inspectingEdgeSourceTitle, inspectingEdgeTargetTitle,
       statusLog, searchOpen, quickAddPos, roomModalOpen, roomWsUrl, saveModalOpen,
       showMinimap, annotationEditMode, showDiagnostics, isDark,
+      multiSelectMode, groupTemplates,
     },
     rf, effectiveNodesRef, effectiveAnnotationsRef, renderedScriptsRef, roomClientRef,
     setTemplateDrawerOpen, setInspectingNodeId, setInspectingEdgeId, setSearchOpen, setRollbackError,
@@ -719,6 +849,7 @@ function HybridCanvasWorkspace() {
     handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
     handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
     handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
+    setMultiSelectMode, handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
   });
 
   return (
@@ -767,11 +898,12 @@ function HybridCanvasWorkspace() {
         onNodeMouseLeave={(_ev, node) => {
           setHoveredNodeId((prev) => (prev === node.id ? null : prev));
         }}
-        panOnDrag
+        panOnDrag={multiSelectMode ? [1, 2] : true}
+        selectionOnDrag={multiSelectMode}
+        selectionMode={SelectionMode.Partial}
         zoomOnPinch
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        elevateEdgesOnSelect
         edgesReconnectable
         reconnectRadius={24}
         onNodesChange={onNodesChange}
@@ -833,14 +965,71 @@ function HybridCanvasWorkspace() {
           isDark={isDark}
         />
         {showMinimap && (
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor={(n) => (n.data as { entity?: { color?: string } })?.entity?.color || '#38bdf8'}
-            maskColor={isDark ? 'rgba(11, 13, 19, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
-          />
+          <Panel position="bottom-right">
+            <div className="atlas-minimap-shell">
+              <div className="atlas-minimap-header">
+                <span>小地图</span>
+                <span className="font-mono text-[10px] opacity-60">220×140</span>
+              </div>
+              <MiniMap
+                pannable
+                zoomable
+                nodeComponent={AtlasMiniMapNode}
+                nodeColor={(n) => (n.data as { entity?: { color?: string } })?.entity?.color || '#38bdf8'}
+                maskColor={isDark ? 'rgba(11, 13, 19, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
+              />
+            </div>
+          </Panel>
         )}
       </ReactFlow>
+
+      {(multiSelectMode || selectedWidgetIds.length >= 2) && (
+        <div className="pointer-events-auto absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-[#13161E]/95 px-3 py-1.5 shadow-xl backdrop-blur-md">
+          <span className="mr-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            {selectedWidgetIds.length > 0 ? `已选 ${selectedWidgetIds.length} 个组件` : '框选模式：左键拖框选择组件'}
+          </span>
+          <button
+            type="button"
+            disabled={selectedWidgetIds.length === 0}
+            onClick={handleSaveGroupTemplate}
+            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            存为大模板
+          </button>
+          <button
+            type="button"
+            disabled={selectedWidgetIds.length === 0}
+            onClick={handleDuplicateSelectedGroup}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181C26] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            整体复制
+          </button>
+          <button
+            type="button"
+            disabled={selectedWidgetIds.length === 0}
+            onClick={handleDeleteSelectedGroup}
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            整体删除
+          </button>
+          {multiSelectMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setMultiSelectMode(false);
+                setStatusLog('已退出框选模式');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/15 px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              <X className="h-3.5 w-3.5" />
+              退出框选
+            </button>
+          )}
+        </div>
+      )}
 
       <CanvasModalsOverlay />
     </div>

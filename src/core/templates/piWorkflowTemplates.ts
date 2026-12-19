@@ -14,7 +14,7 @@ export const PI_FRONTEND_WORKFLOW_TEMPLATES: BlueprintTemplate[] = [
   {
     id: 'tpl-pi-trigger-session',
     name: 'Pi 会话触发器（前端版）',
-    group: '工程与运维',
+    group: '核心',
     color: '#4F46E5',
     description: '在画布前端组装提示词并直连下游 PiAgent 节点，无需后端 /fn 持有密钥。',
     kind: 'node',
@@ -55,7 +55,7 @@ on('fireBtn', () => {
   {
     id: 'tpl-watch-canvas-tasks',
     name: '待办外置记忆卡（Agent Mem Loop）',
-    group: '工程与运维',
+    group: '其他',
     color: '#0F766E',
     description: '作为 Agent 外置 mem 的一部分：in 接收 Agent 输出并解析/合并 Markdown 待办（[ ] / [x]），去重维护待办记忆，out 连回 Agent 输入回灌下一批任务。',
     kind: 'node',

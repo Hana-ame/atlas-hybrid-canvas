@@ -9,7 +9,7 @@ import { memo, useEffect, useState } from 'react';
 import { isSafeImageUrl } from '../core/media/mediaHelper';
 import type { NodeProps } from '@xyflow/react';
 import { SmartNodeResizer } from './SmartNodeResizer';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import { Circle, ImagePlus, Square, Trash2 } from 'lucide-react';
 import { parseTaskLine, toggleTaskLine } from '../core/taskList';
 import type { CanvasAnnotation } from '../core/types';
 
@@ -53,6 +53,7 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
     }
   }, [selected]);
   const isImage = annotation.kind === 'image';
+  const isCircle = !isImage && annotation.shape === 'circle';
   const bgOpacity = annotation.bgOpacity ?? 0.85;
   const bgCss = hexToRgba(annotation.bgColor, bgOpacity);
 
@@ -75,7 +76,10 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
   return (
     <div
       data-ann-bg={String(bgCss || 'transparent').trim().toUpperCase()}
-      className={`atlas-annotation-node group relative rounded-lg transition-shadow ${
+      data-ann-shape={isCircle ? 'circle' : 'rect'}
+      className={`atlas-annotation-node group relative transition-shadow ${
+        isCircle ? 'rounded-full' : 'rounded-lg'
+      } ${
         selected ? 'ring-2 ring-amber-500' : 'ring-1 ring-dashed ring-amber-500/70'
       }`}
       style={{
@@ -149,6 +153,36 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
                 style={{ backgroundColor: c }}
               />
             ))}
+          </>
+        )}
+
+        {!isImage && (
+          <>
+            <span className="text-slate-300">|</span>
+            <button
+              type="button"
+              title={isCircle ? '切换为矩形背景' : '切换为圆形背景'}
+              onClick={() =>
+                onUpdateAnnotation(
+                  annotation.id,
+                  isCircle
+                    ? { shape: 'rect' }
+                    : {
+                        shape: 'circle',
+                        bgColor: annotation.bgColor && annotation.bgColor !== 'transparent' ? annotation.bgColor : '#DBEAFE',
+                        bgOpacity: Math.max(0.85, bgOpacity),
+                      }
+                )
+              }
+              className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 ${
+                isCircle
+                  ? 'border-sky-500 bg-sky-50 text-sky-700'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {isCircle ? <Circle className="h-3 w-3" /> : <Square className="h-3 w-3" />}
+              {isCircle ? '圆形' : '矩形'}
+            </button>
           </>
         )}
 
@@ -257,7 +291,9 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
           onKeyDown={(e) => {
             if (e.key === 'Escape') setEditingText(false);
           }}
-          className="nodrag nopan nowheel h-full w-full resize-none rounded-lg bg-transparent p-2.5 leading-snug outline-none ring-2 ring-blue-500/60"
+          className={`nodrag nopan nowheel h-full w-full resize-none bg-transparent leading-snug outline-none ring-2 ring-blue-500/60 ${
+            isCircle ? 'rounded-full px-6 py-4 text-center' : 'rounded-lg p-2.5'
+          }`}
           style={{
             fontSize: annotation.fontSize,
             fontWeight: annotation.weight === 'bold' ? 700 : 400,
@@ -272,7 +308,11 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
           }}
           title="按住任意处拖动 · 双击编辑文字（支持 - [] / - [ ] / - [x] 复选框）"
           data-ann-text="1"
-          className="h-full w-full cursor-grab select-none overflow-hidden break-words rounded-lg p-2.5 leading-snug active:cursor-grabbing"
+          className={`h-full w-full cursor-grab select-none overflow-hidden break-words leading-snug active:cursor-grabbing ${
+            isCircle
+              ? 'flex items-center justify-center rounded-full px-6 py-4 text-center'
+              : 'rounded-lg p-2.5'
+          }`}
           style={{
             fontSize: annotation.fontSize,
             fontWeight: annotation.weight === 'bold' ? 700 : 400,

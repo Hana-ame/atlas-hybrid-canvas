@@ -2,7 +2,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useStoreApi } from '@xyflow/react';
 import type { ChunkManager } from '../core/graph/chunkManager';
 import { formatTaskTextForCanvas } from '../core/taskList';
-import { adaptAnnotationTextColor, getCanvasThemePalette } from '../core/theme';
+import { adaptAnnotationTextColor, getCanvasThemePalette, parseHexLuminance } from '../core/theme';
 import type { ChunkTileCache } from '../core/graph/chunkTileCache';
 import { computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../core/graph/edgePath';
 import type {
@@ -154,35 +154,49 @@ function ChunkUnderlayCanvasInner(props: ChunkUnderlayCanvasProps) {
       for (const annId of chunk.annotationIds) {
         const ann = cur.annotations[annId];
         if (!ann) continue;
-        if (ann.kind === 'text') {
-          const fill = hexToRgba(ann.bgColor, ann.bgOpacity ?? 0.85);
-          if (fill) {
-            bctx.fillStyle = fill;
-            drawRoundedRect(bctx, ann.x, ann.y, ann.width, ann.height || 56, 8);
-            bctx.fill();
-          }
-        } else {
-          drawAnnotation(bctx, ann, Boolean(cur.isDark));
-        }
+        // text 注释的底色胶囊与文字统一放到全景矢量层按实际字号绘制，避免低倍缩放下文字溢出/黑描边吞底
+        if (ann.kind === 'text') continue;
+        drawAnnotation(bctx, ann, Boolean(cur.isDark));
       }
       for (const nodeId of chunk.nodeIds) {
         const n = cur.nodes[nodeId];
         if (!n) continue;
         const pal = getCanvasThemePalette(Boolean(cur.isDark));
-        bctx.fillStyle = `${n.color}${pal.macroNodeFillAlpha}`;
-        bctx.strokeStyle = n.color;
+        const nodeLum = parseHexLuminance(n.color);
+        const tooDarkInDarkMode = Boolean(cur.isDark) && nodeLum !== null && nodeLum < 0.1;
+        bctx.fillStyle = tooDarkInDarkMode ? 'rgba(148, 163, 184, 0.18)' : `${n.color}${pal.macroNodeFillAlpha}`;
+        bctx.strokeStyle = tooDarkInDarkMode ? '#64748B' : n.color;
         bctx.lineWidth = 3;
         bctx.fillRect(n.x, n.y, n.width, n.height);
         bctx.strokeRect(n.x, n.y, n.width, n.height);
       }
     };
 
+function traceAnnotationBgPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  shape: 'rect' | 'circle' | undefined,
+  radius: number
+): void {
+  if (shape === 'circle') {
+    ctx.beginPath();
+    ctx.ellipse(x + w * 0.5, y + h * 0.5, Math.max(4, w * 0.5), Math.max(4, h * 0.5), 0, 0, Math.PI * 2);
+    ctx.closePath();
+    return;
+  }
+  drawRoundedRect(ctx, x, y, w, h, radius);
+}
+
     const drawAnnotation = (bctx: CanvasRenderingContext2D, ann: CanvasAnnotation, isDark: boolean) => {
       const h = ann.height || Math.max(48, ann.fontSize * 2.5);
+      const isCircle = ann.shape === 'circle';
       const fill = hexToRgba(ann.bgColor, ann.bgOpacity ?? 0.85);
       if (fill) {
         bctx.fillStyle = fill;
-        drawRoundedRect(bctx, ann.x, ann.y, ann.width, h, 8);
+        traceAnnotationBgPath(bctx, ann.x, ann.y, ann.width, h, ann.shape, 8);
         bctx.fill();
       }
 
@@ -203,17 +217,31 @@ function ChunkUnderlayCanvasInner(props: ChunkUnderlayCanvasProps) {
         return;
       }
 
-      const pad = 10;
+      const pad = isCircle ? Math.max(12, Math.min(ann.width, h) * 0.14) : 10;
       bctx.fillStyle = adaptAnnotationTextColor(ann.color, ann.bgColor, ann.bgOpacity, isDark);
       bctx.font = `${ann.weight === 'bold' ? '700' : '400'} ${ann.fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-      bctx.textBaseline = 'top';
       const lines = wrapTextLines(bctx, formatTaskTextForCanvas(ann.text), Math.max(24, ann.width - pad * 2));
       const lineHeight = ann.fontSize * 1.38;
-      for (let i = 0; i < lines.length; i++) {
-        const ly = ann.y + pad + i * lineHeight;
-        if (ly + ann.fontSize > ann.y + h + 4) break;
-        bctx.fillText(lines[i], ann.x + pad, ly);
+      bctx.save();
+      if (isCircle) {
+        bctx.textAlign = 'center';
+        bctx.textBaseline = 'middle';
+        const maxLines = Math.max(1, Math.floor(Math.max(ann.fontSize, h - pad * 2) / lineHeight));
+        const shown = lines.slice(0, maxLines);
+        const startY = ann.y + h * 0.5 - ((shown.length - 1) * lineHeight) * 0.5;
+        for (let i = 0; i < shown.length; i++) {
+          bctx.fillText(shown[i], ann.x + ann.width * 0.5, startY + i * lineHeight);
+        }
+      } else {
+        bctx.textAlign = 'left';
+        bctx.textBaseline = 'top';
+        for (let i = 0; i < lines.length; i++) {
+          const ly = ann.y + pad + i * lineHeight;
+          if (ly + ann.fontSize > ann.y + h + 4) break;
+          bctx.fillText(lines[i], ann.x + pad, ly);
+        }
       }
+      bctx.restore();
     };
 
     let idleHandle: number | null = null;
@@ -497,8 +525,8 @@ function ChunkUnderlayCanvasInner(props: ChunkUnderlayCanvasProps) {
           }
         }
 
-        const targetAnnScreenPx = 15;
-        ctx.textBaseline = 'top';
+        const targetAnnScreenPx = 13.5;
+        ctx.textBaseline = 'middle';
         for (const chunk of visibleChunks) {
           for (const annId of chunk.annotationIds) {
             if (seenAnns.has(annId)) continue;
@@ -509,14 +537,50 @@ function ChunkUnderlayCanvasInner(props: ChunkUnderlayCanvasProps) {
             const annWorldFontPx = Math.max(ann.fontSize, targetAnnScreenPx / zoom);
             ctx.font = `700 ${annWorldFontPx}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
             const firstLine = formatTaskTextForCanvas(ann.text || '').split('\n')[0];
+            const padX = 8 / zoom;
+            const padY = 4 / zoom;
             const label = truncateTextToWidth(ctx, firstLine, Math.max(ann.width, cs - 24));
             if (!label) continue;
 
-            ctx.strokeStyle = palette.macroAnnHalo;
-            ctx.lineWidth = 4 / zoom;
-            ctx.strokeText(label, ann.x + 8, ann.y + 8);
-            ctx.fillStyle = adaptAnnotationTextColor(ann.color, ann.bgColor, ann.bgOpacity, isDark);
-            ctx.fillText(label, ann.x + 8, ann.y + 8);
+            const hasBg =
+              Boolean(ann.bgColor) &&
+              ann.bgColor !== 'transparent' &&
+              (ann.bgOpacity ?? 0.85) >= 0.25;
+
+            if (hasBg) {
+              const isCircle = ann.shape === 'circle';
+              const textW = ctx.measureText(label).width;
+              const pillW = Math.max(ann.width, textW + padX * 2);
+              const pillH = isCircle
+                ? Math.max(ann.height || 48, pillW, annWorldFontPx + padY * 2)
+                : Math.max(ann.height || 48, annWorldFontPx + padY * 2);
+              const drawW = isCircle ? Math.max(ann.width, ann.height || 48, pillW) : pillW;
+              ctx.save();
+              ctx.fillStyle = isDark
+                ? 'rgba(15, 23, 42, 0.92)'
+                : (hexToRgba(ann.bgColor, ann.bgOpacity ?? 0.9) || '#E2E8F0');
+              traceAnnotationBgPath(ctx, ann.x, ann.y, drawW, pillH, ann.shape, 6 / zoom);
+              ctx.fill();
+              if (isDark) {
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+                ctx.lineWidth = 1.2 / zoom;
+                ctx.stroke();
+              }
+              ctx.fillStyle = isDark ? '#F1F5F9' : ann.color;
+              if (isCircle) {
+                ctx.textAlign = 'center';
+                ctx.fillText(label, ann.x + drawW * 0.5, ann.y + pillH * 0.5);
+              } else {
+                ctx.fillText(label, ann.x + padX, ann.y + pillH * 0.5);
+              }
+              ctx.restore();
+            } else {
+              ctx.strokeStyle = palette.macroAnnHalo;
+              ctx.lineWidth = 3 / zoom;
+              ctx.strokeText(label, ann.x + 8, ann.y + (ann.height || annWorldFontPx) * 0.5);
+              ctx.fillStyle = adaptAnnotationTextColor(ann.color, ann.bgColor, ann.bgOpacity, isDark);
+              ctx.fillText(label, ann.x + 8, ann.y + (ann.height || annWorldFontPx) * 0.5);
+            }
           }
         }
       }

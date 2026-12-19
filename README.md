@@ -58,4 +58,4 @@ npm run changelog:check
 
 ## 生态协同
 
-与 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop)、[**pi-runner**](https://github.com/Hana-ame/pi-runner)、[**git-gateway**](https://github.com/Hana-ame/git-gateway) 与 [**s3proxy**](https://github.com/Hana-ame/s3proxy) 组成四进程 / Core 3 容器零 Nginx 工作台（默认统一入口 `http://127.0.0.1:8787`）。历史变更见 [`changelog/`](changelog/)，协作规范见 [`AGENTS.md`](AGENTS.md)。
+与 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop)、[**pi-runner**](https://github.com/Hana-ame/pi-runner)、[**git-gateway**](https://github.com/Hana-ame/git-gateway) 与 [**s3proxy**](https://github.com/Hana-ame/s3proxy) 组成四进程 / Core 3 容器零 Nginx 工作台（默认统一入口 `http://127.0.0.1:8787`）。历史变更见 [`changelog/`](changelog/)，系统架构见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，协作规范见 [`AGENTS.md`](AGENTS.md)。

@@ -268,7 +268,7 @@ vars.contents = [
 export const MAIL_HUB_TEMPLATE: BlueprintTemplate = {
   id: 'tpl-mail-hub',
   name: '邮件拼装集线器 (Mail Hub)',
-  group: '工程与运维',
+  group: '其他',
   color: '#2563EB',
   description: '合并「输入文本 + 输入身份 + to/cc」三个输入为标准邮件包，接入 Mailbox 存入后端邮件库。',
   kind: 'node',
@@ -301,7 +301,7 @@ export const MAIL_HUB_TEMPLATE: BlueprintTemplate = {
 export const MAILBOX_TEMPLATE: BlueprintTemplate = {
   id: 'tpl-mailbox',
   name: 'Mailbox 共享邮件库 (card=mailbox)',
-  group: '工程与运维',
+  group: '其他',
   color: '#2563EB',
   description: '连接后端共享邮件库（/api/mailbox）：in 收到邮件即入库，画布任意位置拖出同 box 名即可复用，out 输出邮件流给筛选器。',
   kind: 'node',
@@ -328,7 +328,7 @@ export const MAILBOX_TEMPLATE: BlueprintTemplate = {
 export const MAIL_FILTER_TEMPLATE: BlueprintTemplate = {
   id: 'tpl-mail-filter',
   name: '邮件筛选器 (Mail Filter)',
-  group: '工程与运维',
+  group: '其他',
   color: '#0F766E',
   description: 'in-1 接入 Mailbox 输出、in-2 接入过滤规则（to/cc/from/keyword/limit），筛选后输出纯文本 text 给 Agent 或上下文拼接器。',
   kind: 'node',

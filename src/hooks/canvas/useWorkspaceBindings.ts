@@ -13,6 +13,7 @@ import type {
 } from '../../core/types';
 import type { CanvasActionsContextValue, CanvasUiContextValue } from '../../components/CanvasWorkspaceContext';
 import type { CollaborativeRoomClient } from '../../core/sync/roomClient';
+import type { GroupTemplate } from '../../core/templates/groupTemplates';
 
 export interface UseWorkspaceBindingsParams {
   ui: CanvasUiContextValue;
@@ -59,6 +60,9 @@ export interface UseWorkspaceBindingsParams {
   handleSaveToBackend: () => Promise<void>;
   loadRoomHistory: () => Promise<void>;
   toggleTheme: () => 'light' | 'dark';
+  setMultiSelectMode?: Dispatch<SetStateAction<boolean>>;
+  handleInstantiateGroupTemplate?: (tpl: GroupTemplate) => void;
+  handleDeleteGroupTemplate?: (id: string) => void;
 }
 
 export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
@@ -107,6 +111,9 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     handleSaveToBackend,
     loadRoomHistory,
     toggleTheme,
+    setMultiSelectMode,
+    handleInstantiateGroupTemplate,
+    handleDeleteGroupTemplate,
   } = p;
 
   const workspaceUi: CanvasUiContextValue = useMemo(
@@ -119,6 +126,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       ui.rollbackError, ui.inspectingEdge, ui.inspectingEdgeSourceTitle, ui.inspectingEdgeTargetTitle,
       ui.statusLog, ui.searchOpen, ui.quickAddPos, ui.roomModalOpen,
       ui.roomWsUrl, ui.saveModalOpen, ui.showMinimap, ui.annotationEditMode, ui.showDiagnostics, ui.isDark,
+      ui.multiSelectMode, ui.groupTemplates,
     ]
   );
 
@@ -146,7 +154,10 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
           return next;
         });
       },
-      onOpenRoomModal: () => setRoomModalOpen(true),
+      onOpenRoomModal: () => {
+        setRoomName('rooms');
+        setStatusLog('已切换到房间目录 (/room/rooms)');
+      },
       onOpenSaveModal: () => { setSaveKeyError(null); setSaveModalOpen(true); },
       onCloseTemplateDrawer: () => setTemplateDrawerOpen(false),
       onCreateCenter: handleCreateTemplateCenter,
@@ -206,6 +217,17 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
         const next = toggleTheme();
         setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
       },
+      onToggleMultiSelectMode: setMultiSelectMode
+        ? () => {
+            setMultiSelectMode((v) => {
+              const next = !v;
+              setStatusLog(next ? '已进入框选模式：左键拖拽框选组件，中键/右键拖动画布' : '已退出框选模式');
+              return next;
+            });
+          }
+        : undefined,
+      onInstantiateGroupTemplate: handleInstantiateGroupTemplate,
+      onDeleteGroupTemplate: handleDeleteGroupTemplate,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -214,6 +236,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
       handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
       handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
+      setMultiSelectMode, handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
     ]
   );
 
