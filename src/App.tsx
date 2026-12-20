@@ -164,6 +164,8 @@ function HybridCanvasWorkspace() {
   const [groupTemplates, setGroupTemplates] = useState<GroupTemplate[]>(() => loadGroupTemplates());
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const overlayHydratedRef = useRef(false);
+  const suppressNextContextMenuRef = useRef(false);
+  const rightPanMovedRef = useRef(false);
 
   const {
     annotationEditMode,
@@ -212,6 +214,64 @@ function HybridCanvasWorkspace() {
     appendNodeLogs,
     handleClearScriptLogs,
   } = useCanvasUiState();
+
+  useEffect(() => {
+    if (!multiSelectMode || typeof window === 'undefined') return;
+    let holdTimer: number | null = null;
+    let downX = 0;
+    let downY = 0;
+    let tracking = false;
+
+    const clearHold = () => {
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const onPointerDown = (ev: PointerEvent) => {
+      if (ev.button !== 2) return;
+      tracking = true;
+      rightPanMovedRef.current = false;
+      downX = ev.clientX;
+      downY = ev.clientY;
+      clearHold();
+      holdTimer = window.setTimeout(() => {
+        holdTimer = null;
+        if (!rightPanMovedRef.current) {
+          suppressNextContextMenuRef.current = true;
+          setMultiSelectMode(false);
+          setStatusLog('已退出框选模式');
+        }
+      }, 380);
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (!tracking) return;
+      if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) {
+        rightPanMovedRef.current = true;
+        clearHold();
+      }
+    };
+
+    const onPointerEnd = () => {
+      tracking = false;
+      clearHold();
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerEnd, true);
+    window.addEventListener('pointercancel', onPointerEnd, true);
+    return () => {
+      clearHold();
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', onPointerEnd, true);
+      window.removeEventListener('pointercancel', onPointerEnd, true);
+    };
+  }, [multiSelectMode, setStatusLog]);
+
   // roomName 必须在任何依赖它的 hook（useRoomVersionHistory 等）之前声明
   const [roomName, setRoomName] = useState<string>(() =>
     typeof window !== 'undefined'
@@ -368,11 +428,20 @@ function HybridCanvasWorkspace() {
     bumpChunkSyncTick
   );
 
+  const deleteSelectedRef = useRef<() => void>(() => {});
+  const handleShortcutDelete = useCallback(() => deleteSelectedRef.current(), []);
+  const handleShortcutEscape = useCallback(() => {
+    setMultiSelectMode(false);
+    setEditingEdgeLabelId(null);
+    setQuickAddPos(null);
+  }, []);
   const toggleSearchOpen = useCallback(() => setSearchOpen((v) => !v), []);
   useCanvasShortcuts({
     onToggleSearch: toggleSearchOpen,
     onUndo: handleUndo,
     onRedo: handleRedo,
+    onDeleteSelected: handleShortcutDelete,
+    onEscape: handleShortcutEscape,
   });
 
   // URL Hash 精确分区跳转（/#chunk=cx,cy&zoom=z）
@@ -717,6 +786,57 @@ function HybridCanvasWorkspace() {
     setStatusLog(`已整体删除 ${targetSet.size} 个组件及关联连线`);
   }, [inspectingNodeId, pushHistory, selectedWidgetIds, setBase, setChunkSyncTick, setInspectingNodeId, setStatusLog]);
 
+  deleteSelectedRef.current = () => {
+    const selectedNodes = rfNodesRef.current.filter((n) => n.selected);
+    const widgetIds = selectedNodes
+      .filter((n) => n.type === 'widget' && !effectiveNodesRef.current[n.id]?.locked)
+      .map((n) => n.id);
+    const lockedWidgetCount = selectedNodes.filter(
+      (n) => n.type === 'widget' && effectiveNodesRef.current[n.id]?.locked
+    ).length;
+    const annIds = selectedNodes
+      .filter((n) => n.id.startsWith('ann-node:'))
+      .map((n) => n.id.slice('ann-node:'.length));
+    const edgeIds = Array.from(selectedEdgeIds).filter((eid) => Boolean(baseRef.current.edges[eid]));
+
+    if (widgetIds.length === 0 && annIds.length === 0 && edgeIds.length === 0) {
+      if (lockedWidgetCount > 0) setStatusLog('所选组件已锁定，请先解锁后再删除');
+      return;
+    }
+
+    const wSet = new Set(widgetIds);
+    const aSet = new Set(annIds);
+    const eSet = new Set(edgeIds);
+    pushHistory();
+    setBase((prev) => {
+      const nextNodes = { ...prev.nodes };
+      const nextAnns = { ...prev.annotations };
+      const nextEdges = { ...prev.edges };
+      for (const wid of wSet) delete nextNodes[wid];
+      for (const aid of aSet) delete nextAnns[aid];
+      for (const eid of eSet) delete nextEdges[eid];
+      for (const [eid, e] of Object.entries(nextEdges)) {
+        if (wSet.has(e.source) || wSet.has(e.target)) delete nextEdges[eid];
+      }
+      return {
+        ...prev,
+        version: prev.version + 1,
+        nodes: nextNodes,
+        annotations: nextAnns,
+        edges: nextEdges,
+      };
+    });
+    if (inspectingNodeId && wSet.has(inspectingNodeId)) setInspectingNodeId(null);
+    if (inspectingEdgeId && eSet.has(inspectingEdgeId)) setInspectingEdgeId(null);
+    if (eSet.size > 0) setSelectedEdgeIds(new Set());
+    setChunkSyncTick((t) => t + 1);
+    const parts: string[] = [];
+    if (wSet.size > 0) parts.push(`${wSet.size} 个组件`);
+    if (aSet.size > 0) parts.push(`${aSet.size} 个注释`);
+    if (eSet.size > 0) parts.push(`${eSet.size} 条连线`);
+    setStatusLog(`已删除 ${parts.join('、')}`);
+  };
+
   const edgeCtx: CanvasEdgeOpsCtx = { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId };
   const {
     handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel,
@@ -942,11 +1062,24 @@ function HybridCanvasWorkspace() {
         }}
         onPaneContextMenu={(ev) => {
           ev.preventDefault();
+          if (suppressNextContextMenuRef.current) {
+            suppressNextContextMenuRef.current = false;
+            return;
+          }
+          if (multiSelectMode) {
+            if (!rightPanMovedRef.current) {
+              setMultiSelectMode(false);
+              setStatusLog('已退出框选模式');
+            }
+            rightPanMovedRef.current = false;
+            return;
+          }
           const pt = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
           setQuickAddPos({ screenX: ev.clientX, screenY: ev.clientY, worldX: pt.x, worldY: pt.y });
         }}
         selectionKeyCode="Shift"
         multiSelectionKeyCode="Shift"
+        deleteKeyCode={null}
         minZoom={0.12}
         maxZoom={2.5}
         defaultViewport={{ x: 330, y: 340, zoom: 0.82 }}
@@ -986,7 +1119,7 @@ function HybridCanvasWorkspace() {
       {(multiSelectMode || selectedWidgetIds.length >= 2) && (
         <div className="pointer-events-auto absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-[#13161E]/95 px-3 py-1.5 shadow-xl backdrop-blur-md">
           <span className="mr-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-            {selectedWidgetIds.length > 0 ? `已选 ${selectedWidgetIds.length} 个组件` : '框选模式：左键拖框选择组件'}
+            {selectedWidgetIds.length > 0 ? `已选 ${selectedWidgetIds.length} 个组件` : '框选模式：左键拖框 · 右键(长按)退出'}
           </span>
           <button
             type="button"

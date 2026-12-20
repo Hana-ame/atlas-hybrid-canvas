@@ -88,6 +88,19 @@ export interface ContentInputBlock {
   multiline?: boolean;
   width?: number;
   height?: number;
+  rows?: number;
+  maxHeight?: number;
+  autoGrow?: boolean;
+  fontSize?: number;
+  mono?: boolean;
+  textColor?: string;
+  bgColor?: string;
+  borderColor?: string;
+  disabled?: boolean;
+  readOnly?: boolean;
+  maxLength?: number;
+  submitOnCtrlEnter?: boolean;
+  resize?: 'none' | 'vertical' | 'both';
 }
 
 export interface ContentPdfBlock {

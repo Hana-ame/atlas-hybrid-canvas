@@ -267,7 +267,7 @@ const headerText = latestPeer
   : '① 点「+ 创建子控件」在右侧自动生成并连线  ② 输入消息按回车联动';
 
 vars.contents = [
-  { type: 'text', text: headerText, align: 'center', color: '#1E40AF', fontSize: 12, bold: true },
+  { type: 'text', text: headerText, align: 'center', color: '#60A5FA', fontSize: 12, bold: true },
   [
     { type: 'button', id: 'spawn', label: '+ 创建子控件', variant: 'primary' },
     { type: 'button', id: 'readChild', label: '读子控件变量', variant: 'secondary' }
@@ -276,7 +276,7 @@ vars.contents = [
     { type: 'input', id: 'msgInput', bind: 'draft', placeholder: '输入消息回车，沿连线同时发给所有下游子控件...' },
     { type: 'button', id: 'send', label: '发送', width: 68, variant: 'success' }
   ],
-  { type: 'text', text: vars.statusLine || '提示：点右上角 ⚙ 可查看完整 widgets.create / emit / onSubmit 源码', fontSize: 11, color: '#475569' }
+  { type: 'text', text: vars.statusLine || '提示：点右上角 ⚙ 可查看完整 widgets.create / emit / onSubmit 源码', fontSize: 11, color: '#94A3B8' }
 ];
 
 on('spawn', async () => {
@@ -406,7 +406,7 @@ on('childReply', (msg) => {
       defaultVars: { score: 40, lastPush: '' },
       script: `const score = Number(vars.score) || 0;
 vars.contents = [
-  { type: 'text', text: '当前输出数值：' + score, align: 'center', color: '#6D28D9', fontSize: 13, bold: true },
+  { type: 'text', text: '当前输出数值：' + score, align: 'center', color: '#A78BFA', fontSize: 13, bold: true },
   [
     { type: 'button', id: 'minus', label: '-10', variant: 'secondary' },
     { type: 'button', id: 'plus', label: '+10', variant: 'primary' }
@@ -476,7 +476,7 @@ const x = ctx.entity.x;
 const y = ctx.entity.y;
 
 vars.contents = [
-  { type: 'text', text: '当前：' + w + '×' + h + ' · 坐标 (' + x + ', ' + y + ')', align: 'center', color: '#0F766E', fontSize: 12, bold: true },
+  { type: 'text', text: '当前：' + w + '×' + h + ' · 坐标 (' + x + ', ' + y + ')', align: 'center', color: '#2DD4BF', fontSize: 12, bold: true },
   [
     { type: 'input', id: 'titleInp', bind: 'titleDraft', placeholder: '输入新标题按回车直接改 vars.title…' },
     { type: 'button', id: 'applyTitle', label: '改标题', width: 68, variant: 'primary' }
@@ -577,10 +577,10 @@ for (const src of numIn) {
 const totalWithBonus = sum + (Number(vars.bonus) || 0);
 
 vars.contents = [
-  { type: 'text', text: '已接入上游：' + allIn.length + ' 个（删线或连入新卡片立即生效）', color: '#047857', fontSize: 12, bold: true },
-  { type: 'text', text: total > 0 ? ('in-1 清单进度：' + done + ' / ' + total + '（' + pct + '%）') : 'in-1 清单入口：未接入清单', color: '#0F172A', fontSize: 12 },
-  { type: 'text', text: numIn.length > 0 ? ('in-2 数值汇总：' + sum + ' + 推送加成 ' + (Number(vars.bonus) || 0) + ' = ' + totalWithBonus) : 'in-2 数值入口：未接入数值源', color: '#0F172A', fontSize: 12 },
-  { type: 'text', text: '最近推送：' + (vars.lastEvent || '-'), color: '#475569', fontSize: 11 },
+  { type: 'text', text: '已接入上游：' + allIn.length + ' 个（删线或连入新卡片立即生效）', color: '#34D399', fontSize: 12, bold: true },
+  { type: 'text', text: total > 0 ? ('in-1 清单进度：' + done + ' / ' + total + '（' + pct + '%）') : 'in-1 清单入口：未接入清单', fontSize: 12 },
+  { type: 'text', text: numIn.length > 0 ? ('in-2 数值汇总：' + sum + ' + 推送加成 ' + (Number(vars.bonus) || 0) + ' = ' + totalWithBonus) : 'in-2 数值入口：未接入数值源', fontSize: 12 },
+  { type: 'text', text: '最近推送：' + (vars.lastEvent || '-'), color: '#94A3B8', fontSize: 11 },
   [
     { type: 'button', id: 'refresh', label: '手动刷新上游', variant: 'secondary' },
     { type: 'button', id: 'resetBonus', label: '清零推送加成', variant: 'secondary' }
@@ -678,7 +678,7 @@ const outVal = Math.round(v * s * 10) / 10;
 vars.contents = [
   { type: 'slider', id: 'sVal', bind: 'value', label: '强度', min: 0, max: 100, step: 1, unit: '%', accentColor: '#2563EB' },
   { type: 'slider', id: 'sScale', bind: 'scale', label: '倍率', min: 0.5, max: 3, step: 0.1, unit: '×', accentColor: '#0D9488' },
-  { type: 'text', text: '输出：' + outVal + '（拖完自动同步下方汇总）', align: 'center', color: '#1E293B', fontSize: 11.5, bold: true }
+  { type: 'text', text: '输出：' + outVal + '（拖完自动同步下方汇总）', align: 'center', fontSize: 11.5, bold: true }
 ];
 
 onChange(['value', 'scale'], () => {
@@ -724,7 +724,7 @@ vars.contents = [
     height: 176,
     accentColor: '#F59E0B'
   },
-  { type: 'text', text: '向量：(' + px + ', ' + py + ')', align: 'center', color: '#334155', fontSize: 12, bold: true }
+  { type: 'text', text: '向量：(' + px + ', ' + py + ')', align: 'center', fontSize: 12, bold: true }
 ];
 
 onChange(['padX', 'padY'], () => {
@@ -868,7 +868,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive
   },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   { type: 'button', id: 'start', label: '▶ 启动 (start → RUNNING)', variant: 'primary', disabled: !isActive }
 ];
 
@@ -921,7 +921,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive
   },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   [
     { type: 'button', id: 'pause', label: '⏸ 暂停', variant: 'secondary', disabled: !isActive },
     { type: 'button', id: 'finish', label: '✓ 完成', variant: 'success', disabled: !isActive },
@@ -988,7 +988,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive
   },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   [
     { type: 'button', id: 'resume', label: '▶ 恢复 (→ RUNNING)', variant: 'primary', disabled: !isActive },
     { type: 'button', id: 'reset', label: '⏹ 重置 (→ IDLE)', variant: 'secondary', disabled: !isActive }
@@ -1044,7 +1044,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive
   },
-  { type: 'text', text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   { type: 'button', id: 'restart', label: '↻ 重新开始 (restart → IDLE)', variant: 'primary', disabled: !isActive }
 ];
 
@@ -1103,7 +1103,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive || Boolean(pendingIn)
   },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   [
     { type: 'button', id: 'sendStart', label: '▶ 写入 start 连线', variant: 'primary', disabled: !isActive || !outStart },
     { type: 'button', id: 'accept', label: '✓ 签收连线', variant: 'success', disabled: isActive }
@@ -1176,7 +1176,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive || Boolean(pendingIn)
   },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   { type: 'button', id: 'accept', label: '✓ 签收连线进入 RUNNING', variant: 'success', disabled: isActive },
   [
     { type: 'button', id: 'pause', label: '⏸ 暂停', variant: 'secondary', disabled: !isActive || !pickOut('pause', 1) },
@@ -1250,7 +1250,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive || Boolean(pendingIn)
   },
-  { type: 'text', text: '暂停次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '暂停次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   { type: 'button', id: 'accept', label: '✓ 签收连线进入 PAUSED', variant: 'success', disabled: isActive },
   [
     { type: 'button', id: 'resume', label: '▶ 恢复', variant: 'primary', disabled: !isActive || !pickOut('resume', 0) },
@@ -1317,7 +1317,7 @@ vars.contents = [
     fontSize: 12,
     bold: isActive || Boolean(pendingIn)
   },
-  { type: 'text', text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#475569', fontSize: 11 },
+  { type: 'text', text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
   [
     { type: 'button', id: 'accept', label: '✓ 签收完成', variant: 'success', disabled: isActive },
     { type: 'button', id: 'restart', label: '↻ 写入 restart', variant: 'primary', disabled: !isActive || !outRestart }
@@ -1369,8 +1369,8 @@ const steps = Number(vars.stepCount ?? 0);
 const logText = String(vars.logText || '');
 
 vars.contents = [
-  { type: 'text', text: '当前状态：' + cur + '  ·  累计转移 ' + steps + ' 次', align: 'center', color: '#0F172A', fontSize: 12.5, bold: true },
-  { type: 'text', text: logText, color: '#334155', fontSize: 11.5 },
+  { type: 'text', text: '当前状态：' + cur + '  ·  累计转移 ' + steps + ' 次', align: 'center', fontSize: 12.5, bold: true },
+  { type: 'text', text: logText, color: '#94A3B8', fontSize: 11.5 },
   { type: 'button', id: 'clearLog', label: '清空日志', variant: 'secondary' }
 ];
 

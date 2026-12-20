@@ -219,7 +219,7 @@ function traceAnnotationBgPath(
 
       const pad = isCircle ? Math.max(12, Math.min(ann.width, h) * 0.14) : 10;
       bctx.fillStyle = adaptAnnotationTextColor(ann.color, ann.bgColor, ann.bgOpacity, isDark);
-      bctx.font = `${ann.weight === 'bold' ? '700' : '400'} ${ann.fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      bctx.font = `${ann.weight === 'bold' ? '700' : '400'} ${ann.fontSize}px "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
       const lines = wrapTextLines(bctx, formatTaskTextForCanvas(ann.text), Math.max(24, ann.width - pad * 2));
       const lineHeight = ann.fontSize * 1.38;
       bctx.save();
@@ -510,7 +510,7 @@ function traceAnnotationBgPath(
               targetNodeScreenPx / zoom,
               Math.max(20, n.height * 0.62)
             );
-            ctx.font = `700 ${worldFontPx}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+            ctx.font = `700 ${worldFontPx}px "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
             const padX = Math.max(6, Math.min(14, n.width * 0.08));
             const label = truncateTextToWidth(ctx, n.title, n.width - padX * 2);
             if (!label) continue;
@@ -535,7 +535,7 @@ function traceAnnotationBgPath(
             if (!ann || ann.kind === 'image') continue;
 
             const annWorldFontPx = Math.max(ann.fontSize, targetAnnScreenPx / zoom);
-            ctx.font = `700 ${annWorldFontPx}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+            ctx.font = `700 ${annWorldFontPx}px "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
             const firstLine = formatTaskTextForCanvas(ann.text || '').split('\n')[0];
             const padX = 8 / zoom;
             const padY = 4 / zoom;

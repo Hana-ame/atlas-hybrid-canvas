@@ -4,6 +4,7 @@
  * - Ctrl/Cmd+K：全局搜索跳转
  * - Ctrl/Cmd+Z / Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z：撤销 / 重做
  * - Ctrl/Cmd+D：复制当前选中节点
+ * - Delete / Backspace：删除当前选中节点 / 注释 / 连线（非输入态）
  * - F / 0：适配全部视图（非输入态）
  * - Escape：取消选中并关闭浮层
  */
@@ -15,6 +16,7 @@ export interface CanvasShortcutsOptions {
   onUndo: () => void;
   onRedo: () => void;
   onDuplicateSelected?: () => void;
+  onDeleteSelected?: () => void;
   onFitView?: () => void;
   onEscape?: () => void;
 }
@@ -24,6 +26,7 @@ export function useCanvasShortcuts({
   onUndo,
   onRedo,
   onDuplicateSelected,
+  onDeleteSelected,
   onFitView,
   onEscape,
 }: CanvasShortcutsOptions): void {
@@ -62,6 +65,12 @@ export function useCanvasShortcuts({
         return;
       }
 
+      if ((key === 'delete' || key === 'backspace') && onDeleteSelected) {
+        e.preventDefault();
+        onDeleteSelected();
+        return;
+      }
+
       if ((key === 'f' || key === '0') && onFitView) {
         e.preventDefault();
         onFitView();
@@ -69,5 +78,5 @@ export function useCanvasShortcuts({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onToggleSearch, onUndo, onRedo, onDuplicateSelected, onFitView, onEscape]);
+  }, [onToggleSearch, onUndo, onRedo, onDuplicateSelected, onDeleteSelected, onFitView, onEscape]);
 }

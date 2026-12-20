@@ -366,6 +366,197 @@ on('send', () => submit());`,
     },
   },
   {
+    id: 'tpl-textarea-node',
+    name: '多行输入框（自适应高度）',
+    description: '跟随输入内容自动增高（含卡片本体），支持 Ctrl+Enter 发送，所有样式/行为属性均可直接设置',
+    group: '核心',
+    kind: 'node',
+    color: '#0284C7',
+    nodePreset: {
+      width: 360,
+      height: 210,
+      title: '多行输入框',
+      body: '',
+      category: '多行输入',
+      color: '#0284C7',
+      outputPorts: [{ id: 'out-1', label: '文本输出' }],
+      defaultVars: {
+        draft: '',
+        lastValue: '',
+        placeholder: '输入多行文本（Ctrl+Enter 发送）…',
+        rows: 3,
+        maxHeight: 420,
+        autoGrow: true,
+        autoGrowCard: true,
+        fontSize: 13,
+        mono: false,
+        textColor: '',
+        bgColor: '',
+        borderColor: '',
+        maxLength: 0,
+        readOnly: false,
+        disabled: false,
+        submitOnCtrlEnter: true,
+        clearOnSend: false,
+        sendLabel: '发送',
+        showSendBtn: true,
+        showCount: true,
+        showConfig: false,
+        resize: 'none',
+      },
+      script: `const draft = String(vars.draft ?? '');
+const last = String(vars.lastValue ?? '');
+const rows = Math.max(1, Math.min(24, Number(vars.rows) || 3));
+const maxHeight = Math.max(60, Number(vars.maxHeight) || 420);
+const fontSize = Math.max(10, Math.min(32, Number(vars.fontSize) || 13));
+const autoGrow = vars.autoGrow !== false;
+const autoGrowCard = vars.autoGrowCard !== false;
+const mono = Boolean(vars.mono);
+const readOnly = Boolean(vars.readOnly);
+const disabled = Boolean(vars.disabled);
+const maxLength = Math.max(0, Math.floor(Number(vars.maxLength) || 0));
+const submitOnCtrlEnter = vars.submitOnCtrlEnter !== false;
+const showSendBtn = vars.showSendBtn !== false;
+const showCount = vars.showCount !== false;
+const showConfig = Boolean(vars.showConfig);
+const sendLabel = String(vars.sendLabel || '发送');
+const resize = (vars.resize === 'vertical' || vars.resize === 'both') ? vars.resize : 'none';
+
+const out = (vars.output || [])[0];
+if (out && last) {
+  out.msg = last;
+  out.tag = last.slice(0, 14);
+}
+
+// 估算换行行数并同步卡片高度，让卡片本身也跟随文字流畅变大/变小
+if (autoGrow && autoGrowCard) {
+  const cardW = Math.max(220, Number(ctx.entity.width) || 360);
+  const availPx = Math.max(120, cardW - 56);
+  const avgCharPx = mono ? fontSize * 0.62 : fontSize * 0.92;
+  const maxCols = Math.max(8, Math.floor(availPx / Math.max(6, avgCharPx)));
+  let visualLines = 0;
+  for (const seg of draft.split('\\n')) {
+    let w = 0;
+    for (const ch of seg) w += ch.charCodeAt(0) > 127 ? 1.05 : 0.6;
+    visualLines += Math.max(1, Math.ceil(Math.max(0.1, w) / maxCols));
+  }
+  const effLines = Math.max(rows, visualLines);
+  const linePx = fontSize * 1.625;
+  const estTaH = Math.min(maxHeight, Math.max(rows * linePx + 14, effLines * linePx + 14));
+  const chromeH = 128 + (showConfig ? 196 : 0);
+  const targetH = Math.round(Math.max(170, estTaH + chromeH));
+  if (Math.abs((Number(ctx.entity.height) || 0) - targetH) >= 8) {
+    vars.height = targetH;
+  }
+}
+
+const contents = [
+  {
+    type: 'textarea',
+    id: 'area',
+    bind: 'draft',
+    placeholder: String(vars.placeholder || '输入多行文本（Ctrl+Enter 发送）…'),
+    rows,
+    maxHeight,
+    autoGrow,
+    fontSize,
+    mono,
+    textColor: vars.textColor ? String(vars.textColor) : undefined,
+    bgColor: vars.bgColor ? String(vars.bgColor) : undefined,
+    borderColor: vars.borderColor ? String(vars.borderColor) : undefined,
+    maxLength: maxLength > 0 ? maxLength : undefined,
+    readOnly,
+    disabled,
+    submitOnCtrlEnter,
+    resize,
+  },
+];
+
+const footRow = [];
+if (showCount) {
+  const limitStr = maxLength > 0 ? (' / ' + maxLength) : '';
+  footRow.push({
+    type: 'text',
+    text: draft.length + limitStr + ' 字 · ' + draft.split('\\n').length + ' 行',
+    fontSize: 11,
+    color: '#94A3B8',
+    mono: true,
+  });
+}
+footRow.push({
+  type: 'button',
+  id: 'toggleCfg',
+  label: showConfig ? '收起属性' : '属性',
+  width: 70,
+  variant: 'secondary',
+});
+if (showSendBtn) {
+  footRow.push({
+    type: 'button',
+    id: 'send',
+    label: sendLabel,
+    width: 68,
+    variant: 'primary',
+    disabled,
+  });
+}
+contents.push(footRow);
+
+if (showConfig) {
+  contents.push([
+    { type: 'text', text: '占位符', fontSize: 10.5, color: '#94A3B8', width: 46 },
+    { type: 'input', id: 'cfgPlaceholder', bind: 'placeholder', placeholder: 'placeholder' },
+  ]);
+  contents.push([
+    { type: 'text', text: '字号 ' + fontSize, fontSize: 10.5, color: '#94A3B8', width: 52 },
+    { type: 'button', id: 'fsDec', label: 'A-', width: 40, variant: 'secondary' },
+    { type: 'button', id: 'fsInc', label: 'A+', width: 40, variant: 'secondary' },
+    { type: 'button', id: 'toggleMono', label: mono ? '等宽:开' : '等宽:关', variant: mono ? 'primary' : 'secondary' },
+  ]);
+  contents.push([
+    { type: 'button', id: 'rowDec', label: '行数-', variant: 'secondary' },
+    { type: 'button', id: 'rowInc', label: '行数+', variant: 'secondary' },
+    { type: 'button', id: 'toggleGrow', label: autoGrow ? '框自增:开' : '框自增:关', variant: autoGrow ? 'primary' : 'secondary' },
+    { type: 'button', id: 'toggleCardGrow', label: autoGrowCard ? '卡自增:开' : '卡自增:关', variant: autoGrowCard ? 'primary' : 'secondary' },
+  ]);
+  contents.push([
+    { type: 'button', id: 'toggleRO', label: readOnly ? '只读:开' : '只读:关', variant: readOnly ? 'danger' : 'secondary' },
+    { type: 'button', id: 'toggleClear', label: vars.clearOnSend ? '发完清空' : '发完保留', variant: 'secondary' },
+    { type: 'button', id: 'toggleCtrl', label: submitOnCtrlEnter ? 'Ctrl+↵:开' : 'Ctrl+↵:关', variant: 'secondary' },
+  ]);
+  contents.push([
+    { type: 'input', id: 'cfgTextColor', bind: 'textColor', placeholder: '字色 #hex' },
+    { type: 'input', id: 'cfgBgColor', bind: 'bgColor', placeholder: '底色 #hex' },
+    { type: 'input', id: 'cfgBorderColor', bind: 'borderColor', placeholder: '框色 #hex' },
+  ]);
+}
+
+vars.contents = contents;
+
+const submit = (val) => {
+  const text = String(val !== undefined ? val : (vars.draft ?? ''));
+  if (!text.trim()) return;
+  vars.lastValue = text;
+  if (vars.clearOnSend) vars.draft = '';
+  emit('out-1', text);
+  log('已发送 ' + text.length + ' 字');
+};
+onSubmit('area', submit);
+on('send', () => submit());
+on('toggleCfg', () => { vars.showConfig = !vars.showConfig; });
+on('fsDec', () => { vars.fontSize = Math.max(10, (Number(vars.fontSize) || 13) - 1); });
+on('fsInc', () => { vars.fontSize = Math.min(32, (Number(vars.fontSize) || 13) + 1); });
+on('toggleMono', () => { vars.mono = !vars.mono; });
+on('rowDec', () => { vars.rows = Math.max(1, (Number(vars.rows) || 3) - 1); });
+on('rowInc', () => { vars.rows = Math.min(24, (Number(vars.rows) || 3) + 1); });
+on('toggleGrow', () => { vars.autoGrow = vars.autoGrow === false; });
+on('toggleCardGrow', () => { vars.autoGrowCard = vars.autoGrowCard === false; });
+on('toggleRO', () => { vars.readOnly = !vars.readOnly; });
+on('toggleClear', () => { vars.clearOnSend = !vars.clearOnSend; });
+on('toggleCtrl', () => { vars.submitOnCtrlEnter = vars.submitOnCtrlEnter === false; });`,
+    },
+  },
+  {
     id: 'tpl-rooms-list',
     name: '全部房间列表',
     description: '在画布上实时拉取 GET /api/rooms，列出全部房间并一键跳转',

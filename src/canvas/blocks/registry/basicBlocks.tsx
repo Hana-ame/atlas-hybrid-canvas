@@ -1,8 +1,96 @@
+import React, { useLayoutEffect, useRef } from 'react';
 import { Loader2, Play } from 'lucide-react';
 import type { ContentLeafBlock } from '../../../core/types';
 import { VARIANT_CLASSES, type BlockRenderer } from './shared';
 
-const renderInputBlock: BlockRenderer<Extract<ContentLeafBlock, { type: 'input' | 'textarea' }>> = (
+type InputLeafBlock = Extract<ContentLeafBlock, { type: 'input' | 'textarea' }>;
+
+interface AutoGrowTextareaProps {
+  block: InputLeafBlock;
+  value: string;
+  inRow: boolean;
+  onChange: (next: string) => void;
+  onSubmit: () => void;
+}
+
+const AutoGrowTextarea: React.FC<AutoGrowTextareaProps> = ({
+  block,
+  value,
+  inRow,
+  onChange,
+  onSubmit,
+}) => {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const autoGrow = block.autoGrow !== false;
+  const rows = Math.max(1, Math.min(30, Number(block.rows) || 2));
+  const maxHeight =
+    block.maxHeight !== undefined && Number.isFinite(Number(block.maxHeight)) && Number(block.maxHeight) > 0
+      ? Number(block.maxHeight)
+      : undefined;
+  const fixedHeight =
+    !autoGrow && block.height !== undefined && Number.isFinite(Number(block.height)) && Number(block.height) > 0
+      ? Number(block.height)
+      : undefined;
+  const fontSize =
+    block.fontSize !== undefined && Number.isFinite(Number(block.fontSize)) && Number(block.fontSize) > 0
+      ? Number(block.fontSize)
+      : 12;
+  const maxLength =
+    block.maxLength !== undefined && Number.isFinite(Number(block.maxLength)) && Number(block.maxLength) > 0
+      ? Math.floor(Number(block.maxLength))
+      : undefined;
+  const submitOnCtrlEnter = block.submitOnCtrlEnter !== false;
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !autoGrow) return;
+    el.style.height = 'auto';
+    const nextH = maxHeight ? Math.min(maxHeight, el.scrollHeight) : el.scrollHeight;
+    el.style.height = `${Math.max(36, nextH)}px`;
+  }, [value, autoGrow, rows, fontSize, maxHeight, block.width]);
+
+  const resizeClass =
+    block.resize === 'both'
+      ? 'resize'
+      : block.resize === 'vertical'
+        ? 'resize-y'
+        : 'resize-none';
+
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      rows={rows}
+      disabled={Boolean(block.disabled)}
+      readOnly={Boolean(block.readOnly)}
+      maxLength={maxLength}
+      placeholder={block.placeholder || '输入内容…'}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (submitOnCtrlEnter && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          onSubmit();
+        }
+      }}
+      style={{
+        fontSize,
+        ...(block.width ? { width: block.width } : {}),
+        ...(fixedHeight ? { height: fixedHeight } : {}),
+        ...(maxHeight ? { maxHeight } : {}),
+        ...(block.textColor ? { color: block.textColor } : {}),
+        ...(block.bgColor ? { backgroundColor: block.bgColor } : {}),
+        ...(block.borderColor ? { borderColor: block.borderColor } : {}),
+      }}
+      className={`nodrag nopan nowheel rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 leading-relaxed text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500 disabled:opacity-50 ${
+        block.mono ? 'font-mono' : ''
+      } ${resizeClass} ${inRow && !block.width ? 'min-w-0 flex-1' : block.width ? '' : 'w-full'}`}
+    />
+  );
+};
+
+const renderInputBlock: BlockRenderer<InputLeafBlock> = (
   block,
   { entity, idx, inRow, onScriptInputChange, onScriptInputSubmit }
 ) => {
@@ -11,25 +99,32 @@ const renderInputBlock: BlockRenderer<Extract<ContentLeafBlock, { type: 'input' 
   const isMultiline = block.type === 'textarea' || Boolean(block.multiline);
   if (isMultiline) {
     return (
-      <textarea
+      <AutoGrowTextarea
         key={`inp-${block.id}-${idx}`}
+        block={block}
         value={val}
-        rows={2}
-        placeholder={block.placeholder || '输入内容…'}
-        onMouseDown={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-        onChange={(e) => onScriptInputChange(entity.id, bindKey, e.target.value)}
-        className={`nodrag nopan nowheel rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-blue-500 ${
-          inRow ? 'flex-1' : 'w-full'
-        }`}
+        inRow={inRow}
+        onChange={(next) => onScriptInputChange(entity.id, bindKey, next)}
+        onSubmit={() => onScriptInputSubmit(entity.id, block.id, val)}
       />
     );
   }
+  const fontSize =
+    block.fontSize !== undefined && Number.isFinite(Number(block.fontSize)) && Number(block.fontSize) > 0
+      ? Number(block.fontSize)
+      : undefined;
+  const maxLength =
+    block.maxLength !== undefined && Number.isFinite(Number(block.maxLength)) && Number(block.maxLength) > 0
+      ? Math.floor(Number(block.maxLength))
+      : undefined;
   return (
     <input
       key={`inp-${block.id}-${idx}`}
       type="text"
       value={val}
+      disabled={Boolean(block.disabled)}
+      readOnly={Boolean(block.readOnly)}
+      maxLength={maxLength}
       placeholder={block.placeholder || '输入文字按回车提交…'}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
@@ -40,9 +135,16 @@ const renderInputBlock: BlockRenderer<Extract<ContentLeafBlock, { type: 'input' 
           onScriptInputSubmit(entity.id, block.id, val);
         }
       }}
-      className={`nodrag nopan nowheel rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500 ${
-        inRow ? 'min-w-0 flex-1' : 'w-full'
-      }`}
+      style={{
+        ...(fontSize ? { fontSize } : {}),
+        ...(block.width ? { width: block.width } : {}),
+        ...(block.textColor ? { color: block.textColor } : {}),
+        ...(block.bgColor ? { backgroundColor: block.bgColor } : {}),
+        ...(block.borderColor ? { borderColor: block.borderColor } : {}),
+      }}
+      className={`nodrag nopan nowheel rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500 disabled:opacity-50 ${
+        block.mono ? 'font-mono' : ''
+      } ${inRow && !block.width ? 'min-w-0 flex-1' : block.width ? '' : 'w-full'}`}
     />
   );
 };
