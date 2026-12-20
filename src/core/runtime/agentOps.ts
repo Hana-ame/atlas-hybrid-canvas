@@ -817,12 +817,12 @@ export function getAgentToolSchema() {
                 },
                 inputPorts: {
                   type: 'array',
-                  description: '控件输入端口定义 [{id, label?}]，默认 ["in-1"]；connect_edge 的 targetHandle 需与之匹配',
+                  description: '控件输入端口定义 [{id, label?}]；省略时默认 ["in-1"]，传 [] 表示无输入端口（适合纯展示/主机卡片）',
                   items: portItemSchema,
                 },
                 outputPorts: {
                   type: 'array',
-                  description: '控件输出端口定义 [{id, label?}]，默认 ["out-1"]；connect_edge 的 sourceHandle 需与之匹配',
+                  description: '控件输出端口定义 [{id, label?}]；省略时默认 ["out-1"]，传 [] 表示无输出端口（适合纯展示/主机卡片）',
                   items: portItemSchema,
                 },
                 kind: { type: 'string', enum: ['text', 'image'], description: '背景注释类型：text（文本框/分组框）或 image（等比插图）' },

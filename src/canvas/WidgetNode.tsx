@@ -226,6 +226,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
       {inputPorts.map((port, idx) => {
         const topPct = `${((idx + 1) / (inputPorts.length + 1)) * 100}%`;
+        const showHandle = Boolean(selected) || hoverHighlightRole === 'self';
         return (
           <div key={port.id} className="pointer-events-none">
             <Handle
@@ -234,7 +235,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               position={Position.Left}
               title={port.label || port.id}
               style={{ top: topPct }}
-              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-transform hover:!scale-125 hover:!bg-sky-400"
+              className={`pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-[transform,opacity] duration-150 hover:!scale-125 hover:!bg-sky-400 ${showHandle ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
             />
             {port.label && (
               <span
@@ -250,6 +251,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
       {outputPorts.map((port, idx) => {
         const topPct = `${((idx + 1) / (outputPorts.length + 1)) * 100}%`;
+        const showHandle = Boolean(selected) || hoverHighlightRole === 'self';
         return (
           <div key={port.id} className="pointer-events-none">
             <Handle
@@ -258,7 +260,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               position={Position.Right}
               title={port.label || port.id}
               style={{ top: topPct }}
-              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-transform hover:!scale-125 hover:!bg-teal-400"
+              className={`pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-[transform,opacity] duration-150 hover:!scale-125 hover:!bg-teal-400 ${showHandle ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
             />
             {port.label && (
               <span
