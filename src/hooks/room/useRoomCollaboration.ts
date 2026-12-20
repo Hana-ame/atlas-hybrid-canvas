@@ -331,6 +331,7 @@ export function useRoomCollaboration({
 
   useEffect(() => {
     return () => {
+      connectedRoomKeyRef.current = '';
       roomClientRef.current?.disconnect();
     };
   }, []);

@@ -45,7 +45,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
       ok: true,
       roomsEndpoint: '/api/agent/rooms',
       inspectEndpoint: '/api/rooms/<roomPath>/agent/state',
-      historyEndpoint: '/api/rooms/<roomPath>/agent/history',
+      historyEndpoint: '/api/agent/history?room=<roomPath>',
       opsEndpoint: '/api/rooms/<roomPath>/ops',
       defaultOpsEndpoint: '/api/ops',
       authHeader: 'X-Agent-Api-Key',
@@ -59,7 +59,8 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     const roomServer = getRoomServer();
     res.json({
       ok: true,
-      active: roomServer ? roomServer.stats() : { rooms: 0, clients: 0 },
+      active: roomServer ? roomServer.stats() : { rooms: 0, members: 0 },
+      activeRooms: roomServer ? roomServer.listActiveRooms() : [],
       persisted,
     });
   }));
@@ -71,19 +72,10 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     res.json({ ok: true, room: normalizedRoom, entries });
   };
 
+  // 仅暴露无歧义的 /api/agent/history?room=...，避免与合法房间名（如 team/agent）的 /api/rooms/:room/history 冲突
   app.get('/api/agent/history', requireAgentAuth, asyncHandler(async (req, res) => {
     const requestedRoom = String(req.query.room || req.header('x-room-path') || DEFAULT_ROOM_PATH).trim();
     await handleAgentHistoryRequest(requestedRoom, req, res);
-  }));
-
-  app.get(/^\/api\/rooms\/(.+)\/agent\/history$/, requireAgentAuth, asyncHandler(async (req, res) => {
-    const raw = (req.params as Record<string, string>)[0] || DEFAULT_ROOM_PATH;
-    const roomPath = safeDecodeRoomParam(raw);
-    if (!roomPath) {
-      res.status(400).json({ ok: false, error: '非法房间路径编码' });
-      return;
-    }
-    await handleAgentHistoryRequest(roomPath, req, res);
   }));
 
   const handleAgentStateRequest = async (roomPath: string, req: express.Request, res: express.Response) => {

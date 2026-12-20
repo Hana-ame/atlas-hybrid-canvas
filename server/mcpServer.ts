@@ -52,7 +52,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '- 布局避让：省略 x/y 时自动防重叠放置；显式布局保持卡片间距 >= 40px，跨卡连线用 controlPoints: [{x, y}] 避让障碍卡片。',
   '- 端口与连线：控件默认单端口限连 1 条边（singleEdgePerPort: true），扇出/扇入需显式设 singleEdgePerPort: false 并定义 inputPorts/outputPorts；connect_edge 支持 sourceHandle/targetHandle/label/name/dashed/strokeStyle/pathType/animated/bidirectional/controlPoints。',
   '- 夜间对比度：Studio Dark 模式下避免深灰字配深底或刺眼纯白填充，推荐高对比主题色（#2563EB / #0EA5E9 / #10B981 / #F59E0B / #8B5CF6）与背景注释 bgOpacity 0.15~0.35（支持 shape: "rect" | "circle"）。',
-  '- 结构化积木与 JS 契约：优先用 blocks（自动写入 defaultVars.contents）拼装 text/button/input/slider/pad2d/image/video/pdf/api_poller 等；需自定义逻辑时写 script，可访问 vars / vars.contents / on / onSubmit / emit / broadcast / widgets / canvas。',
+  '- 结构化积木与 JS 契约：优先用 blocks（自动写入 defaultVars.contents）拼装 text/button/input/textarea/slider/pad2d/image/video/pdf/api_poller 等；需自定义逻辑时写 script，可访问 vars / vars.contents / on / onSubmit / emit / broadcast / widgets / canvas。',
 ].join('\n');
 
 export function getMcpToolsDefinition() {
@@ -60,7 +60,7 @@ export function getMcpToolsDefinition() {
   return [
     {
       name: 'atlas_list_rooms',
-      description: '列出 Atlas Hybrid Canvas 服务端当前活跃（在线 WS 协同）与已持久化的全部房间路径。',
+      description: '列出 Atlas Hybrid Canvas 服务端当前活跃（activeRooms 与 active 计数）及已持久化的房间路径（persisted）。',
       inputSchema: { type: 'object', properties: {} },
     },
     {
@@ -224,10 +224,10 @@ export async function handleMcpJsonRpcRequest(
 
       if (toolName === 'atlas_get_history') {
         const room = normalizeRoomPath(typeof args.room === 'string' ? args.room : cfg.defaultRoom);
-        const encoded = encodeRoomPathForUrl(room);
         const nodeId = typeof args.nodeId === 'string' && args.nodeId.trim() ? args.nodeId.trim() : '';
-        const query = nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : '';
-        const resp = await doFetch(`${baseUrl}/api/rooms/${encoded}/agent/history${query}`, {
+        const params = new URLSearchParams({ room });
+        if (nodeId) params.set('nodeId', nodeId);
+        const resp = await doFetch(`${baseUrl}/api/agent/history?${params.toString()}`, {
           method: 'GET',
           headers: { 'X-Agent-Api-Key': cfg.apiKey },
         });

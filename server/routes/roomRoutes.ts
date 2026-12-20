@@ -71,7 +71,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     const roomServer = getRoomServer();
     res.json({
       ok: true,
-      active: roomServer ? roomServer.stats() : { rooms: 0, clients: 0 },
+      active: roomServer ? roomServer.stats() : { rooms: 0, members: 0 },
       persisted,
     });
   }));

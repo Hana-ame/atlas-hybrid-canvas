@@ -173,6 +173,7 @@ class RoomState {
 export interface RoomServerHandle {
   close: () => Promise<void>;
   stats: () => { rooms: number; members: number };
+  listActiveRooms: () => string[];
   syncPublishedBlueprint: (roomName: string, blueprint: unknown) => void;
   flushRoomSnapshot: (roomName: string) => Promise<Record<string, unknown> | null>;
 }
@@ -795,6 +796,11 @@ export function attachRoomServer(
       rooms: rooms.size,
       members: [...rooms.values()].reduce((sum, r) => sum + r.members.size, 0),
     }),
+    listActiveRooms: () =>
+      [...rooms.entries()]
+        .filter(([name, r]) => name !== '__rpc__' && r.members.size > 0)
+        .map(([name]) => name)
+        .sort(),
     async flushRoomSnapshot(rawRoomName: string): Promise<Record<string, unknown> | null> {
       if (!rawRoomName || rawRoomName === '__rpc__') return null;
       const roomName = normalizeRoomPath(rawRoomName);
