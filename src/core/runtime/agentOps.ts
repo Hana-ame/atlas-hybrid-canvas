@@ -3,7 +3,7 @@
  * @description 面向外部 AI Agent / MCP / 自动化工作流的声明式画布操作引擎（纯函数、原子批处理）。
  *
  * 支持 9 类高层语义操作（无需 Agent 手动维护全量蓝图 JSON 或 CRDT rev/fieldRevs）：
- * - 模板实例化：create_from_template（直接复用 BUILTIN_TEMPLATES 的 22 套内置控件/背景模板）
+ * - 模板实例化：create_from_template（直接复用 BUILTIN_TEMPLATES 的 37 套内置控件/背景模板）
  * - 控件节点：create_widget（支持 blocks 结构化积木）/ update_widget / delete_widget
  * - 背景注释/插图层：create_annotation / update_annotation / delete_annotation
  * - 连线拓扑：connect_edge / delete_edge
@@ -110,6 +110,9 @@ export interface AgentBlueprintSummary {
     id: string;
     source: string;
     target: string;
+    sourceHandle?: string;
+    targetHandle?: string;
+    name?: string;
     label?: string;
     strokeStyle?: EdgeStrokeStyle;
     strokeWidth?: number;
@@ -281,6 +284,9 @@ export function summarizeBlueprintForAgent(raw: unknown): AgentBlueprintSummary 
       id: e.id,
       source: e.source,
       target: e.target,
+      ...(e.sourceHandle ? { sourceHandle: e.sourceHandle } : {}),
+      ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
+      ...(e.name ? { name: e.name } : {}),
       label: e.label,
       ...(e.strokeStyle ? { strokeStyle: e.strokeStyle } : {}),
       ...(typeof e.strokeWidth === 'number' ? { strokeWidth: e.strokeWidth } : {}),
@@ -414,6 +420,7 @@ export function applyAgentOperations(
               typeof item.bgOpacity === 'number' && Number.isFinite(item.bgOpacity)
                 ? Math.max(0, Math.min(1, item.bgOpacity))
                 : preset.bgOpacity,
+            shape: item.shape ?? preset.shape,
             imageUrl: finalImageUrl,
             rev: 1,
             cid: actor,
@@ -469,6 +476,8 @@ export function applyAgentOperations(
           color: typeof item.color === 'string' && item.color.trim() ? item.color.trim() : '#2563EB',
           script: typeof item.script === 'string' ? item.script : undefined,
           locked: Boolean(item.locked),
+          ...(item.dataLocked !== undefined ? { dataLocked: Boolean(item.dataLocked) } : {}),
+          ...(item.singleEdgePerPort !== undefined ? { singleEdgePerPort: Boolean(item.singleEdgePerPort) } : {}),
           defaultVars,
           buttons: Array.isArray(item.buttons) ? item.buttons : undefined,
           inputPorts: Array.isArray(item.inputPorts) ? item.inputPorts : undefined,
@@ -517,6 +526,8 @@ export function applyAgentOperations(
           height: item.height !== undefined ? clampDim(item.height, target.height, 80, 1400) : target.height,
           script: item.script !== undefined ? item.script : target.script,
           locked: item.locked !== undefined ? Boolean(item.locked) : target.locked,
+          dataLocked: item.dataLocked !== undefined ? Boolean(item.dataLocked) : target.dataLocked,
+          singleEdgePerPort: item.singleEdgePerPort !== undefined ? Boolean(item.singleEdgePerPort) : target.singleEdgePerPort,
           defaultVars: nextVars,
           buttons: Array.isArray(item.buttons) ? item.buttons : target.buttons,
           inputPorts: Array.isArray(item.inputPorts) ? item.inputPorts : target.inputPorts,
@@ -575,6 +586,7 @@ export function applyAgentOperations(
             typeof item.bgOpacity === 'number' && Number.isFinite(item.bgOpacity)
               ? Math.max(0, Math.min(1, item.bgOpacity))
               : 0.45,
+          ...(item.shape ? { shape: item.shape } : {}),
           imageUrl: kind === 'image' ? item.imageUrl : undefined,
           weight: item.weight === 'bold' ? 'bold' : 'normal',
           nonInteractive: item.nonInteractive !== false,
@@ -609,6 +621,7 @@ export function applyAgentOperations(
             typeof item.bgOpacity === 'number' && Number.isFinite(item.bgOpacity)
               ? Math.max(0, Math.min(1, item.bgOpacity))
               : target.bgOpacity,
+          shape: item.shape !== undefined ? item.shape : target.shape,
           weight: item.weight !== undefined ? (item.weight === 'bold' ? 'bold' : 'normal') : target.weight,
           nonInteractive: item.nonInteractive !== undefined ? Boolean(item.nonInteractive) : target.nonInteractive,
           rev: (target.rev || 0) + 1,
@@ -667,6 +680,7 @@ export function applyAgentOperations(
           target: item.target,
           sourceHandle: typeof item.sourceHandle === 'string' ? item.sourceHandle : undefined,
           targetHandle: typeof item.targetHandle === 'string' ? item.targetHandle : undefined,
+          name: typeof item.name === 'string' ? item.name.slice(0, 60) : undefined,
           label: typeof item.label === 'string' ? item.label.slice(0, 60) : undefined,
           color: typeof item.color === 'string' && item.color.trim() ? item.color.trim() : undefined,
           dashed: validStrokeStyle ? validStrokeStyle !== 'solid' : Boolean(item.dashed),
@@ -723,11 +737,20 @@ export function applyAgentOperations(
  * 供 OpenAI / Gemini / MCP Agent 直接注册的标准工具描述（JSON Schema）。
  */
 export function getAgentToolSchema() {
+  const portItemSchema = {
+    type: 'object',
+    required: ['id'],
+    properties: {
+      id: { type: 'string', description: '端口唯一 ID，如 "in-1" / "out-1"' },
+      label: { type: 'string', description: '可选端口显示名' },
+    },
+  };
+
   return [
     {
       name: 'atlas_inspect_room',
       description:
-        '读取 Atlas Hybrid Canvas 指定房间的实时 revision、全部控件/背景/连线摘要以及可用模板清单（先同步 WS 内存态，避免读到陈旧快照）。',
+        '读取 Atlas Hybrid Canvas 指定房间的实时 revision、全部控件/背景/连线摘要以及 37 套可用模板清单（先同步 WS 内存态，避免读到陈旧快照）。',
       parameters: {
         type: 'object',
         properties: {
@@ -738,8 +761,12 @@ export function getAgentToolSchema() {
     },
     {
       name: 'atlas_canvas_ops',
-      description:
-        '在 Atlas Hybrid Canvas 指定房间内原子批量创建、修改或删除控件（支持内置模板与结构化积木）、背景注释/插图与连线，支持 expectedRevision 乐观锁与 dryRun 预演。',
+      description: [
+        '在 Atlas Hybrid Canvas 指定房间内原子批量创建、修改或删除控件（支持 37 套内置模板与结构化 blocks 积木）、背景注释/插图与连线，支持 expectedRevision 乐观锁与 dryRun 预演。',
+        '【布局与避让】缺省 x/y 时自动调用 findNonOverlappingPosition 防重叠；显式排布请保持卡片间距 >= 40px，跨卡片连线请用 controlPoints: [{x, y}] 绕开障碍卡片。',
+        '【夜间对比度】Studio Dark 夜间模式下避免深灰文字 (#1E293B) 配深色背景或纯白高反差填充；控件主题色推荐 #2563EB / #0EA5E9 / #10B981 / #F59E0B / #8B5CF6，背景注释建议浅/中色文字配合 bgOpacity: 0.15~0.35。',
+        '【JS 脚本契约】script 在受信任上下文运行，支持读写 vars、动态输出 vars.contents（与 blocks 结构一致）、on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas；简单静态/表单展示优先使用 blocks，无需手写 script。',
+      ].join('\n'),
       parameters: {
         type: 'object',
         required: ['ops'],
@@ -777,34 +804,74 @@ export function getAgentToolSchema() {
                     'delete_edge',
                   ],
                 },
-                templateId: { type: 'string' },
-                id: { type: 'string' },
-                title: { type: 'string' },
-                body: { type: 'string' },
-                kind: { type: 'string', enum: ['text', 'image'] },
-                text: { type: 'string' },
-                imageUrl: { type: 'string' },
-                x: { type: 'number' },
-                y: { type: 'number' },
-                width: { type: 'number' },
-                height: { type: 'number' },
-                color: { type: 'string' },
-                bgColor: { type: 'string' },
-                bgOpacity: { type: 'number' },
-                script: { type: 'string' },
-                blocks: { type: 'array' },
-                defaultVars: { type: 'object' },
-                mergeVars: { type: 'boolean' },
-                source: { type: 'string' },
-                target: { type: 'string' },
-                strokeStyle: { type: 'string', enum: ['solid', 'dashed', 'dotted'] },
-                strokeWidth: { type: 'number' },
-                pathType: { type: 'string', enum: ['smooth', 'straight', 'step'] },
-                animated: { type: 'boolean' },
-                bidirectional: { type: 'boolean' },
+                templateId: { type: 'string', description: 'create_from_template 必填：37 套内置模板 ID（可通过 atlas_list_templates 查询）' },
+                id: { type: 'string', description: '可选自定义 ID（update_*/delete_* 必填）' },
+                title: { type: 'string', description: '控件标题（create_widget 必填）' },
+                body: { type: 'string', description: '控件正文说明（支持换行）' },
+                category: { type: 'string', description: '控件分类标签（默认 "Agent"，最长 40 字符）' },
+                locked: { type: 'boolean', description: 'UI 锁：true 时禁止拖拽/缩放/删除，内部交互仍可用' },
+                dataLocked: { type: 'boolean', description: '数据锁（Pin Data）：true 时冻结节点数据不被上游/轮询覆写' },
+                singleEdgePerPort: {
+                  type: 'boolean',
+                  description: '控件单端口限连开关：默认 true（每端口最多连 1 条边）；显式设为 false 才允许单端口多连（扇出/扇入）',
+                },
+                inputPorts: {
+                  type: 'array',
+                  description: '控件输入端口定义 [{id, label?}]，默认 ["in-1"]；connect_edge 的 targetHandle 需与之匹配',
+                  items: portItemSchema,
+                },
+                outputPorts: {
+                  type: 'array',
+                  description: '控件输出端口定义 [{id, label?}]，默认 ["out-1"]；connect_edge 的 sourceHandle 需与之匹配',
+                  items: portItemSchema,
+                },
+                kind: { type: 'string', enum: ['text', 'image'], description: '背景注释类型：text（文本框/分组框）或 image（等比插图）' },
+                shape: { type: 'string', enum: ['rect', 'circle'], description: '背景注释形状：rect（默认矩形）或 circle（圆形/椭圆）' },
+                text: { type: 'string', description: '背景注释文本内容' },
+                imageUrl: { type: 'string', description: '背景插图 URL（仅允许安全 http/https/同源路径）' },
+                fontSize: { type: 'number', description: '背景注释字号（12~96，默认 20）' },
+                weight: { type: 'string', enum: ['normal', 'bold'], description: '背景注释字重' },
+                nonInteractive: { type: 'boolean', description: '背景注释是否点击穿透（默认 true）' },
+                x: { type: 'number', description: '世界坐标 X；省略时自动防重叠避让放置' },
+                y: { type: 'number', description: '世界坐标 Y；省略时自动防重叠避让放置' },
+                width: { type: 'number', description: '宽度（px）：控件 140~1600，注释 80~3200' },
+                height: { type: 'number', description: '高度（px）：控件 80~1400，注释 40~2400' },
+                color: { type: 'string', description: '主题色/文字色（建议兼顾 Studio Dark 夜间对比度）' },
+                bgColor: { type: 'string', description: '背景注释填充色' },
+                bgOpacity: { type: 'number', description: '背景注释不透明度（0~1；夜间模式推荐 0.15~0.35）' },
+                script: {
+                  type: 'string',
+                  description: '控件自定义 JS 脚本：可读写 vars / vars.contents，调用 on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas',
+                },
+                blocks: {
+                  type: 'array',
+                  description:
+                    '结构化内容积木（自动写入 defaultVars.contents，无需手写 script）。每项可为单个积木对象或水平并排数组 [blockA, blockB]；支持 type: text | button | input | textarea | slider | pad2d | image | video | pdf | api_poller | image_button | git_gateway | pi_agent | plugin | mailbox。',
+                  items: {
+                    description: '单个 ContentLeafBlock 对象或同一行的 ContentLeafBlock[] 数组',
+                  },
+                },
+                buttons: {
+                  type: 'array',
+                  description: '可选底部动作按钮列表 [{id, label, variant?, actionType: "script"|"proxy_http", code?, proxyUrl?, proxyMethod?, proxyBody?, useProxy?}]',
+                },
+                defaultVars: { type: 'object', description: '控件默认变量键值表（供 blocks 绑定与 script 访问）' },
+                mergeVars: { type: 'boolean', description: 'update_widget 专用：默认 true 浅合并 defaultVars，设为 false 整体替换' },
+                source: { type: 'string', description: 'connect_edge 必填：起点控件节点 ID' },
+                target: { type: 'string', description: 'connect_edge 必填：终点控件节点 ID' },
+                sourceHandle: { type: 'string', description: 'connect_edge 起点端口 ID（默认 "out-1"）' },
+                targetHandle: { type: 'string', description: 'connect_edge 终点端口 ID（默认 "in-1"）' },
+                label: { type: 'string', description: 'connect_edge 连线显示标签（最长 60 字符）' },
+                name: { type: 'string', description: 'connect_edge 语义数据通道短变量名（最长 60 字符，如上游 emit/set 同步给下游端口）' },
+                dashed: { type: 'boolean', description: 'connect_edge 是否虚线（当未指定 strokeStyle 时生效）' },
+                strokeStyle: { type: 'string', enum: ['solid', 'dashed', 'dotted'], description: 'connect_edge 线型（优先级高于 dashed）' },
+                strokeWidth: { type: 'number', description: 'connect_edge 线宽（1~8 px）' },
+                pathType: { type: 'string', enum: ['smooth', 'straight', 'step'], description: 'connect_edge 路径类型' },
+                animated: { type: 'boolean', description: 'connect_edge 是否开启流动动画' },
+                bidirectional: { type: 'boolean', description: 'connect_edge 是否单线双向连线（双头箭头）' },
                 controlPoints: {
                   type: 'array',
-                  description: '可选连线控制点数组 [{x, y}]，按顺序平滑绕过卡片（最多 12 个）',
+                  description: 'connect_edge 可选连线控制点数组 [{x, y}]，按顺序平滑绕过卡片实现避让（最多 12 个）',
                   items: {
                     type: 'object',
                     required: ['x', 'y'],

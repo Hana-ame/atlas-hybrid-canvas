@@ -57,6 +57,7 @@ export interface UseWorkspaceBindingsParams {
   handleUpdateEdge: CanvasActionsContextValue['onUpdateEdge'];
   handleDeleteEdgeById: CanvasActionsContextValue['onDeleteEdgeById'];
   handleConnectRoom: CanvasActionsContextValue['onConnectRoom'];
+  handleDisconnectRoom?: CanvasActionsContextValue['onDisconnectRoom'];
   handleSaveToBackend: () => Promise<void>;
   loadRoomHistory: () => Promise<void>;
   toggleTheme: () => 'light' | 'dark';
@@ -108,6 +109,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     handleUpdateEdge,
     handleDeleteEdgeById,
     handleConnectRoom,
+    handleDisconnectRoom,
     handleSaveToBackend,
     loadRoomHistory,
     toggleTheme,
@@ -154,10 +156,11 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
           return next;
         });
       },
-      onOpenRoomModal: () => {
+      onOpenRoomsDirectory: () => {
         setRoomName('rooms');
         setStatusLog('已切换到房间目录 (/room/rooms)');
       },
+      onOpenRoomModal: () => setRoomModalOpen(true),
       onOpenSaveModal: () => { setSaveKeyError(null); setSaveModalOpen(true); },
       onCloseTemplateDrawer: () => setTemplateDrawerOpen(false),
       onCreateCenter: handleCreateTemplateCenter,
@@ -191,7 +194,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       },
       onChangeRoomWsUrl: setRoomWsUrl,
       onChangeRoomName: setRoomName,
-      onDisconnectRoom: () => { roomClientRef.current?.disconnect(); setRoomModalOpen(false); },
+      onDisconnectRoom: () => { if (handleDisconnectRoom) handleDisconnectRoom(); else roomClientRef.current?.disconnect(); setRoomModalOpen(false); },
       onCloseRoomModal: () => setRoomModalOpen(false),
       onConnectRoom: handleConnectRoom,
       onOpenHistoryFromSave: () => {
@@ -235,7 +238,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
       handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
       handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
-      handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
+      handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
       setMultiSelectMode, handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
     ]
   );

@@ -428,6 +428,7 @@ export interface CreateFromTemplateOp {
   color?: string;
   bgColor?: string;
   bgOpacity?: number;
+  shape?: 'rect' | 'circle';
   x?: number;
   y?: number;
   width?: number;
@@ -448,6 +449,8 @@ export interface CreateWidgetOp {
   height?: number;
   script?: string;
   locked?: boolean;
+  dataLocked?: boolean;
+  singleEdgePerPort?: boolean;
   defaultVars?: Record<string, unknown>;
   /** 可选：直接传入结构化内容积木（自动写入 defaultVars.contents，无需手写脚本） */
   blocks?: ContentFlowItem[];
@@ -469,6 +472,8 @@ export interface UpdateWidgetOp {
   height?: number;
   script?: string;
   locked?: boolean;
+  dataLocked?: boolean;
+  singleEdgePerPort?: boolean;
   defaultVars?: Record<string, unknown>;
   /** 默认 true：浅合并 defaultVars；设为 false 则整体替换 */
   mergeVars?: boolean;
@@ -497,6 +502,7 @@ export interface CreateAnnotationOp {
   color?: string;
   bgColor?: string;
   bgOpacity?: number;
+  shape?: 'rect' | 'circle';
   weight?: 'normal' | 'bold';
   nonInteractive?: boolean;
   acl?: ZoneAclPolicy;
@@ -515,6 +521,7 @@ export interface UpdateAnnotationOp {
   color?: string;
   bgColor?: string;
   bgOpacity?: number;
+  shape?: 'rect' | 'circle';
   weight?: 'normal' | 'bold';
   nonInteractive?: boolean;
   acl?: ZoneAclPolicy;
@@ -532,6 +539,7 @@ export interface ConnectEdgeOp {
   target: string;
   sourceHandle?: string;
   targetHandle?: string;
+  name?: string;
   label?: string;
   color?: string;
   dashed?: boolean;
@@ -623,6 +631,10 @@ function readAnnotationKind(raw: unknown): AnnotationKind | undefined {
   return raw === 'text' || raw === 'image' ? raw : undefined;
 }
 
+function readAnnotationShape(raw: unknown): 'rect' | 'circle' | undefined {
+  return raw === 'rect' || raw === 'circle' ? raw : undefined;
+}
+
 function readOptionalZoneAcl(raw: unknown): ZoneAclPolicy | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
@@ -686,6 +698,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           color: readOptionalString(raw, 'color'),
           bgColor: readOptionalString(raw, 'bgColor'),
           bgOpacity: readOptionalNumber(raw, 'bgOpacity'),
+          shape: readAnnotationShape(raw.shape),
           x: readOptionalNumber(raw, 'x'),
           y: readOptionalNumber(raw, 'y'),
           width: readOptionalNumber(raw, 'width'),
@@ -710,6 +723,8 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           height: readOptionalNumber(raw, 'height'),
           script: readOptionalString(raw, 'script'),
           locked: readOptionalBoolean(raw, 'locked'),
+          dataLocked: readOptionalBoolean(raw, 'dataLocked'),
+          singleEdgePerPort: readOptionalBoolean(raw, 'singleEdgePerPort'),
           defaultVars,
           blocks,
           buttons: readOptionalButtons(raw.buttons),
@@ -734,6 +749,8 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           height: readOptionalNumber(raw, 'height'),
           script: readOptionalString(raw, 'script'),
           locked: readOptionalBoolean(raw, 'locked'),
+          dataLocked: readOptionalBoolean(raw, 'dataLocked'),
+          singleEdgePerPort: readOptionalBoolean(raw, 'singleEdgePerPort'),
           defaultVars,
           mergeVars: readOptionalBoolean(raw, 'mergeVars'),
           blocks,
@@ -769,6 +786,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           color: readOptionalString(raw, 'color'),
           bgColor: readOptionalString(raw, 'bgColor'),
           bgOpacity: readOptionalNumber(raw, 'bgOpacity'),
+          shape: readAnnotationShape(raw.shape),
           weight: readAnnotationWeight(raw.weight),
           nonInteractive: readOptionalBoolean(raw, 'nonInteractive'),
           acl: readOptionalZoneAcl(raw.acl),
@@ -791,6 +809,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           color: readOptionalString(raw, 'color'),
           bgColor: readOptionalString(raw, 'bgColor'),
           bgOpacity: readOptionalNumber(raw, 'bgOpacity'),
+          shape: readAnnotationShape(raw.shape),
           weight: readAnnotationWeight(raw.weight),
           nonInteractive: readOptionalBoolean(raw, 'nonInteractive'),
           acl: readOptionalZoneAcl(raw.acl),
@@ -816,6 +835,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           target: typeof raw.target === 'string' ? raw.target : '',
           sourceHandle: readOptionalString(raw, 'sourceHandle'),
           targetHandle: readOptionalString(raw, 'targetHandle'),
+          name: readOptionalString(raw, 'name'),
           label: readOptionalString(raw, 'label'),
           color: readOptionalString(raw, 'color'),
           dashed: readOptionalBoolean(raw, 'dashed'),

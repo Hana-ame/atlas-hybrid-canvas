@@ -468,7 +468,7 @@ async function startServer() {
   });
 
   registerAgentRoutes({
-    app, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp,
+    app, DATA_DIR, listPersistedRooms, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
     requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey,
     agentOps: {

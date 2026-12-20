@@ -8,11 +8,13 @@
  * - ATLAS_AGENT_API_KEY：Agent 鉴权密钥（不再回退 ATLAS_SAVE_KEY）
  * - ATLAS_DEFAULT_ROOM：默认房间路径（默认 atlas-main）
  *
- * 暴露 4 个 MCP 工具：
- * 1. atlas_list_templates  — 列出 22 套内置控件与背景模板
- * 2. atlas_inspect_room    — 读取指定房间实时状态摘要与 revision
- * 3. atlas_apply_ops       — 原子批量创建/修改/删除控件、背景与连线（支持 expectedRevision & dryRun）
- * 4. atlas_rollback_room   — 一键回档到历史版本
+ * 暴露 6 个 MCP 工具：
+ * 1. atlas_list_rooms      — 列出在线活跃与已持久化的房间路径
+ * 2. atlas_list_templates  — 列出 37 套内置控件与背景模板
+ * 3. atlas_inspect_room    — 读取指定房间实时状态摘要与 revision
+ * 4. atlas_apply_ops       — 原子批量创建/修改/删除控件、背景与连线（支持 expectedRevision & dryRun）
+ * 5. atlas_get_history     — 读取指定房间（或指定节点）的版本历史列表
+ * 6. atlas_rollback_room   — 一键回档到历史版本
  */
 
 import readline from 'node:readline';
@@ -41,13 +43,29 @@ export interface JsonRpcResponse {
 }
 
 const MCP_PROTOCOL_VERSION = '2024-11-05';
+const MCP_SERVER_VERSION = '0.144.0';
+
+export const MCP_SERVER_INSTRUCTIONS = [
+  'Atlas Hybrid Canvas v0.144.0 MCP 服务端（内置 37 套控件与背景模板，支持实时 WS 协同广播）。',
+  '推荐操作流：1) 用 atlas_list_rooms 发现房间；2) 用 atlas_inspect_room 获取最新 revision 与画布摘要；3) 如需预设组件先调用 atlas_list_templates 查询 37 套模板 ID；4) 用 atlas_apply_ops 原子提交变更（建议携带 expectedRevision，大改动可先 dryRun: true 预演）；5) 用 atlas_get_history 查看历史并用 atlas_rollback_room 按 version 回档。',
+  '画布契约：',
+  '- 布局避让：省略 x/y 时自动防重叠放置；显式布局保持卡片间距 >= 40px，跨卡连线用 controlPoints: [{x, y}] 避让障碍卡片。',
+  '- 端口与连线：控件默认单端口限连 1 条边（singleEdgePerPort: true），扇出/扇入需显式设 singleEdgePerPort: false 并定义 inputPorts/outputPorts；connect_edge 支持 sourceHandle/targetHandle/label/name/dashed/strokeStyle/pathType/animated/bidirectional/controlPoints。',
+  '- 夜间对比度：Studio Dark 模式下避免深灰字配深底或刺眼纯白填充，推荐高对比主题色（#2563EB / #0EA5E9 / #10B981 / #F59E0B / #8B5CF6）与背景注释 bgOpacity 0.15~0.35（支持 shape: "rect" | "circle"）。',
+  '- 结构化积木与 JS 契约：优先用 blocks（自动写入 defaultVars.contents）拼装 text/button/input/slider/pad2d/image/video/pdf/api_poller 等；需自定义逻辑时写 script，可访问 vars / vars.contents / on / onSubmit / emit / broadcast / widgets / canvas。',
+].join('\n');
 
 export function getMcpToolsDefinition() {
   const baseTools = getAgentToolSchema();
   return [
     {
+      name: 'atlas_list_rooms',
+      description: '列出 Atlas Hybrid Canvas 服务端当前活跃（在线 WS 协同）与已持久化的全部房间路径。',
+      inputSchema: { type: 'object', properties: {} },
+    },
+    {
       name: 'atlas_list_templates',
-      description: '列出 Atlas Hybrid Canvas 内置的全部控件与背景模板（含 templateId、分类与说明），供 create_from_template 使用。',
+      description: '列出 Atlas Hybrid Canvas 内置的全部 37 套控件与背景模板（含 templateId、分类与说明），供 create_from_template 使用。',
       inputSchema: { type: 'object', properties: {} },
     },
     {
@@ -61,8 +79,19 @@ export function getMcpToolsDefinition() {
       inputSchema: baseTools[1].parameters,
     },
     {
+      name: 'atlas_get_history',
+      description: '获取指定房间的版本历史记录（可按 nodeId 筛选单个控件的变更历史），返回的 version 可用于 atlas_rollback_room。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          room: { type: 'string', description: '房间路径，默认使用 ATLAS_DEFAULT_ROOM' },
+          nodeId: { type: 'string', description: '可选：仅返回涉及该控件节点 ID 的历史版本' },
+        },
+      },
+    },
+    {
       name: 'atlas_rollback_room',
-      description: '将指定房间一键回档到历史版本号（由 historyVersion 或历史接口提供），同步广播给全部在线协作者。',
+      description: '将指定房间一键回档到历史版本号（由 historyVersion 或 atlas_get_history 提供），同步广播给全部在线协作者。',
       inputSchema: {
         type: 'object',
         required: ['version'],
@@ -107,7 +136,8 @@ export async function handleMcpJsonRpcRequest(
       result: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'atlas-hybrid-canvas-mcp', version: '0.142.0' },
+        serverInfo: { name: 'atlas-hybrid-canvas-mcp', version: MCP_SERVER_VERSION },
+        instructions: MCP_SERVER_INSTRUCTIONS,
       },
     };
   }
@@ -130,6 +160,19 @@ export async function handleMcpJsonRpcRequest(
     const args = (params.arguments || {}) as Record<string, unknown>;
 
     try {
+      if (toolName === 'atlas_list_rooms') {
+        const resp = await doFetch(`${baseUrl}/api/agent/rooms`, {
+          method: 'GET',
+          headers: { 'X-Agent-Api-Key': cfg.apiKey },
+        });
+        const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: asToolTextResult(data, !resp.ok),
+        };
+      }
+
       if (toolName === 'atlas_list_templates') {
         return {
           jsonrpc: '2.0',
@@ -170,6 +213,23 @@ export async function handleMcpJsonRpcRequest(
             dryRun: args.dryRun,
             ops: args.ops,
           }),
+        });
+        const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: asToolTextResult(data, !resp.ok),
+        };
+      }
+
+      if (toolName === 'atlas_get_history') {
+        const room = normalizeRoomPath(typeof args.room === 'string' ? args.room : cfg.defaultRoom);
+        const encoded = encodeRoomPathForUrl(room);
+        const nodeId = typeof args.nodeId === 'string' && args.nodeId.trim() ? args.nodeId.trim() : '';
+        const query = nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : '';
+        const resp = await doFetch(`${baseUrl}/api/rooms/${encoded}/agent/history${query}`, {
+          method: 'GET',
+          headers: { 'X-Agent-Api-Key': cfg.apiKey },
         });
         const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
         return {

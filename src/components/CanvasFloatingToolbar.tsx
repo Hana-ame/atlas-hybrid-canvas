@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BoxSelect,
+  Compass,
   History,
   LayoutGrid,
   Layers,
@@ -50,6 +51,7 @@ export interface CanvasFloatingToolbarProps {
   onToggleDiagnostics: () => void;
   onToggleTheme: () => void;
   onToggleHistoryDrawer: () => void;
+  onOpenRoomsDirectory?: () => void;
   onOpenRoomModal: () => void;
   onOpenSaveModal: () => void;
 }
@@ -86,6 +88,7 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
   onToggleDiagnostics,
   onToggleTheme,
   onToggleHistoryDrawer,
+  onOpenRoomsDirectory,
   onOpenRoomModal,
   onOpenSaveModal,
 }) => {
@@ -260,18 +263,52 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
       >
         <History className="h-3.5 w-3.5" />
       </button>
+      {onOpenRoomsDirectory && (
+        <button
+          type="button"
+          onClick={onOpenRoomsDirectory}
+          title="房间目录 (/room/rooms)"
+          aria-label="房间目录"
+          className={iconBtnBase}
+        >
+          <Compass className="h-3.5 w-3.5" />
+        </button>
+      )}
       <button
         type="button"
         onClick={onOpenRoomModal}
-        title="房间目录 (/room/rooms)"
-        aria-label="房间目录"
-        className={`rounded-full p-1.5 transition-colors ${
+        title={
+          roomStatus === 'connected'
+            ? '实时协同：已连接（点击打开协同弹窗）'
+            : roomStatus === 'connecting' || roomStatus === 'reconnecting'
+              ? '实时协同：连接中…（点击打开协同弹窗）'
+              : roomStatus === 'error'
+                ? '实时协同：连接异常（点击重连）'
+                : '实时协同：未连接（点击打开协同弹窗）'
+        }
+        aria-label="多人协同"
+        className={`relative rounded-full p-1.5 transition-colors ${
           roomStatus === 'connected'
             ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
-            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+            : roomStatus === 'connecting' || roomStatus === 'reconnecting'
+              ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+              : roomStatus === 'error'
+                ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
         }`}
       >
         <Users className="h-3.5 w-3.5" />
+        <span
+          className={`pointer-events-none absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full ${
+            roomStatus === 'connected'
+              ? 'bg-emerald-500'
+              : roomStatus === 'connecting' || roomStatus === 'reconnecting'
+                ? 'bg-amber-500 animate-pulse'
+                : roomStatus === 'error'
+                  ? 'bg-rose-500'
+                  : 'bg-slate-400 dark:bg-slate-500'
+          }`}
+        />
       </button>
       {isReadOnlyGuest && (
         <a

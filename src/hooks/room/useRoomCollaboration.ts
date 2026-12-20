@@ -18,6 +18,8 @@ export interface UseRoomCollaborationOptions {
   roomWsUrl: string;
   roomName: string;
   roomNameRef: MutableRefObject<string>;
+  /** 为 true 时在打开页面或切换房间后自动连接 /ws/<roomPath> */
+  autoConnect?: boolean;
   roomStatus: RoomStatus;
   setRoomStatus: Dispatch<SetStateAction<RoomStatus>>;
   setRoomModalOpen: Dispatch<SetStateAction<boolean>>;
@@ -37,6 +39,7 @@ export function useRoomCollaboration({
   roomWsUrl,
   roomName,
   roomNameRef,
+  autoConnect = false,
   roomStatus,
   setRoomStatus,
   setRoomModalOpen,
@@ -51,12 +54,10 @@ export function useRoomCollaboration({
   const roomClientRef = useRef<CollaborativeRoomClient | null>(null);
   const prevSyncedBaseRef = useRef<BaseBlueprint | null>(null);
   const maxSyncedMetaRef = useRef<Map<string, { id: string; rev: number; cid: string }>>(new Map());
+  const manualDisconnectRef = useRef(false);
+  const connectedRoomKeyRef = useRef('');
 
-  const handleConnectRoom = useCallback(() => {
-    if (!roomWsUrl.trim()) {
-      setStatusLog('协同不可用：当前是纯静态演示模式，未配置 VITE_BACKEND_WS_URL');
-      return;
-    }
+  const ensureRoomClient = useCallback(() => {
     if (!roomClientRef.current) {
       roomClientRef.current = new CollaborativeRoomClient(
         selfCid,
@@ -86,6 +87,7 @@ export function useRoomCollaboration({
           if (msg.t === 'state' && msg.blueprint) {
             if (msg.replace) {
               maxSyncedMetaRef.current.clear();
+              renderedScriptsRef.current.clear();
             }
             for (const n of Object.values(msg.blueprint.nodes ?? {})) recordSyncedMeta('node', n);
             for (const a of Object.values(msg.blueprint.annotations ?? {})) recordSyncedMeta('ann', a);
@@ -269,14 +271,9 @@ export function useRoomCollaboration({
         }
       );
     }
-    maxSyncedMetaRef.current.clear();
-    roomClientRef.current.connect(roomWsUrl, roomName);
-    setRoomModalOpen(false);
+    return roomClientRef.current;
   }, [
     selfCid,
-    roomWsUrl,
-    roomName,
-    roomNameRef,
     baseRef,
     renderedScriptsRef,
     setRoomStatus,
@@ -286,8 +283,51 @@ export function useRoomCollaboration({
     setOverlay,
     setScriptLogsByNode,
     setInspectingNodeId,
-    setRoomModalOpen,
   ]);
+
+  const handleConnectRoom = useCallback(() => {
+    const trimmedUrl = roomWsUrl.trim();
+    if (!trimmedUrl) {
+      setStatusLog('协同不可用：当前是纯静态演示模式，未配置 VITE_BACKEND_WS_URL');
+      return;
+    }
+    manualDisconnectRef.current = false;
+    const client = ensureRoomClient();
+    maxSyncedMetaRef.current.clear();
+    connectedRoomKeyRef.current = `${trimmedUrl}::${roomName}`;
+    client.connect(trimmedUrl, roomName);
+    setRoomModalOpen(false);
+  }, [ensureRoomClient, roomWsUrl, roomName, setStatusLog, setRoomModalOpen]);
+
+  const handleDisconnectRoom = useCallback(() => {
+    manualDisconnectRef.current = true;
+    connectedRoomKeyRef.current = '';
+    roomClientRef.current?.disconnect();
+  }, []);
+
+  // 切换房间时解除手动断开标记，允许自动连接到新房间
+  useEffect(() => {
+    manualDisconnectRef.current = false;
+  }, [roomName]);
+
+  // hasBackend() 且当前房间蓝图加载完成后自动连接 WS，切房自动切换
+  useEffect(() => {
+    const trimmedUrl = roomWsUrl.trim();
+    const targetKey = trimmedUrl ? `${trimmedUrl}::${roomName}` : '';
+    if (!autoConnect || !trimmedUrl) {
+      if (connectedRoomKeyRef.current && connectedRoomKeyRef.current !== targetKey) {
+        connectedRoomKeyRef.current = '';
+        roomClientRef.current?.disconnect();
+      }
+      return;
+    }
+    if (manualDisconnectRef.current) return;
+    if (connectedRoomKeyRef.current === targetKey) return;
+    const client = ensureRoomClient();
+    maxSyncedMetaRef.current.clear();
+    connectedRoomKeyRef.current = targetKey;
+    client.connect(trimmedUrl, roomName);
+  }, [autoConnect, roomWsUrl, roomName, ensureRoomClient]);
 
   useEffect(() => {
     return () => {
@@ -340,5 +380,5 @@ export function useRoomCollaboration({
     );
   }, [roomStatus]);
 
-  return { roomClientRef, handleConnectRoom };
+  return { roomClientRef, handleConnectRoom, handleDisconnectRoom };
 }

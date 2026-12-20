@@ -280,6 +280,7 @@ function HybridCanvasWorkspace() {
   );
   const roomNameRef = useRef(roomName);
   roomNameRef.current = roomName;
+  const [loadedRoomName, setLoadedRoomName] = useState<string | null>(null);
   const {
     roomHistory,
     historyLoading,
@@ -473,13 +474,14 @@ function HybridCanvasWorkspace() {
     renderedScriptsRef,
   });
 
-  const { roomClientRef, handleConnectRoom } = useRoomCollaboration({
+  const { roomClientRef, handleConnectRoom, handleDisconnectRoom } = useRoomCollaboration({
     selfCid: SELF_CID,
     base,
     baseRef,
     roomWsUrl,
     roomName,
     roomNameRef,
+    autoConnect: hasBackend() && loadedRoomName === roomName,
     roomStatus,
     setRoomStatus,
     setRoomModalOpen,
@@ -610,6 +612,8 @@ function HybridCanvasWorkspace() {
         }
       } catch {
         // 离线或无后端时保留当前/种子蓝图
+      } finally {
+        if (active) setLoadedRoomName(roomName);
       }
     })();
     return () => {
@@ -968,7 +972,7 @@ function HybridCanvasWorkspace() {
     handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
     handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
     handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
-    handleConnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
+    handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
     setMultiSelectMode, handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
   });
 

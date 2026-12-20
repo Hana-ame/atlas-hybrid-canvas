@@ -1,5 +1,5 @@
 import express from 'express';
-import type { createRoomBlueprintStoreRegistry } from '../storage/fileStore';
+import type { createRoomBlueprintStoreRegistry, listPersistedRooms as listPersistedRoomsFn } from '../storage/fileStore';
 type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/sync/roomPath';
 import type {
@@ -12,6 +12,8 @@ import type { RoomServerHandle } from '../roomServer';
 
 export interface AgentRoutesDeps {
   app: express.Express;
+  DATA_DIR?: string;
+  listPersistedRooms?: typeof listPersistedRoomsFn;
   getRoomServer: () => RoomServerHandle | null;
   roomBlueprintRegistry: RoomBlueprintStoreRegistry;
   getRealClientIp: (req: express.Request) => string;
@@ -31,7 +33,7 @@ export interface AgentRoutesDeps {
 
 export function registerAgentRoutes(deps: AgentRoutesDeps): void {
   const {
-    app, getRoomServer, roomBlueprintRegistry, getRealClientIp,
+    app, DATA_DIR, listPersistedRooms, getRoomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
     requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey,
     agentOps,
@@ -41,7 +43,9 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
   app.get('/api/agent/schema', (_req, res) => {
     res.json({
       ok: true,
+      roomsEndpoint: '/api/agent/rooms',
       inspectEndpoint: '/api/rooms/<roomPath>/agent/state',
+      historyEndpoint: '/api/rooms/<roomPath>/agent/history',
       opsEndpoint: '/api/rooms/<roomPath>/ops',
       defaultOpsEndpoint: '/api/ops',
       authHeader: 'X-Agent-Api-Key',
@@ -49,6 +53,38 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
       tools: getAgentToolSchema(),
     });
   });
+
+  app.get('/api/agent/rooms', requireAgentAuth, asyncHandler(async (_req, res) => {
+    const persisted = listPersistedRooms && DATA_DIR ? await listPersistedRooms(DATA_DIR) : [];
+    const roomServer = getRoomServer();
+    res.json({
+      ok: true,
+      active: roomServer ? roomServer.stats() : { rooms: 0, clients: 0 },
+      persisted,
+    });
+  }));
+
+  const handleAgentHistoryRequest = async (roomPath: string, req: express.Request, res: express.Response) => {
+    const normalizedRoom = normalizeRoomPath(roomPath);
+    const nodeId = typeof req.query.nodeId === 'string' && req.query.nodeId.trim() ? req.query.nodeId.trim() : undefined;
+    const entries = await roomBlueprintRegistry.getStore(normalizedRoom).listHistory(nodeId ? { nodeId } : undefined);
+    res.json({ ok: true, room: normalizedRoom, entries });
+  };
+
+  app.get('/api/agent/history', requireAgentAuth, asyncHandler(async (req, res) => {
+    const requestedRoom = String(req.query.room || req.header('x-room-path') || DEFAULT_ROOM_PATH).trim();
+    await handleAgentHistoryRequest(requestedRoom, req, res);
+  }));
+
+  app.get(/^\/api\/rooms\/(.+)\/agent\/history$/, requireAgentAuth, asyncHandler(async (req, res) => {
+    const raw = (req.params as Record<string, string>)[0] || DEFAULT_ROOM_PATH;
+    const roomPath = safeDecodeRoomParam(raw);
+    if (!roomPath) {
+      res.status(400).json({ ok: false, error: '非法房间路径编码' });
+      return;
+    }
+    await handleAgentHistoryRequest(roomPath, req, res);
+  }));
 
   const handleAgentStateRequest = async (roomPath: string, req: express.Request, res: express.Response) => {
     const normalizedRoom = normalizeRoomPath(roomPath);

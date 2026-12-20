@@ -32,6 +32,7 @@ export const CanvasTopBar: React.FC = () => {
     onRedo,
     onOpenSearch,
     onToggleHistoryDrawer,
+    onOpenRoomsDirectory,
     onOpenRoomModal,
     onOpenSaveModal,
     onZoomIn,
@@ -74,6 +75,7 @@ export const CanvasTopBar: React.FC = () => {
       onToggleDiagnostics={onToggleDiagnostics}
       onToggleTheme={onToggleTheme}
       onToggleHistoryDrawer={onToggleHistoryDrawer}
+      onOpenRoomsDirectory={onOpenRoomsDirectory}
       onOpenRoomModal={onOpenRoomModal}
       onOpenSaveModal={onOpenSaveModal}
     />

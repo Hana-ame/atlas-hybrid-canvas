@@ -60,6 +60,7 @@ export interface CanvasActionsContextValue {
   onRedo: () => void;
   onOpenSearch: () => void;
   onToggleHistoryDrawer: () => void;
+  onOpenRoomsDirectory?: () => void;
   onOpenRoomModal: () => void;
   onOpenSaveModal: () => void;
   onCloseTemplateDrawer: () => void;
