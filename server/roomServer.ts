@@ -604,6 +604,9 @@ export function attachRoomServer(
     const wsGate = authorizeWsUpgrade ?? createDefaultWsUpgradeAuthorizer({ verifyToken });
     const decision = wsGate(req);
     if (!decision.ok) {
+      console.warn(
+        `[RoomServer] WS upgrade rejected (${decision.status}) origin=${String(req.headers.origin || '-')} host=${String(req.headers.host || '-')} xfh=${String(req.headers['x-forwarded-host'] || '-')}`
+      );
       const line = decision.status === 403 ? 'HTTP/1.1 403 Forbidden' : 'HTTP/1.1 401 Unauthorized';
       socket.write(`${line}\r\nConnection: close\r\n\r\n`);
       socket.destroy();

@@ -199,16 +199,6 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
   const authorizeWsUpgrade = (
     req: import('node:http').IncomingMessage
   ): WsUpgradeDecision => {
-    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
-    const origin = String(rawOrigin || '').trim();
-    if (origin) {
-      const host = String(req.headers.host || '').trim();
-      const isSameOrigin = Boolean(host && (origin === `http://${host}` || origin === `https://${host}`));
-      const isAllowedCors = config.corsAllowedOrigins.has(origin);
-      if (!isSameOrigin && !isAllowedCors) {
-        return { ok: false, status: 403 };
-      }
-    }
     const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
     const isTrustedPeer = config.trustProxy && isTrustedProxyPeer(rawSocketIp, config.trustedProxies);
     const clientIp = resolveClientIp({
@@ -218,6 +208,23 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
     });
     if (config.noAuth) {
       return { ok: true, clientIp, readOnly: false, actor: 'no-auth' };
+    }
+    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
+    const origin = String(rawOrigin || '').trim();
+    if (origin) {
+      const host = String(req.headers.host || '').trim();
+      const rawFwdHost = Array.isArray(req.headers['x-forwarded-host'])
+        ? req.headers['x-forwarded-host'][0]
+        : req.headers['x-forwarded-host'];
+      const fwdHost = isTrustedPeer ? String(rawFwdHost || '').split(',')[0].trim() : '';
+      const isSameOrigin = Boolean(
+        (host && (origin === `http://${host}` || origin === `https://${host}`)) ||
+        (fwdHost && (origin === `http://${fwdHost}` || origin === `https://${fwdHost}`))
+      );
+      const isAllowedCors = config.corsAllowedOrigins.has('*') || config.corsAllowedOrigins.has(origin);
+      if (!isSameOrigin && !isAllowedCors) {
+        return { ok: false, status: 403 };
+      }
     }
 
     let targetRoom = 'default';
@@ -723,14 +730,25 @@ export function createDefaultWsUpgradeAuthorizer(opts: {
 } = {}): (req: import('node:http').IncomingMessage) => WsUpgradeDecision {
   const env = opts.env ?? process.env;
   return (req) => {
+    const trustProxy = String(env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' || env.ATLAS_TRUST_PROXY === '1';
+    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
+    const isTrustedPeer = trustProxy && isTrustedProxyPeer(rawSocketIp, parseTrustedProxies(env.ATLAS_TRUSTED_PROXIES));
     const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
     const origin = String(rawOrigin || '').trim();
-    if (origin) {
+    if (origin && !isExplicitNoAuth(env)) {
       const host = String(req.headers.host || '').trim();
+      const rawFwdHost = Array.isArray(req.headers['x-forwarded-host'])
+        ? req.headers['x-forwarded-host'][0]
+        : req.headers['x-forwarded-host'];
+      const fwdHost = isTrustedPeer ? String(rawFwdHost || '').split(',')[0].trim() : '';
       const allowedOrigins = new Set(
         String(env.ATLAS_CORS_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
       );
-      if (!(host && (origin === `http://${host}` || origin === `https://${host}`)) && !allowedOrigins.has(origin)) {
+      const isSameOrigin = Boolean(
+        (host && (origin === `http://${host}` || origin === `https://${host}`)) ||
+        (fwdHost && (origin === `http://${fwdHost}` || origin === `https://${fwdHost}`))
+      );
+      if (!isSameOrigin && !allowedOrigins.has('*') && !allowedOrigins.has(origin)) {
         return { ok: false, status: 403 };
       }
     }
@@ -746,11 +764,9 @@ export function createDefaultWsUpgradeAuthorizer(opts: {
         return { ok: false, status: 401 };
       }
     }
-    const trustProxy = String(env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' || env.ATLAS_TRUST_PROXY === '1';
-    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
     const clientIp = resolveClientIp({
       socketIp: rawSocketIp,
-      trusted: trustProxy && isTrustedProxyPeer(rawSocketIp, parseTrustedProxies(env.ATLAS_TRUSTED_PROXIES)),
+      trusted: isTrustedPeer,
       headers: req.headers as Record<string, unknown>,
     });
     return { ok: true, clientIp };

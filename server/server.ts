@@ -199,7 +199,7 @@ async function startServer() {
 
   app.use((req, res, next) => {
     const origin = String(req.header('origin') || '').trim();
-    if (origin && corsAllowedOrigins.has(origin)) {
+    if (origin && (noAuth || corsAllowedOrigins.has('*') || corsAllowedOrigins.has(origin))) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
