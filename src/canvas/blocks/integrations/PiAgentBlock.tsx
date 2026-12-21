@@ -621,9 +621,9 @@ function PiAgentBlockInner({
             type="button"
             disabled={installingPi}
             onClick={() => void handleInstallPiViaElyfn()}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-600 px-1.5 py-0.5 font-semibold text-white hover:bg-amber-700"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-amber-700"
           >
-            {installingPi ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Download className="h-2.5 w-2.5" />}
+            {installingPi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             elyfn 安装
           </button>
         </div>
@@ -684,7 +684,7 @@ function PiAgentBlockInner({
 
       {/* 极简触发区 */}
       {mode === 'public' ? (
-        <div className="space-y-1">
+        <div className="space-y-2">
           {ports.map((p) => (
             <input
               key={p}
@@ -692,21 +692,21 @@ function PiAgentBlockInner({
               value={inputs[p] ?? ''}
               onChange={(e) => setInputs((prev) => ({ ...prev, [p]: e.target.value }))}
               placeholder={`${p}…`}
-              className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs outline-none"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
             />
           ))}
           <button
             type="button"
             disabled={running}
             onClick={() => void handlePublicRun()}
-            className="inline-flex w-full items-center justify-center gap-1 rounded bg-slate-900 dark:bg-blue-600 py-1 text-xs font-semibold text-white hover:bg-slate-700 dark:hover:bg-blue-500 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-blue-600 px-5 py-3.5 text-base font-bold text-white shadow-md transition hover:bg-slate-700 dark:hover:bg-blue-500 active:scale-[0.99] disabled:opacity-50"
           >
-            {running ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
-            {running ? '运行中…' : '运行'}
+            {running ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
+            {running ? '运行中…' : '启动 Pi Agent'}
           </button>
         </div>
       ) : (
-        <div className="flex gap-1">
+        <div className="flex flex-col gap-2">
           <input
             type="text"
             value={quickPrompt}
@@ -718,25 +718,27 @@ function PiAgentBlockInner({
               }
             }}
             placeholder="快速下发任务（回车启动）…"
-            className="min-w-0 flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs outline-none focus:border-blue-500"
+            className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs outline-none focus:border-blue-500"
           />
           {running ? (
             <button
               type="button"
               onClick={() => void handleAbort()}
-              className="inline-flex shrink-0 items-center rounded bg-rose-600 px-2 text-white hover:bg-rose-700"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-3.5 text-base font-bold text-white shadow-md transition hover:bg-rose-700 active:scale-[0.99]"
               title="中断"
             >
-              <Square className="h-3 w-3" />
+              <Square className="h-5 w-5" />
+              中断 Pi Agent
             </button>
           ) : (
             <button
               type="button"
               onClick={() => void handleAdminRun()}
-              className="inline-flex shrink-0 items-center rounded bg-slate-900 dark:bg-blue-600 px-2 text-white hover:bg-slate-700 dark:hover:bg-blue-500"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-blue-600 px-5 py-3.5 text-base font-bold text-white shadow-md transition hover:bg-slate-700 dark:hover:bg-blue-500 active:scale-[0.99]"
               title="启动任务"
             >
-              <Send className="h-3 w-3" />
+              <Send className="h-5 w-5" />
+              启动 Pi Agent
             </button>
           )}
         </div>

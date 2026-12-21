@@ -402,7 +402,7 @@ function ApiPollerBlockInner({
         onPointerDown={(e) => e.stopPropagation()}
         className="nodrag nopan flex items-center justify-between gap-1.5"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={(e) => {
@@ -412,11 +412,11 @@ function ApiPollerBlockInner({
               onChangeJsonPath(pathDraft.trim());
               onChangeEnabled(!enabled);
             }}
-            className={`inline-flex cursor-pointer items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium text-white transition ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition ${
               enabled ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
             }`}
           >
-            {enabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            {enabled ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             {enabled ? '暂停轮询' : '启动轮询'}
           </button>
 
@@ -429,9 +429,9 @@ function ApiPollerBlockInner({
               onChangeJsonPath(pathDraft.trim());
               void executePollOnce(urlDraft);
             }}
-            className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3 w-3 ${isFetching ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
             立即抓取
           </button>
         </div>
