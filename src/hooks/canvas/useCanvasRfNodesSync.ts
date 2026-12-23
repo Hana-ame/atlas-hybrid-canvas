@@ -45,15 +45,7 @@ export interface UseCanvasRfNodesSyncOptions {
   pushHistory: () => void;
   commitInteractiveNodePatches: (patches: Record<string, LocalNodePatch>) => void;
   handleRunButton: WidgetNodeData['onRunButton'];
-  handleRunScriptClick: WidgetNodeData['onRunScriptClick'];
-  handleScriptInputChange: WidgetNodeData['onScriptInputChange'];
-  handleSliderChange: WidgetNodeData['onSliderChange'];
-  handleSliderCommit: WidgetNodeData['onSliderCommit'];
-  handlePad2DChange: WidgetNodeData['onPad2DChange'];
-  handlePad2DCommit: WidgetNodeData['onPad2DCommit'];
-  handleImageButtonTrigger: WidgetNodeData['onImageButtonTrigger'];
-  handleBatchUpdateRuntimeVars: WidgetNodeData['onBatchUpdateVars'];
-  handleScriptInputSubmit: WidgetNodeData['onScriptInputSubmit'];
+  nodeActions: NonNullable<WidgetNodeData['nodeActions']>;
   handleToggleLock: WidgetNodeData['onToggleLock'];
   handleToggleDataLock?: WidgetNodeData['onToggleDataLock'];
   handleResetNodeLocal: WidgetNodeData['onResetLocal'];
@@ -94,15 +86,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
     pushHistory,
     commitInteractiveNodePatches,
     handleRunButton,
-    handleRunScriptClick,
-    handleScriptInputChange,
-    handleSliderChange,
-    handleSliderCommit,
-    handlePad2DChange,
-    handlePad2DCommit,
-    handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars,
-    handleScriptInputSubmit,
+    nodeActions,
     handleToggleLock,
     handleToggleDataLock,
     handleResetNodeLocal,
@@ -208,15 +192,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
             entity,
             zoneAccess,
             onRunButton: handleRunButton,
-            onRunScriptClick: handleRunScriptClick,
-            onScriptInputChange: handleScriptInputChange,
-            onSliderChange: handleSliderChange,
-            onSliderCommit: handleSliderCommit,
-            onPad2DChange: handlePad2DChange,
-            onPad2DCommit: handlePad2DCommit,
-            onImageButtonTrigger: handleImageButtonTrigger,
-            onBatchUpdateVars: handleBatchUpdateRuntimeVars,
-            onScriptInputSubmit: handleScriptInputSubmit,
+            nodeActions,
             onToggleLock: handleToggleLock,
             onToggleDataLock: handleToggleDataLock,
             onResetLocal: handleResetNodeLocal,
@@ -248,15 +224,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
     effectiveAnnotations,
     annotationEditMode,
     handleRunButton,
-    handleRunScriptClick,
-    handleScriptInputChange,
-    handleSliderChange,
-    handleSliderCommit,
-    handlePad2DChange,
-    handlePad2DCommit,
-    handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars,
-    handleScriptInputSubmit,
+    nodeActions,
     handleToggleLock,
     handleToggleDataLock,
     handleResetNodeLocal,

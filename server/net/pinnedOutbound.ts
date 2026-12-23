@@ -20,6 +20,17 @@ export interface PinnedOutboundOptions {
   body?: Uint8Array;
   maxBytes: number;
   timeoutMs?: number;
+  /** 仅限运维显式配置的环境变量上游（如 ATLAS_PI_UPSTREAM）；仍严格拦截云元数据与链路本地地址 */
+  allowPrivateNetwork?: boolean;
+}
+
+function isMetadataOrLinkLocalIP(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!ip) return true;
+  if (ip.startsWith('169.254.') || ip.startsWith('0.')) return true;
+  if (ip === '::' || ip.startsWith('fe80:') || ip.startsWith('fd00:ec2:')) return true;
+  if (ip.startsWith('::ffff:169.254.') || ip.startsWith('::ffff:0.')) return true;
+  return false;
 }
 
 export type PinnedOutboundResult =
@@ -38,7 +49,10 @@ export async function pinnedOutboundRequest(
   } catch {
     return { ok: false, kind: 'dns_failed', error: '目标域名解析失败' };
   }
-  if (records.length === 0 || records.some((r) => isPrivateOrReservedIP(r.address))) {
+  const isBlocked = opts.allowPrivateNetwork
+    ? (addr: string) => isMetadataOrLinkLocalIP(addr)
+    : (addr: string) => isPrivateOrReservedIP(addr);
+  if (records.length === 0 || records.some((r) => isBlocked(r.address))) {
     return {
       ok: false,
       kind: 'dns_blocked',

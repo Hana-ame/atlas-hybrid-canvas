@@ -77,6 +77,7 @@ export interface ContentButtonBlock {
   variant?: 'primary' | 'secondary' | 'success' | 'danger';
   width?: number;
   height?: number;
+  icon?: 'play' | 'globe';
   disabled?: boolean;
 }
 
@@ -288,7 +289,14 @@ export type ContentLeafBlock =
   | ContentPiAgentBlock
   | ContentPluginBlock
   | ContentMailboxBlock;
-export type ContentFlowItem = ContentLeafBlock | ContentLeafBlock[];
+export interface ContentCustomBlock {
+  type: string;
+  id?: string;
+  [key: string]: unknown;
+}
+
+export type AnyContentBlock = ContentLeafBlock | ContentCustomBlock;
+export type ContentFlowItem = AnyContentBlock | AnyContentBlock[];
 
 export interface BlueprintNode {
   id: string;
@@ -309,6 +317,8 @@ export interface BlueprintNode {
   /** 临时悬空连线插头节点标记（不参与业务计算，插回真实端口后自动清理） */
   danglingPlug?: boolean;
   defaultVars: Record<string, unknown>;
+  /** Card-Native 状态机顶层 CRDT 字段（与 defaultVars 正交，避免 LWW 覆盖） */
+  workflow?: Record<string, unknown>;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];

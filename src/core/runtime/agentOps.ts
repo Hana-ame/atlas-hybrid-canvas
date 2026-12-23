@@ -40,7 +40,8 @@ import {
   type UpdateAnnotationOp,
   type UpdateWidgetOp,
 } from '../boundarySchemas';
-import { isSafeImageUrl, isSafePdfUrl, isSafePollUrl, isSafeVideoUrl } from '../net/blockUrlSafety';
+import { isSafeImageUrl } from '../net/blockUrlSafety';
+import { listRegisteredControlContractTypes, validateControlBlocks } from './controlContractRegistry';
 import { sanitizeControlPoints } from '../graph/edgePath';
 import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateSingleEdgePerPort, type RectBox } from './agentOpsSupport';
 
@@ -125,80 +126,8 @@ export interface AgentBlueprintSummary {
 
 const MAX_OPS_PER_BATCH = 50;
 
-function validateLeafBlockSafety(block: unknown): string | null {
-  if (!block || typeof block !== 'object') return 'blocks 中包含非法元素';
-  const b = block as Record<string, unknown>;
-  switch (b.type) {
-    case 'image':
-      if (typeof b.url === 'string' && b.url.trim() && !isSafeImageUrl(b.url)) {
-        return `image 积木包含不安全的 url：${b.url}`;
-      }
-      break;
-    case 'video':
-      if (typeof b.url === 'string' && b.url.trim() && !isSafeVideoUrl(b.url)) {
-        return `video 积木包含不安全的 url：${b.url}`;
-      }
-      if (typeof b.poster === 'string' && b.poster.trim() && !isSafeImageUrl(b.poster)) {
-        return `video 积木包含不安全的 poster：${b.poster}`;
-      }
-      break;
-    case 'pdf':
-      if (typeof b.url === 'string' && b.url.trim() && !isSafePdfUrl(b.url)) {
-        return `pdf 积木包含不安全的 url：${b.url}`;
-      }
-      break;
-    case 'api_poller':
-      if (typeof b.url === 'string' && b.url.trim() && !isSafePollUrl(b.url)) {
-        return `api_poller 积木包含不安全的 url：${b.url}`;
-      }
-      break;
-    case 'git_gateway':
-    case 'pi_agent':
-      if (typeof b.baseUrl === 'string' && b.baseUrl.trim() && !isSafePollUrl(b.baseUrl)) {
-        return `${String(b.type)} 积木包含不安全的 baseUrl：${b.baseUrl}`;
-      }
-      break;
-    case 'plugin': {
-      if (typeof b.baseUrl === 'string' && b.baseUrl.trim() && !isSafePollUrl(b.baseUrl)) {
-        return `plugin 积木包含不安全的 baseUrl：${b.baseUrl}`;
-      }
-      if (typeof b.entryUrl === 'string' && b.entryUrl.trim()) {
-        const entry = b.entryUrl.trim();
-        const isSafeSameOriginPath = entry.startsWith('/') && !entry.startsWith('//');
-        const isBlobUrl = entry.toLowerCase().startsWith('blob:');
-        if (!isSafeSameOriginPath && !isBlobUrl) {
-          return `plugin 积木包含不安全的 entryUrl（仅允许同源路径或 blob:）：${b.entryUrl}`;
-        }
-      }
-      break;
-    }
-    case 'image_button':
-      for (const field of ['offImage', 'onImage', 'hoverImage', 'clickImage']) {
-        const v = b[field];
-        if (typeof v === 'string' && v.trim() && !isSafeImageUrl(v)) {
-          return `image_button 积木包含不安全的 ${field}：${v}`;
-        }
-      }
-      break;
-    default:
-      break;
-  }
-  return null;
-}
-
 function validateBlocksSafety(blocks: unknown[]): string | null {
-  for (const item of blocks) {
-    if (Array.isArray(item)) {
-      for (const sub of item) {
-        const err = validateLeafBlockSafety(sub);
-        if (err) return err;
-      }
-    } else {
-      const err = validateLeafBlockSafety(item);
-      if (err) return err;
-    }
-  }
-  return null;
+  return validateControlBlocks(blocks);
 }
 
 function validateButtonsSafety(_buttons: unknown[]): string | null {
@@ -817,12 +746,12 @@ export function getAgentToolSchema() {
                 },
                 inputPorts: {
                   type: 'array',
-                  description: '控件输入端口定义 [{id, label?}]；省略时默认 ["in-1"]，传 [] 表示无输入端口（适合纯展示/主机卡片）',
+                  description: '控件输入端口定义 [{id, label?}]，默认 ["in-1"]；connect_edge 的 targetHandle 需与之匹配',
                   items: portItemSchema,
                 },
                 outputPorts: {
                   type: 'array',
-                  description: '控件输出端口定义 [{id, label?}]；省略时默认 ["out-1"]，传 [] 表示无输出端口（适合纯展示/主机卡片）',
+                  description: '控件输出端口定义 [{id, label?}]，默认 ["out-1"]；connect_edge 的 sourceHandle 需与之匹配',
                   items: portItemSchema,
                 },
                 kind: { type: 'string', enum: ['text', 'image'], description: '背景注释类型：text（文本框/分组框）或 image（等比插图）' },
@@ -846,7 +775,7 @@ export function getAgentToolSchema() {
                 blocks: {
                   type: 'array',
                   description:
-                    '结构化内容积木（自动写入 defaultVars.contents，无需手写 script）。每项可为单个积木对象或水平并排数组 [blockA, blockB]；支持 type: text | button | input | textarea | slider | pad2d | image | video | pdf | api_poller | image_button | git_gateway | pi_agent | plugin | mailbox。',
+                    `结构化内容积木（自动写入 defaultVars.contents，无需手写 script）。每项可为单个积木对象或水平并排数组 [blockA, blockB]；当前已注册的 Cordis 控件 type: ${listRegisteredControlContractTypes().join(' | ')}（同时放行房间级自定义 Cordis 控件）。`,
                   items: {
                     description: '单个 ContentLeafBlock 对象或同一行的 ContentLeafBlock[] 数组',
                   },

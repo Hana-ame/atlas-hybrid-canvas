@@ -5,7 +5,7 @@
  * 与 `scriptSandbox.ts` 共用同一份控件运行时协议（`vars`/`on`/`onChange`/`emit`/`widgets`/`edges`/`canvas`）。
  */
 
-import type { SandboxExecutionResult } from '../scriptSandbox';
+import type { SandboxExecutionResult } from './scriptSandboxTypes';
 
 function normalizeResult(
   data: Partial<SandboxExecutionResult> | null | undefined,

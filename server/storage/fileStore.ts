@@ -7,14 +7,11 @@
  * - 所有磁盘读盘均经 `boundarySchemas.ts` 集中校验，绝不裸做 `JSON.parse(...) as T`。
  */
 
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { BlueprintStore } from '../../src/core/net/apiCore';
 import type { RoomPath } from '../../src/core/types';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../../src/core/sync/roomPath';
 import {
-  isPlainRecord,
   parsePersistedBlueprintFile,
   parsePersistedHistoryList,
   type PersistedBlueprintFile,
@@ -22,17 +19,15 @@ import {
   type RoomHistoryEntry,
   type RoomHistoryMeta,
 } from '../../src/core/boundarySchemas';
+import {
+  atomicWriteJson,
+  extractNodeFromBlueprint,
+  roomPathToFileKey,
+  summarizeNodeDiff,
+} from './storageUtils';
+import type { RoomBlueprintStore } from './storageTypes';
 
 export type { RoomHistoryAction, RoomHistoryEntry, RoomHistoryMeta };
-
-async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
-  const dir = path.dirname(filePath);
-  await fs.mkdir(dir, { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
-  const payload = JSON.stringify(data, null, 2);
-  await fs.writeFile(tmpPath, payload, 'utf8');
-  await fs.rename(tmpPath, filePath);
-}
 
 async function safeReadUnknownJson(filePath: string): Promise<unknown> {
   try {
@@ -43,80 +38,10 @@ async function safeReadUnknownJson(filePath: string): Promise<unknown> {
   }
 }
 
-/**
- * 将已通过 `normalizeRoomPath()` 清洗的 `RoomPath` 映射为防碰撞的安全文件名：
- * - 单段纯 `[a-zA-Z0-9_-]` 保持直观原名（向后兼容老房间快照）；
- * - 含斜杠、中文或特殊字符时附加 8 位 SHA-256 摘要，避免 `team/design` 与 `team_design` 碰撞。
- */
-export function roomPathToFileKey(roomPath: RoomPath): string {
-  if (/^[a-zA-Z0-9_-]{1,80}$/.test(roomPath)) {
-    return roomPath;
-  }
-  const slug = roomPath
-    .replace(/\//g, '__')
-    .replace(/[^a-zA-Z0-9_-]/g, '_')
-    .slice(0, 64) || 'room';
-  const hash = crypto.createHash('sha256').update(roomPath).digest('hex').slice(0, 8);
-  return `${slug}__${hash}`;
-}
-
-export interface RoomBlueprintStore extends BlueprintStore {
-  hasInFlightWrites?: () => boolean;
-  recordHistory: (
-    action: RoomHistoryAction,
-    opts?: { actor?: string; summary?: string; blueprint?: unknown }
-  ) => Promise<RoomHistoryMeta | null>;
-  listHistory: (opts?: { nodeId?: string }) => Promise<RoomHistoryMeta[]>;
-  rollbackToVersion: (
-    version: number,
-    actor?: string
-  ) => Promise<{ ok: boolean; revision: number; blueprint: unknown; entry?: RoomHistoryMeta; error?: string }>;
-}
+export { roomPathToFileKey };
+export type { RoomBlueprintStore };
 
 const MAX_HISTORY_ENTRIES = 50;
-
-function extractSnapshotNode(blueprint: unknown, nodeId: string): Record<string, unknown> | null {
-  if (!isPlainRecord(blueprint)) return null;
-  const nodes = blueprint.nodes;
-  if (!isPlainRecord(nodes)) return null;
-  const node = nodes[nodeId];
-  return isPlainRecord(node) ? node : null;
-}
-
-function summarizeNodeDiff(
-  prevNode: Record<string, unknown> | null,
-  curNode: Record<string, unknown> | null
-): string | null {
-  if (!prevNode && !curNode) return null;
-  if (!prevNode && curNode) {
-    const title = typeof curNode.title === 'string' && curNode.title.trim() ? `「${curNode.title.trim()}」` : '';
-    return `创建控件${title}`;
-  }
-  if (prevNode && !curNode) {
-    return '删除控件';
-  }
-  if (!prevNode || !curNode) return null;
-  if (JSON.stringify(prevNode) === JSON.stringify(curNode)) return null;
-
-  const p = prevNode;
-  const c = curNode;
-  const changed: string[] = [];
-  if (p.title !== c.title) changed.push('标题');
-  if (p.body !== c.body) changed.push('正文');
-  if (p.x !== c.x || p.y !== c.y || p.width !== c.width || p.height !== c.height) changed.push('位置/尺寸');
-  if (JSON.stringify(p.defaultVars ?? {}) !== JSON.stringify(c.defaultVars ?? {})) changed.push('变量');
-  if (JSON.stringify(p.buttons ?? []) !== JSON.stringify(c.buttons ?? [])) changed.push('按钮');
-  if (p.script !== c.script) changed.push('脚本');
-  if (p.locked !== c.locked) changed.push('锁定');
-  if (p.color !== c.color || p.category !== c.category) changed.push('外观');
-  if (
-    JSON.stringify(p.inputPorts ?? []) !== JSON.stringify(c.inputPorts ?? []) ||
-    JSON.stringify(p.outputPorts ?? []) !== JSON.stringify(c.outputPorts ?? [])
-  ) {
-    changed.push('端口');
-  }
-  return changed.length > 0 ? `修改：${changed.join('、')}` : '更新控件属性';
-}
 
 function createSingleFileBlueprintStore(filePath: string, roomPath: RoomPath): RoomBlueprintStore {
   const historyPath = filePath.replace(/\.json$/i, '.history.json');
@@ -298,7 +223,7 @@ function createSingleFileBlueprintStore(filePath: string, roomPath: RoomPath): R
       const filtered: RoomHistoryMeta[] = [];
       let prevNode: Record<string, unknown> | null = null;
       for (const entry of historyEntries) {
-        const curNode = extractSnapshotNode(entry.blueprint, targetNodeId);
+        const curNode = extractNodeFromBlueprint(entry.blueprint, targetNodeId);
         const diffSummary = summarizeNodeDiff(prevNode, curNode);
         if (diffSummary !== null) {
           filtered.push({

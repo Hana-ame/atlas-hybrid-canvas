@@ -1,5 +1,5 @@
 import { isSafeImageUrl } from '../../core/media/mediaHelper';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { buildEdgeRuntimeSnapshots, buildPeerWidgetSnapshots, computeSemanticPropagation } from '../../core/graph/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
@@ -20,6 +20,7 @@ import {
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
 import { useWidgetButtonRunner, type ExecuteUnifiedWidgetScriptFn } from './useWidgetButtonRunner';
 import { useWidgetLiveInteractions } from './useWidgetLiveInteractions';
+import type { CanvasNodeActions } from '../../core/runtime/canvasNodeActions';
 
 export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
   const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, threeRingBounds, validateConnectionByWidgetsRef } = ctx;
@@ -488,13 +489,8 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
   executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;
 
   const {
-    handleScriptInputChange,
-    handleSliderChange,
-    handleSliderCommit,
-    handlePad2DChange,
-    handlePad2DCommit,
-    handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars,
+    setVarsLive,
+    commitVars,
     handleScriptInputSubmit,
     commitInteractiveNodePatches,
     handleToggleLock,
@@ -503,5 +499,15 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     handleResetNodeLocal,
   } = useWidgetLiveInteractions(ctx, executeUnifiedWidgetScript);
 
-  return { handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches };
+  const nodeActions = useMemo<CanvasNodeActions>(
+    () => ({
+      setVarsLive,
+      commitVars,
+      triggerClick: handleRunScriptClick,
+      submitInput: handleScriptInputSubmit,
+    }),
+    [setVarsLive, commitVars, handleRunScriptClick, handleScriptInputSubmit]
+  );
+
+  return { handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches };
 }

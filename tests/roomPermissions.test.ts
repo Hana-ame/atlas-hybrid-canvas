@@ -124,6 +124,7 @@ test('per-member distinct HttpOnly Cookies, room ACL isolation, revocation & gue
   const child = spawn(process.execPath, [path.resolve('dist-server/server.mjs')], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       ATLAS_HOST: '127.0.0.1',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDir,

@@ -7,17 +7,19 @@
  * - 当 entity.script 产出 vars.contents 时，自动切换为声明式流式 UI（文本、按钮、原生输入框与水平行）。
  */
 
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { Copy, Globe, History, Loader2, Lock, Pin, PinOff, Play, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
+import { Copy, History, Lock, Pin, PinOff, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary, SmartNodeResizer, WidgetHistoryPopover } from './widgetNodeChrome';
+import { CardWorkflowBar } from './CardWorkflowBar';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
 import { DEFAULT_INPUT_PORTS, DEFAULT_OUTPUT_PORTS } from '../core/graph/edgePath';
-import { IMMERSIVE_BLOCK_TYPES, renderContentBlock } from './contentBlockRegistry';
+import { getContentBlockRegistryVersion, isImmersiveContentBlock, renderContentBlock, subscribeContentBlocks } from './contentBlockRegistry';
 import type { RoomHistoryEntryItem } from '../core/types';
+import { getActiveCanvasNodeActions, type CanvasNodeActions } from '../core/runtime/canvasNodeActions';
 import type {
+  AnyContentBlock,
   ContentFlowItem,
-  ContentLeafBlock,
   EffectiveBlueprintNode,
   WidgetButtonSpec,
 } from '../core/types';
@@ -25,15 +27,8 @@ import type {
 export interface WidgetNodeData extends Record<string, unknown> {
   entity: EffectiveBlueprintNode;
   onRunButton: (nodeId: string, btn: WidgetButtonSpec) => void;
-  onRunScriptClick: (nodeId: string, buttonId: string) => void;
-  onScriptInputChange: (nodeId: string, bindKey: string, value: string) => void;
-  onSliderChange?: (nodeId: string, bindKey: string, value: number) => void;
-  onSliderCommit?: (nodeId: string, bindKey: string, value: number) => void;
-  onPad2DChange?: (nodeId: string, bindX: string, x: number, bindY: string, y: number) => void;
-  onPad2DCommit?: (nodeId: string, bindX: string, x: number, bindY: string, y: number) => void;
-  onImageButtonTrigger?: (nodeId: string, buttonId: string, bindKey: string, nextIsOn: boolean, toggle: boolean) => void;
-  onBatchUpdateVars?: (nodeId: string, patch: Record<string, unknown>, notifyDownstream?: boolean) => void;
-  onScriptInputSubmit: (nodeId: string, inputId: string, value: string) => void;
+  /** 统一画布节点交互动作服务（与 Cordis `canvas.nodeActions` 同源） */
+  nodeActions?: CanvasNodeActions;
   onToggleLock: (nodeId: string) => void;
   onToggleDataLock?: (nodeId: string) => void;
   onResetLocal: (nodeId: string) => void;
@@ -62,26 +57,11 @@ export function computeHorizontalDragScrollLeft(
   return Math.max(0, startScrollLeft - (currentX - startX));
 }
 
-const VARIANT_CLASSES: Record<string, string> = {
-  primary: 'bg-slate-900 text-white hover:bg-slate-700',
-  secondary: 'bg-slate-100 text-slate-800 hover:bg-slate-200 border border-slate-200',
-  success: 'bg-emerald-700 text-white hover:bg-emerald-800',
-  danger: 'bg-rose-700 text-white hover:bg-rose-800',
-};
-
 function WidgetNodeInner({ data, selected }: NodeProps) {
   const {
     entity,
     onRunButton,
-    onRunScriptClick,
-    onScriptInputChange,
-    onSliderChange,
-    onSliderCommit,
-    onPad2DChange,
-    onPad2DCommit,
-    onImageButtonTrigger,
-    onBatchUpdateVars,
-    onScriptInputSubmit,
+    nodeActions,
     onToggleLock,
     onToggleDataLock,
     onResetLocal,
@@ -143,31 +123,26 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
     }
   }, [selected]);
 
+  // 订阅 Cordis 控件注册表变更：房间级 Cordis 插件动态挂载/覆盖/卸载控件时即时刷新节点渲染
+  useSyncExternalStore(subscribeContentBlocks, getContentBlockRegistryVersion, getContentBlockRegistryVersion);
+
   const rawContents = entity.effectiveVars?.contents;
   const flowItems: ContentFlowItem[] = Array.isArray(rawContents) ? (rawContents as ContentFlowItem[]) : [];
   const hasScriptContents = flowItems.length > 0;
   const isImmersiveMedia =
     flowItems.length === 1 &&
     !Array.isArray(flowItems[0]) &&
-    Boolean(flowItems[0]?.type && IMMERSIVE_BLOCK_TYPES.has(flowItems[0].type));
+    Boolean(flowItems[0]?.type && isImmersiveContentBlock(flowItems[0].type));
   const varEntries = Object.entries(entity.effectiveVars || {}).filter(([k]) => !RESERVED_WIDGET_PROP_VARS.has(k));
 
-  const renderLeafBlock = (block: ContentLeafBlock, idx: number, inRow: boolean) =>
+  const renderLeafBlock = (block: AnyContentBlock, idx: number, inRow: boolean) =>
     renderContentBlock(block, {
       entity,
       idx,
       inRow,
       busyButtonKey,
       mediaActive,
-      onRunScriptClick,
-      onScriptInputChange,
-      onSliderChange,
-      onSliderCommit,
-      onPad2DChange,
-      onPad2DCommit,
-      onImageButtonTrigger,
-      onBatchUpdateVars,
-      onScriptInputSubmit,
+      actions: nodeActions,
     });
 
   return (
@@ -226,7 +201,6 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
       {inputPorts.map((port, idx) => {
         const topPct = `${((idx + 1) / (inputPorts.length + 1)) * 100}%`;
-        const showHandle = Boolean(selected) || hoverHighlightRole === 'self';
         return (
           <div key={port.id} className="pointer-events-none">
             <Handle
@@ -235,7 +209,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               position={Position.Left}
               title={port.label || port.id}
               style={{ top: topPct }}
-              className={`pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-[transform,opacity] duration-150 hover:!scale-125 hover:!bg-sky-400 ${showHandle ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-transform hover:!scale-125 hover:!bg-sky-400"
             />
             {port.label && (
               <span
@@ -251,7 +225,6 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
       {outputPorts.map((port, idx) => {
         const topPct = `${((idx + 1) / (outputPorts.length + 1)) * 100}%`;
-        const showHandle = Boolean(selected) || hoverHighlightRole === 'self';
         return (
           <div key={port.id} className="pointer-events-none">
             <Handle
@@ -260,7 +233,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               position={Position.Right}
               title={port.label || port.id}
               style={{ top: topPct }}
-              className={`pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-[transform,opacity] duration-150 hover:!scale-125 hover:!bg-teal-400 ${showHandle ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-transform hover:!scale-125 hover:!bg-teal-400"
             />
             {port.label && (
               <span
@@ -559,33 +532,28 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
             {entity.buttons && entity.buttons.length > 0 && (
               <div className="flex shrink-0 flex-wrap gap-1.5">
-                {entity.buttons.map((btn) => {
-                  const btnKey = `${entity.id}:${btn.id}`;
-                  const isBusy = busyButtonKey === btnKey;
-                  const cls = VARIANT_CLASSES[btn.variant ?? 'primary'] ?? VARIANT_CLASSES.primary;
-                  return (
-                    <button
-                      key={btn.id}
-                      type="button"
-                      disabled={isBusy}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRunButton(entity.id, btn);
-                      }}
-                      className={`nodrag nopan inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium disabled:opacity-50 ${cls}`}
-                    >
-                      {isBusy ? (
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                      ) : btn.actionType === 'proxy_http' ? (
-                        <Globe className="h-3 w-3 shrink-0" />
-                      ) : (
-                        <Play className="h-3 w-3 shrink-0" />
-                      )}
-                      {btn.label}
-                    </button>
-                  );
-                })}
+                {entity.buttons.map((btn, btnIdx) =>
+                  renderContentBlock(
+                    {
+                      type: 'button',
+                      id: btn.id,
+                      label: btn.label,
+                      variant: btn.variant,
+                      icon: btn.actionType === 'proxy_http' ? 'globe' : 'play',
+                    },
+                    {
+                      entity,
+                      idx: btnIdx,
+                      inRow: false,
+                      busyButtonKey,
+                      mediaActive,
+                      actions: {
+                        ...(nodeActions ?? getActiveCanvasNodeActions()),
+                        triggerClick: (nodeId) => onRunButton(nodeId, btn),
+                      },
+                    }
+                  )
+                )}
               </div>
             )}
 
@@ -663,6 +631,9 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
           )}
         </div>
       )}
+
+      {/* Card-Native 顶层工作流状态条（静态卡片默认隐藏，受 Zone ACL canRun 约束） */}
+      <CardWorkflowBar entity={entity} canRun={canZoneRun} />
 
       {/* 控件级版本历史浮窗（常驻 History 按钮触发，锚定在卡片右侧） */}
       <WidgetHistoryPopover

@@ -217,6 +217,30 @@ function normalizeMemberInput(raw: unknown): RoomMemberRecord | null {
   };
 }
 
+export interface RoomMemberPersistenceSink {
+  listMembers(): Promise<Array<{
+    memberId: string;
+    name: string;
+    role: RoomRole;
+    rooms: string[];
+    keyHash: string;
+    tokenVersion: number;
+    revoked: boolean;
+    createdAt: string;
+  }>>;
+  putMember(member: {
+    memberId: string;
+    name: string;
+    role: RoomRole;
+    rooms: string[];
+    keyHash: string;
+    tokenVersion: number;
+    revoked: boolean;
+    createdAt: string;
+  }): Promise<void>;
+  deleteMember(memberId: string): Promise<boolean>;
+}
+
 export interface RoomPermissionRegistry {
   hasConfiguredMembers(): boolean;
   authenticateKey(providedKey: string): RoomMemberRecord | null;
@@ -233,11 +257,13 @@ export interface RoomPermissionRegistry {
   }): { member: RoomMemberRecord; generatedKey?: string };
   revokeMember(memberId: string, opts?: { disable?: boolean }): RoomMemberRecord | null;
   deleteMember(memberId: string): boolean;
+  hydrateFromStore(): Promise<void>;
 }
 
 export function createRoomPermissionRegistry(opts: {
   initialMembersJson?: string;
   dataDir?: string;
+  memberStore?: RoomMemberPersistenceSink;
 } = {}): RoomPermissionRegistry {
   const members = new Map<string, RoomMemberRecord>();
   const persistPath = opts.dataDir ? path.join(opts.dataDir, 'room-members.json') : '';
@@ -266,7 +292,24 @@ export function createRoomPermissionRegistry(opts: {
     }
   }
 
+  const syncMemberToStore = (rec: RoomMemberRecord) => {
+    if (!opts.memberStore) return;
+    void opts.memberStore.putMember({
+      memberId: rec.memberId,
+      name: rec.name,
+      role: rec.role,
+      rooms: [...rec.rooms],
+      keyHash: rec.key,
+      tokenVersion: rec.tokenVersion,
+      revoked: Boolean(rec.disabled),
+      createdAt: new Date().toISOString(),
+    }).catch((err) => {
+      console.warn('[atlas] Failed to persist member to unified store:', err instanceof Error ? err.message : String(err));
+    });
+  };
+
   const persist = () => {
+    if (opts.memberStore) return;
     if (!persistPath) return;
     fs.mkdirSync(path.dirname(persistPath), { recursive: true });
     const tmp = `${persistPath}.tmp-${process.pid}-${Date.now()}`;
@@ -348,6 +391,7 @@ export function createRoomPermissionRegistry(opts: {
         tokenVersion: existing ? existing.tokenVersion : 1,
       };
       members.set(memberId, record);
+      syncMemberToStore(record);
       persist();
       return { member: record, generatedKey };
     },
@@ -360,13 +404,39 @@ export function createRoomPermissionRegistry(opts: {
         disabled: revokeOpts?.disable !== undefined ? Boolean(revokeOpts.disable) : existing.disabled,
       };
       members.set(updated.memberId, updated);
+      syncMemberToStore(updated);
       persist();
       return updated;
     },
     deleteMember(memberId: string): boolean {
-      const deleted = members.delete(String(memberId || '').trim());
-      if (deleted) persist();
+      const id = String(memberId || '').trim();
+      const deleted = members.delete(id);
+      if (deleted) {
+        if (opts.memberStore) {
+          void opts.memberStore.deleteMember(id).catch((err) => {
+            console.warn('[atlas] Failed to delete member from unified store:', err instanceof Error ? err.message : String(err));
+          });
+        }
+        persist();
+      }
       return deleted;
+    },
+    async hydrateFromStore(): Promise<void> {
+      if (!opts.memberStore) return;
+      const stored = await opts.memberStore.listMembers();
+      for (const s of stored) {
+        if (!s.memberId || !s.keyHash) continue;
+        if (members.has(s.memberId)) continue;
+        members.set(s.memberId, {
+          memberId: s.memberId,
+          name: s.name || s.memberId,
+          key: s.keyHash,
+          role: s.role === 'admin' || s.role === 'guest' ? s.role : 'member',
+          rooms: Array.isArray(s.rooms) ? [...s.rooms] : [],
+          disabled: Boolean(s.revoked),
+          tokenVersion: Math.max(1, Math.floor(s.tokenVersion || 1)),
+        });
+      }
     },
   };
 }

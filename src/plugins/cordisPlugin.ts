@@ -573,7 +573,7 @@ export class RoomCordisManager {
 
 export interface CordisCanvasPluginConfig {
   /** 可选注入 Canvas 的动态块注册表，供 dsh-* 插件注册画布卡片 */
-  registerContentBlock?: (type: string, renderer: unknown) => Disposer;
+  registerContentBlock?: (type: string, renderer: unknown, options?: { immersive?: boolean }) => Disposer;
 }
 
 export interface CordisRuntimeExports {

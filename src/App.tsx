@@ -15,18 +15,8 @@ import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasN
  * 5. 提供左侧所见即所得拖放模板库、右侧属性脚本编辑器及带 X-Blueprint-Save-Key 鉴权的保存弹窗。
  */
 
-import { DEFAULT_ROOM_PATH, buildBrowserRoomUrl, buildRoomBlueprintPublishUrl, buildRoomBlueprintUrl, buildRoomHistoryUrl, buildRoomRollbackUrl, extractRoomPathFromBrowserLocation } from './core/sync/roomPath';
-import { isSafeImageUrl } from './core/media/mediaHelper';
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from 'react';
+import { DEFAULT_ROOM_PATH, extractRoomPathFromBrowserLocation, normalizeRoomPath } from './core/sync/roomPath';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow,
   MiniMap,
@@ -39,32 +29,12 @@ import {
   useStoreApi,
   type Edge,
   type Node,
-  type NodeChange,
 } from '@xyflow/react';
-import {
-  BookmarkPlus,
-  Copy,
-  Download,
-  KeyRound,
-  Layers,
-  Link2,
-  Moon,
-  RotateCcw,
-  Sun,
-  Trash2,
-  Upload,
-  X,
-  Zap,
-} from 'lucide-react';
-import { AnnotationNode, type AnnotationNodeData } from './canvas/AnnotationNode';
-import { DanglingPlugNode, type DanglingPlugNodeData } from './canvas/DanglingPlugNode';
+import { AnnotationNode } from './canvas/AnnotationNode';
+import { DanglingPlugNode } from './canvas/DanglingPlugNode';
 import { ControllableEdge } from './canvas/ControllableEdge';
-import { areControlPointsEqual, resolveEdgeStrokeDasharray, sanitizeControlPoints } from './core/graph/edgePath';
 import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
-import { NodeInspectorPanel } from './components/NodeInspectorPanel';
-import { EdgeInspectorPanel } from './components/EdgeInspectorPanel';
-import { getReactiveTargetNodeIds } from './core/graph/edgeGraph';
 import { useCanvasShortcuts } from './hooks/canvas/useCanvasShortcuts';
 import { useCanvasToolbarState } from './hooks/canvas/useCanvasToolbarState';
 import { useCanvasUiState } from './hooks/canvas/useCanvasUiState';
@@ -72,16 +42,14 @@ import { useRoomVersionHistory } from './hooks/room/useRoomVersionHistory';
 import { useRoomCollaboration } from './hooks/room/useRoomCollaboration';
 import { useBlueprintIO } from './hooks/script/useBlueprintIO';
 import { useTheme } from './hooks/canvas/useTheme';
-
-// 弹窗与右侧属性面板按需分包，降低首屏主包体积
-// NodeInspectorPanel 已改为同步直载，确保点击设置按钮零延迟响应
-// EdgeInspectorPanel 已改为同步直载
 import type { RoomStatus } from './core/sync/roomClient';
-import { ConnectedFloatingToolbar, LOD_LABELS, toFiniteNum } from './components/CanvasChrome';
 import { DiagnosticsPopover } from './components/CanvasDialogs';
 import { CanvasTopBar } from './components/CanvasTopBar';
+import { BackendModeBanner } from './components/BackendModeBanner';
+import { CanvasMultiSelectBar } from './components/CanvasMultiSelectBar';
+import { subscribeMockRoomBlueprint } from './core/workflow/browserCardRunner';
 import { AtlasMiniMapNode } from './components/AtlasMiniMapNode';
-import { CanvasWorkspaceProvider, type CanvasActionsContextValue, type CanvasUiContextValue } from './components/CanvasWorkspaceContext';
+import { CanvasWorkspaceProvider } from './components/CanvasWorkspaceContext';
 import { CanvasSideDrawers } from './components/CanvasSideDrawers';
 import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
 import { buildReactFlowEdges, computeNodeHoverHighlight, getNodeHoverRole } from './core/graph/rfEdgeBuilder';
@@ -92,38 +60,24 @@ import { useTemplateInstantiation } from './hooks/script/useTemplateInstantiatio
 import { useRoomUrlSync } from './hooks/room/useRoomUrlSync';
 import { ChunkManager } from './core/graph/chunkManager';
 import { ChunkTileCache } from './core/graph/chunkTileCache';
-import { computeThreeRingBounds, filterVisibleEdges, isBoxIntersecting } from './core/graph/viewportCulling';
+import { computeThreeRingBounds } from './core/graph/viewportCulling';
 import {
-  applyNodePatchesToBase,
-  applyNodePatchesToOverlay,
   createEmptyOverlay,
   flushLocalOverlaySave,
   loadLocalOverlay,
-  pickLocalNodePatch,
   resolveEffectiveAnnotations,
   resolveEffectiveNodes,
 } from './core/sync/layeredStore';
-import {
-  type EdgeSnapshot,
-  type PeerWidgetSnapshot,
-  type ScriptTriggerEvent,
-} from './core/scriptSandbox';
 import { useBlueprintHistory } from './hooks/script/useBlueprintHistory';
 import { useOverlaySync } from './hooks/room/useOverlaySync';
 import { proxyHeaders, waitForAuthSessionReady } from './core/net/apiClient';
-import { executeHttpButtonAction } from './core/net/httpButton';
 import { defaultRoomWsUrl, getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from './core/runtime/runtimeConfig';
 import { syncActiveRoomCordisAsync } from './plugins/cordisPlugin';
+import { bindCordisNodeActions } from './plugins/cordisBootstrap';
 import { canvasStore } from './store/canvasStore';
 import { createDefaultRoomTransport } from './core/sync/roomTransport';
-import { normalizeRoomPath } from './core/sync/roomPath';
-import { createSeedBlueprint, spawnStressChunks } from './core/templates/seedBlueprint';
-import {
-  BUILTIN_TEMPLATES,
-  loadCustomTemplates,
-  nodeToCustomTemplate,
-  saveCustomTemplates,
-} from './core/templates/widgetTemplates';
+import { createSeedBlueprint } from './core/templates/seedBlueprint';
+import { BUILTIN_TEMPLATES, loadCustomTemplates } from './core/templates/widgetTemplates';
 import {
   buildGroupTemplateFromSelection,
   instantiateGroupTemplate,
@@ -134,15 +88,10 @@ import {
 import type {
   BaseBlueprint,
   BlueprintEdge,
-  EdgeControlPoint,
   BlueprintNode,
   BlueprintTemplate,
-  CanvasAnnotation,
-  EffectiveBlueprintNode,
-  LocalNodePatch,
   LocalOverlayState,
   LODLevel,
-  WidgetButtonSpec,
 } from './core/types';
 
 const nodeTypes = {
@@ -627,6 +576,21 @@ function HybridCanvasWorkspace() {
     void syncActiveRoomCordisAsync(roomName, base.cordisPlugins, { canRunPlugins: activeCaps.canRunScripts }).then((names) => canvasStore.setState({ activePluginNames: names }));
   }, [roomName, base.cordisPlugins]);
 
+  // 浏览器静态 Mock 执行器写回卡片工作流状态时即时合并到当前画布，无需手动刷新
+  useEffect(() => {
+    const activeRoom = normalizeRoomPath(roomName);
+    return subscribeMockRoomBlueprint((updatedRoom, rawBp) => {
+      if (updatedRoom !== activeRoom || !rawBp || typeof rawBp !== 'object') return;
+      const incomingNodes = (rawBp as { nodes?: Record<string, BlueprintNode> }).nodes;
+      if (!incomingNodes || typeof incomingNodes !== 'object') return;
+      setBase((prev) => ({
+        ...prev,
+        nodes: { ...prev.nodes, ...incomingNodes },
+      }));
+      setChunkSyncTick((t) => t + 1);
+    });
+  }, [roomName]);
+
   // 本地叠加层 300ms 防抖写盘 + beforeunload 刷盘 + BroadcastChannel 跨页签防回环同步
   const handleRemoteOverlayApplied = useCallback(() => setChunkSyncTick((t) => t + 1), []);
   useOverlaySync(overlay, overlayHydrated, setOverlay, setStatusLog, handleRemoteOverlayApplied, roomName);
@@ -646,12 +610,11 @@ function HybridCanvasWorkspace() {
   const canvasCtx: CanvasHookCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
   const {
-    handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange, handleSliderCommit,
-    handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger, handleBatchUpdateRuntimeVars,
-    handleScriptInputSubmit, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal,
+    handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal,
     // 脚本调度器与协同 patch 提交器在 hook 内部实现，节点操作 hook 与 App 自身都要用，这里统一取出后回灌 ctx
     executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches,
   } = useWidgetScriptExecution(canvasCtx);
+  useEffect(() => bindCordisNodeActions(nodeActions), [nodeActions]);
   const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript };
   const { handlePatchNode, handleEditTitle, handleEditBody, handleRemoveDanglingPlug, handleOpenInspector, handleResizeNode, handleUpdateDefaultVar, handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleSaveAsTemplate, handleDeleteCustomTemplate, handleUpdateAnnotation, handleDeleteAnnotation } = useCanvasNodeOps(nodeOpsCtx);
 
@@ -661,9 +624,7 @@ function HybridCanvasWorkspace() {
     effectiveNodes, effectiveAnnotations, annotationEditMode,
     widgetHistoryNodeId, widgetHistory, widgetHistoryLoading, busyButtonKey,
     setRfNodes, setBase, setChunkSyncTick, pushHistory, commitInteractiveNodePatches,
-    handleRunButton, handleRunScriptClick, handleScriptInputChange, handleSliderChange,
-    handleSliderCommit, handlePad2DChange, handlePad2DCommit, handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars, handleScriptInputSubmit, handleToggleLock, handleToggleDataLock, handleResetNodeLocal,
+    handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleResetNodeLocal,
     handleEditTitle, handleEditBody, handleResizeNode, handleOpenInspector,
     handleDuplicateNode, handleDeleteNode, handleRemoveDanglingPlug, handleOpenWidgetHistory,
     handleUpdateAnnotation, handleDeleteAnnotation,
@@ -984,6 +945,7 @@ function HybridCanvasWorkspace() {
       onDrop={handleDrop}
     >
       <CanvasTopBar />
+      <BackendModeBanner />
 
       {/* 工程诊断与高级运维浮层（已抽离至 CanvasDialogs.tsx） */}
       <DiagnosticsPopover
@@ -1120,53 +1082,17 @@ function HybridCanvasWorkspace() {
         )}
       </ReactFlow>
 
-      {(multiSelectMode || selectedWidgetIds.length >= 2) && (
-        <div className="pointer-events-auto absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-[#13161E]/95 px-3 py-1.5 shadow-xl backdrop-blur-md">
-          <span className="mr-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-            {selectedWidgetIds.length > 0 ? `已选 ${selectedWidgetIds.length} 个组件` : '框选模式：左键拖框 · 右键(长按)退出'}
-          </span>
-          <button
-            type="button"
-            disabled={selectedWidgetIds.length === 0}
-            onClick={handleSaveGroupTemplate}
-            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <BookmarkPlus className="h-3.5 w-3.5" />
-            存为大模板
-          </button>
-          <button
-            type="button"
-            disabled={selectedWidgetIds.length === 0}
-            onClick={handleDuplicateSelectedGroup}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181C26] px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1D2230] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            整体复制
-          </button>
-          <button
-            type="button"
-            disabled={selectedWidgetIds.length === 0}
-            onClick={handleDeleteSelectedGroup}
-            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            整体删除
-          </button>
-          {multiSelectMode && (
-            <button
-              type="button"
-              onClick={() => {
-                setMultiSelectMode(false);
-                setStatusLog('已退出框选模式');
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-white/15 px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
-            >
-              <X className="h-3.5 w-3.5" />
-              退出框选
-            </button>
-          )}
-        </div>
-      )}
+      <CanvasMultiSelectBar
+        multiSelectMode={multiSelectMode}
+        selectedCount={selectedWidgetIds.length}
+        onSaveGroupTemplate={handleSaveGroupTemplate}
+        onDuplicateSelectedGroup={handleDuplicateSelectedGroup}
+        onDeleteSelectedGroup={handleDeleteSelectedGroup}
+        onExitMultiSelect={() => {
+          setMultiSelectMode(false);
+          setStatusLog('已退出框选模式');
+        }}
+      />
 
       <CanvasModalsOverlay />
     </div>

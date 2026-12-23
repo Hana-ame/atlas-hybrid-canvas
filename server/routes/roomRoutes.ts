@@ -1,6 +1,6 @@
 import express from 'express';
-import type { createRoomBlueprintStoreRegistry, listPersistedRooms as listPersistedRoomsFn } from '../storage/fileStore';
-type RoomBlueprintStoreRegistry = ReturnType<typeof createRoomBlueprintStoreRegistry>;
+import type { RoomBlueprintStoreRegistry } from '../storage/storageTypes';
+type listPersistedRoomsFn = (dataDir: string) => Promise<string[]>;
 import { normalizeRoomPath } from '../../src/core/sync/roomPath';
 import { handleApiRequest, type ApiDeps, type ApiRequest, type ApiResult } from '../../src/core/net/apiCore';
 import type { RoomServerHandle } from '../roomServer';
@@ -28,7 +28,7 @@ export interface RoomRoutesDeps {
   runSerializedForRoom: <T>(roomPath: string, fn: () => Promise<T>) => Promise<T>;
   writeApiResult: (res: express.Response, result: ApiResult) => void;
   roomBlueprintRegistry: RoomBlueprintStoreRegistry;
-  listPersistedRooms: typeof listPersistedRoomsFn;
+  listPersistedRooms: listPersistedRoomsFn;
   getRealClientIp: (req: express.Request) => string;
 }
 
@@ -71,7 +71,7 @@ export function registerRoomRoutes(deps: RoomRoutesDeps): void {
     const roomServer = getRoomServer();
     res.json({
       ok: true,
-      active: roomServer ? roomServer.stats() : { rooms: 0, members: 0 },
+      active: roomServer ? roomServer.stats() : { rooms: 0, clients: 0 },
       persisted,
     });
   }));

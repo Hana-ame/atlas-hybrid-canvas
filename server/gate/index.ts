@@ -32,6 +32,7 @@ import {
   evaluateRoomPermission,
   type ResolvedRoomIdentity,
   type RoomAction,
+  type RoomMemberPersistenceSink,
   type RoomPermissionRegistry,
 } from './roomPermissions';
 import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../../src/core/sync/roomPath';
@@ -87,6 +88,7 @@ export interface AtlasGate {
   readonly resolveRequestIdentity: (req: express.Request) => ResolvedRoomIdentity;
   readonly canAccessRoom: (req: express.Request, roomPath: string, action: RoomAction) => boolean;
   readonly requireRoomReadAuth: (resolveRoom: (req: express.Request) => string | null) => express.RequestHandler;
+  readonly requireRoomWriteAuth: (resolveRoom: (req: express.Request) => string | null) => express.RequestHandler;
   readonly applyRoomAuthHeaders: (
     req: express.Request,
     roomPath: string,
@@ -156,10 +158,11 @@ export function verifyTimingSafeKey(expected: string, provided: string): boolean
   return crypto.timingSafeEqual(a, b);
 }
 
-export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: string }): AtlasGate {
+export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: string; memberStore?: RoomMemberPersistenceSink }): AtlasGate {
   const roomPermissions = createRoomPermissionRegistry({
     initialMembersJson: config.roomMembersJson,
     dataDir: opts?.dataDir,
+    memberStore: opts?.memberStore,
   });
   let untrustedPeerWarned = false;
   const isTrustedProxyRequest = (req: express.Request): boolean => {
@@ -199,6 +202,16 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
   const authorizeWsUpgrade = (
     req: import('node:http').IncomingMessage
   ): WsUpgradeDecision => {
+    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
+    const origin = String(rawOrigin || '').trim();
+    if (origin) {
+      const host = String(req.headers.host || '').trim();
+      const isSameOrigin = Boolean(host && (origin === `http://${host}` || origin === `https://${host}`));
+      const isAllowedCors = config.corsAllowedOrigins.has(origin);
+      if (!isSameOrigin && !isAllowedCors) {
+        return { ok: false, status: 403 };
+      }
+    }
     const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
     const isTrustedPeer = config.trustProxy && isTrustedProxyPeer(rawSocketIp, config.trustedProxies);
     const clientIp = resolveClientIp({
@@ -208,23 +221,6 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
     });
     if (config.noAuth) {
       return { ok: true, clientIp, readOnly: false, actor: 'no-auth' };
-    }
-    const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
-    const origin = String(rawOrigin || '').trim();
-    if (origin) {
-      const host = String(req.headers.host || '').trim();
-      const rawFwdHost = Array.isArray(req.headers['x-forwarded-host'])
-        ? req.headers['x-forwarded-host'][0]
-        : req.headers['x-forwarded-host'];
-      const fwdHost = isTrustedPeer ? String(rawFwdHost || '').split(',')[0].trim() : '';
-      const isSameOrigin = Boolean(
-        (host && (origin === `http://${host}` || origin === `https://${host}`)) ||
-        (fwdHost && (origin === `http://${fwdHost}` || origin === `https://${fwdHost}`))
-      );
-      const isAllowedCors = config.corsAllowedOrigins.has('*') || config.corsAllowedOrigins.has(origin);
-      if (!isSameOrigin && !isAllowedCors) {
-        return { ok: false, status: 403 };
-      }
     }
 
     let targetRoom = 'default';
@@ -353,6 +349,7 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
       }),
       canAccessRoom: () => true,
       requireRoomReadAuth: () => passthrough,
+      requireRoomWriteAuth: () => passthrough,
       applyRoomAuthHeaders: (_req, _roomPath, headers) => {
         if (!headers['x-blueprint-save-key']) {
           headers['x-blueprint-save-key'] = config.blueprintSaveKey || '__atlas_no_auth__';
@@ -457,6 +454,11 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
         res.status(400).json({ ok: false, error: '非法房间路径编码' });
         return;
       }
+      const providedAgentKey = String(req.header('x-agent-api-key') || '').trim();
+      if (providedAgentKey && config.agentApiKey && verifyTimingSafeKey(config.agentApiKey, providedAgentKey)) {
+        next();
+        return;
+      }
       const identity = resolveRequestIdentity(req);
       if (identity.role === 'admin') {
         next();
@@ -472,6 +474,45 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
       }
       if (config.publicReadOnly) {
         next();
+        return;
+      }
+      requireClientAuth(req, res, next);
+    };
+  };
+
+  const requireRoomWriteAuth = (resolveRoom: (req: express.Request) => string | null): express.RequestHandler => {
+    return (req, res, next) => {
+      const rl = checkRateLimit(getRealClientIp(req));
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
+        res.status(429).json({ ok: false, error: `房间写入请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
+        return;
+      }
+      const targetRoom = resolveRoom(req);
+      if (targetRoom === null) {
+        res.status(400).json({ ok: false, error: '非法房间路径编码' });
+        return;
+      }
+      const providedAgentKey = String(req.header('x-agent-api-key') || '').trim();
+      if (providedAgentKey && config.agentApiKey && verifyTimingSafeKey(config.agentApiKey, providedAgentKey)) {
+        next();
+        return;
+      }
+      const identity = resolveRequestIdentity(req);
+      if (identity.role === 'admin') {
+        next();
+        return;
+      }
+      if (identity.source === 'member_cookie') {
+        if (evaluateRoomPermission(identity, targetRoom, 'write', { publicReadOnly: config.publicReadOnly })) {
+          next();
+          return;
+        }
+        res.status(403).json({ ok: false, error: `成员 ${identity.memberId} 无权操作房间 ${targetRoom}` });
+        return;
+      }
+      if (config.publicReadOnly) {
+        res.status(403).json({ ok: false, error: `只读模式下访客无权操作房间 ${targetRoom}` });
         return;
       }
       requireClientAuth(req, res, next);
@@ -605,6 +646,12 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
   };
 
   const requireSessionOrAgentKey: express.RequestHandler = (req, res, next) => {
+    const rl = checkRateLimit(getRealClientIp(req));
+    if (!rl.ok) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
+      res.status(429).json({ ok: false, error: `请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
+      return;
+    }
     const providedAgentKey = String(req.header('x-agent-api-key') || '').trim();
     if (providedAgentKey && config.agentApiKey && verifyTimingSafeKey(config.agentApiKey, providedAgentKey)) {
       next();
@@ -720,6 +767,7 @@ export function createAtlasGate(config: AtlasGateConfig, opts?: { dataDir?: stri
     resolveRequestIdentity,
     canAccessRoom,
     requireRoomReadAuth,
+    requireRoomWriteAuth,
     applyRoomAuthHeaders,
   };
 }
@@ -730,25 +778,14 @@ export function createDefaultWsUpgradeAuthorizer(opts: {
 } = {}): (req: import('node:http').IncomingMessage) => WsUpgradeDecision {
   const env = opts.env ?? process.env;
   return (req) => {
-    const trustProxy = String(env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' || env.ATLAS_TRUST_PROXY === '1';
-    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
-    const isTrustedPeer = trustProxy && isTrustedProxyPeer(rawSocketIp, parseTrustedProxies(env.ATLAS_TRUSTED_PROXIES));
     const rawOrigin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
     const origin = String(rawOrigin || '').trim();
-    if (origin && !isExplicitNoAuth(env)) {
+    if (origin) {
       const host = String(req.headers.host || '').trim();
-      const rawFwdHost = Array.isArray(req.headers['x-forwarded-host'])
-        ? req.headers['x-forwarded-host'][0]
-        : req.headers['x-forwarded-host'];
-      const fwdHost = isTrustedPeer ? String(rawFwdHost || '').split(',')[0].trim() : '';
       const allowedOrigins = new Set(
         String(env.ATLAS_CORS_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
       );
-      const isSameOrigin = Boolean(
-        (host && (origin === `http://${host}` || origin === `https://${host}`)) ||
-        (fwdHost && (origin === `http://${fwdHost}` || origin === `https://${fwdHost}`))
-      );
-      if (!isSameOrigin && !allowedOrigins.has('*') && !allowedOrigins.has(origin)) {
+      if (!(host && (origin === `http://${host}` || origin === `https://${host}`)) && !allowedOrigins.has(origin)) {
         return { ok: false, status: 403 };
       }
     }
@@ -764,9 +801,11 @@ export function createDefaultWsUpgradeAuthorizer(opts: {
         return { ok: false, status: 401 };
       }
     }
+    const trustProxy = String(env.ATLAS_TRUST_PROXY || '').trim().toLowerCase() === 'true' || env.ATLAS_TRUST_PROXY === '1';
+    const rawSocketIp = String(req.socket?.remoteAddress || '').trim();
     const clientIp = resolveClientIp({
       socketIp: rawSocketIp,
-      trusted: isTrustedPeer,
+      trusted: trustProxy && isTrustedProxyPeer(rawSocketIp, parseTrustedProxies(env.ATLAS_TRUSTED_PROXIES)),
       headers: req.headers as Record<string, unknown>,
     });
     return { ok: true, clientIp };

@@ -29,6 +29,7 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
@@ -219,6 +220,7 @@ test('E2E security regressions (P0-1 empty Origin, P1-1 XFF rate-limit spoofing,
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
@@ -341,6 +343,7 @@ test('E2E Agent Ops: GET /api/agent/schema, authenticated POST /api/rooms/*/ops,
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
@@ -447,6 +450,7 @@ test('E2E Agent v88: preserves unflushed human WS edit, supports agent/state, dr
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
@@ -579,6 +583,7 @@ test('E2E v89 adversarial: malformed room percent-encoding returns 400 cleanly +
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
@@ -615,6 +620,7 @@ test('E2E v89 adversarial: malformed room percent-encoding returns 400 cleanly +
   const mcpProc = spawn(process.execPath, [mcpEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       ATLAS_BASE_URL: baseUrl,
       ATLAS_AGENT_API_KEY: 'e2e-v89-agent-key',
       ATLAS_DEFAULT_ROOM: 'team/stdio-mcp',
@@ -687,6 +693,7 @@ test('E2E auth hardening: ATLAS_ACCESS_PASSWORD verification & retired WS loopba
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,
@@ -787,6 +794,7 @@ test('E2E auth hardening: spoofed Remote-User / X-Forwarded-User headers are rej
   const child = spawn(process.execPath, [serverEntry], {
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_PORT: String(port),
       ATLAS_DATA_DIR: tmpDataDir,

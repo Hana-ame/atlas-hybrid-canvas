@@ -18,7 +18,7 @@ import { appendProxyTokenQuery, buildWsAuthProtocols } from './apiClient';
  * `id` 用于并发配对；每次 request() 返回一个独立的 Promise。
  */
 
-import type { RpcRequestFrame, RpcResponseFrame } from '../../../server/roomServer';
+import type { RpcRequestFrame, RpcResponseFrame } from '../boundarySchemas';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from './rpcBinaryFrame';
 
 type Pending = {

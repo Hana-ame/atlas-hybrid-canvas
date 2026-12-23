@@ -2,6 +2,9 @@ import { registerAuthRoutes } from './gate/authRoutes';
 import { registerRoomRoutes } from './routes/roomRoutes';
 import { registerAgentRoutes } from './routes/agentRoutes';
 import { registerMailboxRoutes } from './routes/mailboxRoutes';
+import { registerCardWorkflowRoutes } from './routes/cardWorkflowRoutes';
+import { createCardHeadlessRunner } from './workflow/cardHeadlessRunner';
+import { registerBuiltinCardExecutors } from './workflow/builtinExecutors';
 import { createMailboxStore } from './storage/mailboxStore';
 import 'dotenv/config';
 import crypto from 'node:crypto';
@@ -22,7 +25,6 @@ import {
   validateProxyTargetUrl,
 } from './security/proxySecurity';
 import { attachRoomServer, type RoomServerHandle, type RpcHandler } from './roomServer';
-import { createRoomBlueprintStoreRegistry, listPersistedRooms as listLegacyPersistedRooms } from './storage/fileStore';
 import { createUnifiedRoomBlueprintRegistry } from './storage/unifiedStore';
 import { createServerHttpFetcher, pinnedOutboundRequest } from './net/pinnedOutbound';
 import { attachAtlasRequestIdMiddleware } from './gate/requestId';
@@ -75,16 +77,15 @@ const PDF_UPLOAD_MAX_LABEL = '50MB';
 
 // 权威底座与协同房间持久化目录（默认 .atlas-data/，可通过 ATLAS_DATA_DIR 覆盖）。
 const DATA_DIR = path.resolve(process.env.ATLAS_DATA_DIR || path.join(__dirname, '../.atlas-data'));
-const STORAGE_ENGINE = String(process.env.ATLAS_STORAGE_ENGINE || 'unified').trim().toLowerCase();
-const unifiedRegistry = STORAGE_ENGINE === 'file' ? null : createUnifiedRoomBlueprintRegistry(DATA_DIR);
-const roomBlueprintRegistry = unifiedRegistry ?? createRoomBlueprintStoreRegistry(DATA_DIR);
-const listPersistedRooms = (dir: string): Promise<string[]> =>
-  unifiedRegistry ? unifiedRegistry.listPersistedRooms() : listLegacyPersistedRooms(dir);
+const unifiedRegistry = createUnifiedRoomBlueprintRegistry(DATA_DIR);
+const roomBlueprintRegistry = unifiedRegistry;
+const listPersistedRooms = (_dir: string): Promise<string[]> => unifiedRegistry.listPersistedRooms();
 const sharedStore = roomBlueprintRegistry.getStore();
 
 // 房间服务实例。必须在 httpServer 建好之后才能 attach，而 stats 路由又要注册在
 // SPA fallback 之前，所以用模块级变量在注册时先捕获引用、attach 后再赋值。
 let roomServer: RoomServerHandle | null = null;
+const cardHeadlessRunner = createCardHeadlessRunner(() => roomServer);
 
 /**
  * WS-to-127.0.0.1 TCP 自回环 RPC 已退役：
@@ -114,7 +115,9 @@ async function startServer() {
   for (const warnMsg of startupWarnings) {
     console.warn(warnMsg);
   }
-  const gate = createAtlasGate(gateConfig, { dataDir: DATA_DIR });
+  await unifiedRegistry.ready();
+  const gate = createAtlasGate(gateConfig, { dataDir: DATA_DIR, memberStore: unifiedRegistry.engine });
+  await gate.roomPermissions.hydrateFromStore();
   const {
     noAuth,
     trustProxy,
@@ -199,7 +202,7 @@ async function startServer() {
 
   app.use((req, res, next) => {
     const origin = String(req.header('origin') || '').trim();
-    if (origin && (noAuth || corsAllowedOrigins.has('*') || corsAllowedOrigins.has(origin))) {
+    if (origin && corsAllowedOrigins.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -459,12 +462,31 @@ async function startServer() {
     getRealClientIp,
   });
   const mailboxStore = createMailboxStore(DATA_DIR);
+  registerBuiltinCardExecutors({
+    mailboxStore,
+    allowedHosts,
+    upstreamBaseUrl,
+    piUpstreamBaseUrl: (process.env.ATLAS_PI_UPSTREAM || '').trim(),
+  });
   registerMailboxRoutes({
     app,
     mailboxStore,
     requireReadAuth: gate.requireStorageReadAuth,
     requireWriteAuth: gate.requireStorageUploadAuth,
     requireClearAuth: requireRollbackAuth,
+  });
+
+  registerCardWorkflowRoutes(app, {
+    runner: cardHeadlessRunner,
+    requireClientAuth,
+    requireSessionOrAgentKey,
+    requireRoomReadAuth: gate.requireRoomReadAuth,
+    requireRoomWriteAuth: gate.requireRoomWriteAuth,
+    safeDecodeRoomParam,
+    resolveRequestIdentity: (req) => {
+      const id = gate.resolveRequestIdentity(req);
+      return { actor: id.memberId || id.name || id.source || 'anonymous', role: id.role || 'member' };
+    },
   });
 
   registerAgentRoutes({
@@ -663,9 +685,30 @@ async function startServer() {
   });
 
   // 房间服务与 Express 共用同一个 HTTP server 与端口，靠 upgrade 事件按 /ws 分流。
-  roomServer = attachRoomServer(httpServer, '/ws', makeRpcHandler(), DATA_DIR, verifyProxyClientToken, (rp) => roomBlueprintRegistry.getStore(rp), gate.authorizeWsUpgrade);
+  roomServer = attachRoomServer(
+    httpServer,
+    '/ws',
+    makeRpcHandler(),
+    DATA_DIR,
+    verifyProxyClientToken,
+    (rp) => roomBlueprintRegistry.getStore(rp),
+    gate.authorizeWsUpgrade,
+    (roomName) => cardHeadlessRunner.notifyRoomChanged(roomName)
+  );
+
+  void cardHeadlessRunner
+    .recoverOnStartup(() => listPersistedRooms(DATA_DIR))
+    .then(({ roomsScanned, cardsRecovered }) => {
+      if (cardsRecovered > 0) {
+        console.log(`[Atlas] Card Headless Runner 启动恢复：扫描 ${roomsScanned} 个房间，恢复 ${cardsRecovered} 张中断卡片`);
+      }
+    })
+    .catch((err) => {
+      console.warn('[Atlas] Card Headless Runner 启动恢复失败：', err);
+    });
 
   const shutdown = () => {
+    cardHeadlessRunner.close();
     void roomServer!.close().finally(() => {
       httpServer.close(() => process.exit(0));
     });

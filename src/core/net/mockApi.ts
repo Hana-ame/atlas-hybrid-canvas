@@ -21,6 +21,7 @@
 import { idbGet, idbSet } from '../sync/idbStorage';
 import { normalizeWsUrl } from '../runtime/runtimeConfig';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../sync/roomPath';
+import { handleMockCardWorkflowRequest } from '../workflow/browserCardRunner';
 import {
   createWindowRateLimiter,
   handleApiRequest,
@@ -30,6 +31,123 @@ import {
   type BlueprintStore,
   type HttpFetcher,
 } from './apiCore';
+
+export type BackendRuntimeMode = 'checking' | 'connected' | 'mock';
+
+export interface BackendRuntimeStatus {
+  mode: BackendRuntimeMode;
+  reason?: string;
+  checkedAt: number;
+}
+
+let backendRuntimeStatus: BackendRuntimeStatus = {
+  mode: 'checking',
+  checkedAt: 0,
+};
+const runtimeStatusListeners = new Set<(status: BackendRuntimeStatus) => void>();
+
+function setBackendRuntimeStatus(next: BackendRuntimeStatus): void {
+  if (
+    backendRuntimeStatus.mode === next.mode &&
+    backendRuntimeStatus.reason === next.reason
+  ) {
+    return;
+  }
+  backendRuntimeStatus = next;
+  for (const listener of runtimeStatusListeners) {
+    try {
+      listener(next);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function getBackendRuntimeStatus(): BackendRuntimeStatus {
+  return backendRuntimeStatus;
+}
+
+export function subscribeBackendRuntimeStatus(
+  listener: (status: BackendRuntimeStatus) => void
+): () => void {
+  runtimeStatusListeners.add(listener);
+  return () => {
+    runtimeStatusListeners.delete(listener);
+  };
+}
+
+export async function recheckBackendHealth(): Promise<BackendRuntimeStatus> {
+  const baseHref =
+    typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.href)
+      ? window.location.href
+      : 'http://atlas.local/';
+  if (RPC_WS_URL === null) {
+    const mockStatus: BackendRuntimeStatus = {
+      mode: 'mock',
+      reason: '未配置后端地址 (VITE_BACKEND_WS_URL)',
+      checkedAt: Date.now(),
+    };
+    setBackendRuntimeStatus(mockStatus);
+    return mockStatus;
+  }
+  const targetOrigin = resolveRemoteHttpOrigin(RPC_WS_URL, baseHref);
+  if (!targetOrigin) {
+    const mockStatus: BackendRuntimeStatus = {
+      mode: 'mock',
+      reason: '后端地址无效',
+      checkedAt: Date.now(),
+    };
+    setBackendRuntimeStatus(mockStatus);
+    return mockStatus;
+  }
+
+  const doFetch = rawWindowFetch ?? (typeof fetch === 'function' ? fetch : null);
+  if (!doFetch) {
+    const mockStatus: BackendRuntimeStatus = {
+      mode: 'mock',
+      reason: '当前环境不支持网络探测',
+      checkedAt: Date.now(),
+    };
+    setBackendRuntimeStatus(mockStatus);
+    return mockStatus;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await doFetch(`${targetOrigin}/api/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const connected: BackendRuntimeStatus = {
+        mode: 'connected',
+        checkedAt: Date.now(),
+      };
+      setBackendRuntimeStatus(connected);
+      return connected;
+    }
+    const mockStatus: BackendRuntimeStatus = {
+      mode: 'mock',
+      reason: `后端未响应健康检查 (HTTP ${res.status})`,
+      checkedAt: Date.now(),
+    };
+    setBackendRuntimeStatus(mockStatus);
+    return mockStatus;
+  } catch {
+    const mockStatus: BackendRuntimeStatus = {
+      mode: 'mock',
+      reason: '无法连接后端服务',
+      checkedAt: Date.now(),
+    };
+    setBackendRuntimeStatus(mockStatus);
+    return mockStatus;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface MockProxyStatus {
   enabled: boolean;
@@ -248,6 +366,11 @@ export function installMockApi(): void {
             credentials: isSameOrigin ? 'same-origin' : 'include',
           });
         } catch (err) {
+          setBackendRuntimeStatus({
+            mode: 'mock',
+            reason: '后端请求失败，已自动降级',
+            checkedAt: Date.now(),
+          });
           if (url.pathname !== '/api/auth/session') {
             // eslint-disable-next-line no-console
             console.warn(
@@ -260,7 +383,11 @@ export function installMockApi(): void {
       }
     }
 
-    // 2) 本地跑同一份 apiCore。
+    // 2) 本地 Card-native Mock 状态机（直接读写房间 Card 顶层 workflow 字段）。
+    const mockCardRes = await handleMockCardWorkflowRequest(method, url.pathname, createBrowserRoomStore);
+    if (mockCardRes) return mockCardRes;
+
+    // 3) 本地跑同一份 apiCore。
     const result = await handleApiRequest(browserDeps, await toApiRequest(syntheticReq, url));
     if (result) return resultToResponse(result);
     return originalFetch(input as RequestInfo, init);
@@ -282,4 +409,6 @@ export function installMockApi(): void {
       'color:#0f766e;font-weight:bold'
     );
   }
+
+  // 后端健康探测由 UI 层的 BackendModeBanner 在挂载时触发，避免 installMockApi 产生隐式网络副作用
 }

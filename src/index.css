@@ -239,12 +239,6 @@ html.dark .vars-scroll-row::-webkit-scrollbar-thumb:hover {
   z-index: 30;
 }
 
-.react-flow__handle.connectingfrom,
-.react-flow__handle.connectingto,
-.react-flow__handle.valid {
-  opacity: 1 !important;
-}
-
 /* ==========================================================================
    夜间模式语义表面与组件适配（仅作用于未显式声明 dark:* 的基础类，零冲突）
    ========================================================================== */

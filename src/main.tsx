@@ -5,6 +5,7 @@ import './index.css';
 import { installMockApi } from './core/net/mockApi';
 import { initAuthSession } from './core/net/apiClient';
 import { installFlowThrottle } from './core/graph/flowThrottle';
+import { ensureCordisRuntimeBootstrapped } from './plugins/cordisBootstrap';
 import { CanvasErrorBoundary } from './components/CanvasErrorBoundary';
 
 // 统一在入口挂载 /api/* 拦截器，开发态与生产态走同一条路径：
@@ -16,6 +17,8 @@ import { CanvasErrorBoundary } from './components/CanvasErrorBoundary';
 // "Top-level await is not available in the configured target environment"。
 installMockApi();
 void initAuthSession();
+// 扶正 Cordis：在应用入口安装 Cordis 宿主并挂载全部 15 种内置画布控件插件与房间目录。
+ensureCordisRuntimeBootstrapped();
 // 全局流光节流：单一 8fps 时钟驱动所有虚线/令牌流光（见 src/core/graph/flowThrottle.ts）。
 installFlowThrottle();
 

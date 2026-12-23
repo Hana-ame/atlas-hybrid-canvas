@@ -363,7 +363,7 @@ test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且�
 
   const disposeCatalog = registerBuiltinRoomPlugins(rooms, {
     git_gateway: 'GitGatewayRenderer',
-    pdf_viewer: 'PdfViewerRenderer',
+    pdf: 'PdfViewerRenderer',
     pi_agent: 'PiAgentRenderer',
     api_poller: 'ApiPollerRenderer',
   });
@@ -380,14 +380,14 @@ test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且�
   assert.ok(scopeA);
   assert.equal(mountedBlocks.get('git_gateway'), 'GitGatewayRenderer');
   assert.equal(mountedBlocks.get('pi_agent'), 'PiAgentRenderer');
-  assert.equal(mountedBlocks.has('pdf_viewer'), false);
+  assert.equal(mountedBlocks.has('pdf'), false);
 
   // 切换到房间 B（仅启用 pdf-viewer）：房间 A 的 git_gateway 与 pi_agent 必须全部回收
   const scopeB = rooms.activateRoom('room/docs', [{ name: 'builtin:pdf-viewer', enabled: true }]);
   assert.ok(scopeB);
   assert.equal(mountedBlocks.has('git_gateway'), false);
   assert.equal(mountedBlocks.has('pi_agent'), false);
-  assert.equal(mountedBlocks.get('pdf_viewer'), 'PdfViewerRenderer');
+  assert.equal(mountedBlocks.get('pdf'), 'PdfViewerRenderer');
 
   disposeCatalog();
   mounted.dispose();
@@ -467,8 +467,8 @@ test('Phase 9: registerBuiltinAsyncRoomPlugins 支持按房动态加载重型卡
       loadedTypes.push('git_gateway');
       return 'LazyGitGateway';
     },
-    pdf_viewer: async () => {
-      loadedTypes.push('pdf_viewer');
+    pdf: async () => {
+      loadedTypes.push('pdf');
       return 'LazyPdfViewer';
     },
   });
@@ -478,12 +478,12 @@ test('Phase 9: registerBuiltinAsyncRoomPlugins 支持按房动态加载重型卡
   await rooms.activateRoomAsync('room/git', [{ name: 'builtin:git-gateway' }]);
   assert.deepEqual(loadedTypes, ['git_gateway']);
   assert.equal(blocks.get('git_gateway'), 'LazyGitGateway');
-  assert.equal(blocks.has('pdf_viewer'), false);
+  assert.equal(blocks.has('pdf'), false);
 
   await rooms.activateRoomAsync('room/pdf', [{ name: 'builtin:pdf-viewer' }]);
-  assert.deepEqual(loadedTypes, ['git_gateway', 'pdf_viewer']);
+  assert.deepEqual(loadedTypes, ['git_gateway', 'pdf']);
   assert.equal(blocks.has('git_gateway'), false);
-  assert.equal(blocks.get('pdf_viewer'), 'LazyPdfViewer');
+  assert.equal(blocks.get('pdf'), 'LazyPdfViewer');
 
   disposeLoaders();
   mounted.dispose();

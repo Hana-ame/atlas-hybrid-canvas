@@ -3,6 +3,7 @@
  * @description 节点交互控件（输入框、滑块、2D 面板、图片按钮、锁定/重置与实时语义传播），从 useWidgetScriptExecution 拆出。
  */
 import { useCallback, useRef } from 'react';
+import type { CommitVarsOptions } from '../../core/runtime/canvasNodeActions';
 import { planLiveVarPropagation } from '../../core/graph/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
@@ -114,10 +115,12 @@ export function useWidgetLiveInteractions(
     [executeUnifiedWidgetScript]
   );
 
-  const handleScriptInputChange = useCallback(
-    (nodeId: string, bindKey: string, value: string) => {
+  const setVarsLive = useCallback(
+    (nodeId: string, patch: Record<string, unknown>) => {
+      const keys = Object.keys(patch);
+      if (keys.length === 0) return;
       const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
-      const nextVars = { ...prevVars, [bindKey]: value };
+      const nextVars = { ...prevVars, ...patch };
       setOverlay((prev) => ({
         ...prev,
         runtimeVars: {
@@ -125,112 +128,43 @@ export function useWidgetLiveInteractions(
           [nodeId]: nextVars,
         },
       }));
-      propagateLiveVars(nodeId, nextVars, [bindKey], false);
+      propagateLiveVars(nodeId, nextVars, keys, false);
     },
     [propagateLiveVars]
   );
 
-  const handleSliderChange = useCallback(
-    (nodeId: string, bindKey: string, value: number) => {
-      const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
-      const nextVars = { ...prevVars, [bindKey]: value };
-      setOverlay((prev) => ({
-        ...prev,
-        runtimeVars: {
-          ...prev.runtimeVars,
-          [nodeId]: nextVars,
-        },
-      }));
-      propagateLiveVars(nodeId, nextVars, [bindKey], false);
-    },
-    [propagateLiveVars]
-  );
-
-  const handleSliderCommit = useCallback(
-    (nodeId: string, bindKey: string, value: number) => {
+  const commitVars = useCallback(
+    (nodeId: string, patch: Record<string, unknown>, opts?: CommitVarsOptions) => {
+      const curEntity = effectiveNodesRef.current[nodeId];
+      if (opts?.respectDataLock && curEntity?.dataLocked && patch.dataLocked !== false) {
+        return;
+      }
       pushHistory();
-      const prevEntity = effectiveNodesRef.current[nodeId];
-      const prevVars = prevEntity ? { ...prevEntity.effectiveVars } : {};
-      const nextVars = { ...prevVars, [bindKey]: value };
-      setOverlay((prev) => ({
-        ...prev,
-        runtimeVars: {
-          ...prev.runtimeVars,
-          [nodeId]: {
-            ...(prev.runtimeVars[nodeId] ?? prevVars),
-            [bindKey]: value,
-          },
-        },
-      }));
-      propagateLiveVars(nodeId, nextVars, [bindKey], true);
-    },
-    [executeUnifiedWidgetScript, pushHistory]
-  );
-
-  const handlePad2DChange = useCallback(
-    (nodeId: string, bindX: string, x: number, bindY: string, y: number) => {
-      const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
-      const nextVars = { ...prevVars, [bindX]: x, [bindY]: y };
-      setOverlay((prev) => ({
-        ...prev,
-        runtimeVars: {
-          ...prev.runtimeVars,
-          [nodeId]: nextVars,
-        },
-      }));
-      propagateLiveVars(nodeId, nextVars, [bindX, bindY], false);
-    },
-    [propagateLiveVars]
-  );
-
-  const handlePad2DCommit = useCallback(
-    (nodeId: string, bindX: string, x: number, bindY: string, y: number) => {
-      pushHistory();
-      const prevEntity = effectiveNodesRef.current[nodeId];
-      const prevVars = prevEntity ? { ...prevEntity.effectiveVars } : {};
-      const nextVars = { ...prevVars, [bindX]: x, [bindY]: y };
-      setOverlay((prev) => ({
-        ...prev,
-        runtimeVars: {
-          ...prev.runtimeVars,
-          [nodeId]: {
-            ...(prev.runtimeVars[nodeId] ?? prevVars),
-            [bindX]: x,
-            [bindY]: y,
-          },
-        },
-      }));
-      propagateLiveVars(nodeId, nextVars, [bindX, bindY], true);
-    },
-    [propagateLiveVars, pushHistory]
-  );
-
-  const handleImageButtonTrigger = useCallback(
-    (nodeId: string, buttonId: string, bindKey: string, nextIsOn: boolean, toggle: boolean) => {
-      pushHistory();
-      const prevEntity = effectiveNodesRef.current[nodeId];
-      const prevVars = prevEntity ? { ...prevEntity.effectiveVars } : {};
-      const nextVars = toggle ? { ...prevVars, [bindKey]: nextIsOn } : prevVars;
-      if (toggle) {
+      const keys = Object.keys(patch);
+      const baseVars = overlayRef.current.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {};
+      const nextVars = keys.length > 0 ? { ...baseVars, ...patch } : baseVars;
+      if (keys.length > 0) {
         setOverlay((prev) => ({
           ...prev,
           runtimeVars: {
             ...prev.runtimeVars,
             [nodeId]: {
-              ...(prev.runtimeVars[nodeId] ?? prevVars),
-              [bindKey]: nextIsOn,
+              ...(prev.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {}),
+              ...patch,
             },
           },
         }));
       }
-      if (prevEntity?.script) {
-        void executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId }, nextVars);
+      if (opts?.triggerClickId && curEntity?.script) {
+        void executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId: opts.triggerClickId }, nextVars);
       }
-      if (toggle) {
-        const downstreamIds = getReactiveTargetNodeIds(
-          edgesRef.current,
-          nodeId
-        ).filter((dstId) => Boolean(effectiveNodesRef.current[dstId]?.script));
+      const propagation = opts?.propagation ?? 'render';
+      if (propagation === 'live' && keys.length > 0) {
+        propagateLiveVars(nodeId, nextVars, keys, true);
+      } else if (propagation === 'render' && keys.length > 0) {
+        const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
+          Boolean(effectiveNodesRef.current[dstId]?.script)
+        );
         for (const dstId of downstreamIds) {
           void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
             [nodeId]: { vars: nextVars },
@@ -238,39 +172,7 @@ export function useWidgetLiveInteractions(
         }
       }
     },
-    [executeUnifiedWidgetScript, pushHistory]
-  );
-
-  const handleBatchUpdateRuntimeVars = useCallback(
-    (nodeId: string, patch: Record<string, unknown>, notifyDownstream = true) => {
-      const curEntity = effectiveNodesRef.current[nodeId];
-      if (curEntity?.dataLocked && patch.dataLocked !== false) {
-        return;
-      }
-      pushHistory();
-      const baseVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
-      const nextVars = { ...baseVars, ...patch };
-      setOverlay((prev) => ({
-        ...prev,
-        runtimeVars: {
-          ...prev.runtimeVars,
-          [nodeId]: {
-            ...(prev.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {}),
-            ...patch,
-          },
-        },
-      }));
-      if (!notifyDownstream) return;
-      const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
-        Boolean(effectiveNodesRef.current[dstId]?.script)
-      );
-      for (const dstId of downstreamIds) {
-        void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
-          [nodeId]: { vars: nextVars },
-        });
-      }
-    },
-    [executeUnifiedWidgetScript, pushHistory]
+    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory]
   );
 
   const handleScriptInputSubmit = useCallback(
@@ -353,13 +255,8 @@ export function useWidgetLiveInteractions(
   }, [executeUnifiedWidgetScript]);
 
   return {
-    handleScriptInputChange,
-    handleSliderChange,
-    handleSliderCommit,
-    handlePad2DChange,
-    handlePad2DCommit,
-    handleImageButtonTrigger,
-    handleBatchUpdateRuntimeVars,
+    setVarsLive,
+    commitVars,
     handleScriptInputSubmit,
     commitInteractiveNodePatches,
     handleToggleLock,

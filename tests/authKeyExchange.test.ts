@@ -237,6 +237,7 @@ test('GET /auth serves minimal static page with per-request nonce CSP, no-store,
     cwd: process.cwd(),
     env: {
       ...process.env,
+      ...(Number(process.versions.node.split('.')[0]) < 22 ? { ATLAS_SQLITE_DRIVER_MODULE: path.resolve('tests/helpers/pySqliteDriver.mjs') } : {}),
       NODE_ENV: 'production',
       ATLAS_HOST: '127.0.0.1',
       ATLAS_PORT: String(port),

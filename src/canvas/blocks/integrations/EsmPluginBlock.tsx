@@ -5,7 +5,7 @@
  * 架构选型与安全不变量：
  * 1. 【当前落地 — 方案 1：Web Worker + 声明式 `vars.contents`】
  *    - 常规交互插件与编排卡片统一走 `src/core/scriptSandbox.ts` 的 Web Worker 沙箱，通过声明式
- *      `vars.contents`（text/input/textarea/button/slider/pdf/elyfn_runner/pi_agent 等积木）渲染；
+ *      `vars.contents`（text/input/textarea/button/slider/pdf/pi_agent 等积木）渲染；
  *    - Worker 无 DOM、无 `window.sessionStorage` / Cookie 访问权限，且与主画布缩放、主题、拖拽完全原生一致；
  *    - 本组件仅保留纯 JSON 数据展示（模式 B，直连 `/pi/dsh/api/*`），彻底移除主窗口 `attachShadow` + `import()`，
  *      避免外部蓝图夹带 `entryUrl`（尤其是同源路径或 `blob:`）在主线程直接窃取 `sessionStorage` 中的

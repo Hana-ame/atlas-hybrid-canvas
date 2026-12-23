@@ -1,21 +1,24 @@
 /**
  * @file src/plugins/builtinPlugins.ts
- * @description 内置重型业务卡片的 Cordis 插件化目录。
+ * @description 内置重型业务卡片的房间级 Cordis 插件别名目录（与 `cordisControls.ts` 共用同一套控件真身与 `blockType` 命名）。
  *
- * 将 `git-gateway` / `pdf-viewer` / `pi-agent` / `api-poller` / `elyfn-runner`
- * 抽象为标准的房间级 Cordis 插件目录项：
- * - 核心画布保持干净零预装；
- * - 各房间可按需在 `BaseBlueprint.cordisPlugins` 或 `rooms.setRoomPlugins(...)` 中启用所需卡片；
+ * 将 `builtin:git-gateway` / `builtin:pdf-viewer` / `builtin:pi-agent` / `builtin:api-poller`
+ * 统一映射到 `git_gateway` / `pdf` / `pi_agent` / `api_poller`（消除历史 `pdf_viewer` 命名割裂）：
+ * - 各房间可按需在 `BaseBlueprint.cordisPlugins` 或 `rooms.setRoomPlugins(...)` 中启用或覆盖所需卡片；
  * - 切房时由 `RoomCordisManager` 自动 LIFO 回收 `registerContentBlock` 与房间本地服务。
  */
 
 import type { CordisContext, CordisPlugin, Disposer, RoomCordisManager } from './cordisPlugin';
+import type { RegisterContentBlockOptions } from '../canvas/contentBlockStore';
+import { INTEGRATION_BLOCK_RENDERERS } from './controls/integrationControls';
+import { MEDIA_BLOCK_RENDERERS } from './controls/mediaControls';
 
 export interface BuiltinBlockPluginSpec {
   readonly pluginName: string;
   readonly blockType: string;
   readonly displayName: string;
   readonly category: 'devtools' | 'document' | 'agent' | 'data' | 'runtime';
+  readonly immersive?: boolean;
   readonly description: string;
 }
 
@@ -29,9 +32,10 @@ export const BUILTIN_BLOCK_SPECS: readonly BuiltinBlockPluginSpec[] = [
   },
   {
     pluginName: 'builtin:pdf-viewer',
-    blockType: 'pdf_viewer',
+    blockType: 'pdf',
     displayName: 'PDF Viewer',
     category: 'document',
+    immersive: true,
     description: '内嵌 PDF 分页渲染与高亮批注卡片',
   },
   {
@@ -75,12 +79,16 @@ export function createBuiltinBlockPlugin(
         config,
       });
 
-      const registerContentBlock = ctx.inject<(type: string, renderer: unknown) => Disposer>(
-        'canvas.registerContentBlock'
-      );
+      const registerContentBlock = ctx.inject<
+        (type: string, renderer: unknown, opts?: RegisterContentBlockOptions) => Disposer
+      >('canvas.registerContentBlock');
       const renderer = config.renderer ?? defaultRenderer;
       if (typeof registerContentBlock === 'function' && renderer !== undefined) {
-        const unregister = registerContentBlock(spec.blockType, renderer);
+        const unregister = registerContentBlock(
+          spec.blockType,
+          renderer,
+          spec.immersive ? { immersive: true } : undefined
+        );
         ctx.effect(unregister);
       }
     },
@@ -88,7 +96,7 @@ export function createBuiltinBlockPlugin(
 }
 
 /**
- * 将全部 5 个内置卡片插件注册到指定 `RoomCordisManager` 目录（仅注册目录，不预挂载任何房间）。
+ * 将全部内置卡片插件注册到指定 `RoomCordisManager` 目录（仅注册目录，不预挂载任何房间）。
  */
 export function registerBuiltinRoomPlugins(
   manager: RoomCordisManager,
@@ -107,19 +115,18 @@ export function registerBuiltinRoomPlugins(
 }
 
 /**
- * 以动态 `import()` 方式注册 5 个内置重型卡片的按房异步加载器：
- * 仅当某个房间在 `cordisPlugins` 中启用对应插件时，才会动态加载该卡片模块，
- * 切房时自动 LIFO 回收并配合 `activateRoomAsync` 防竞态泄漏。
+ * 注册内置重型卡片的按房异步加载器（复用统一的 `plugins/controls/*` 懒加载渲染器，
+ * 切房时自动 LIFO 回收并配合 `activateRoomAsync` 防竞态泄漏）。
  */
 export function registerBuiltinAsyncRoomPlugins(
   manager: RoomCordisManager,
   loaders?: Partial<Record<string, () => Promise<unknown>>>
 ): Disposer {
   const defaultLoaders: Record<string, () => Promise<unknown>> = {
-    git_gateway: () => import('../canvas/blocks/integrations/GitGatewayBlock').then((m) => m.GitGatewayBlock),
-    pdf_viewer: () => import('../canvas/blocks/media/PdfViewerBlock').then((m) => m.PdfViewerBlock),
-    pi_agent: () => import('../canvas/blocks/integrations/PiAgentBlock').then((m) => m.PiAgentBlock),
-    api_poller: () => import('../canvas/blocks/integrations/ApiPollerBlock').then((m) => m.ApiPollerBlock),
+    git_gateway: async () => INTEGRATION_BLOCK_RENDERERS.git_gateway,
+    pdf: async () => MEDIA_BLOCK_RENDERERS.pdf,
+    pi_agent: async () => INTEGRATION_BLOCK_RENDERERS.pi_agent,
+    api_poller: async () => INTEGRATION_BLOCK_RENDERERS.api_poller,
   };
   const disposers: Disposer[] = [];
   for (const spec of BUILTIN_BLOCK_SPECS) {

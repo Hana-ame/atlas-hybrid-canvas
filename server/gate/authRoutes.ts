@@ -163,16 +163,9 @@ export function registerAuthRoutes(deps: AuthRoutesDeps): void {
   const checkOrigin = (req: express.Request) => {
     const origin = String(req.header('origin') || '').trim();
     const host = String(req.header('host') || '').trim();
-    const isTrustedPeer = isTrustedProxyRequest ? isTrustedProxyRequest(req) : false;
-    const fwdHost = isTrustedPeer ? String(req.header('x-forwarded-host') || '').split(',')[0].trim() : '';
-    const isSameOrigin = Boolean(
-      origin && (
-        (host && (origin === `http://${host}` || origin === `https://${host}`)) ||
-        (fwdHost && (origin === `http://${fwdHost}` || origin === `https://${fwdHost}`))
-      )
-    );
-    const isAllowedCorsOrigin = Boolean(origin && (corsAllowedOrigins.has('*') || corsAllowedOrigins.has(origin)));
-    return { origin, isSameOrigin, isAllowedCorsOrigin, allowed: Boolean(origin && (noAuth || isSameOrigin || isAllowedCorsOrigin)) };
+    const isSameOrigin = Boolean(origin && host && (origin === `http://${host}` || origin === `https://${host}`));
+    const isAllowedCorsOrigin = Boolean(origin && corsAllowedOrigins.has(origin));
+    return { origin, isSameOrigin, isAllowedCorsOrigin, allowed: Boolean(origin && (isSameOrigin || isAllowedCorsOrigin)) };
   };
 
   const resolveCookieAttrs = (req: express.Request, isSameOrigin: boolean, isAllowedCorsOrigin: boolean) => {

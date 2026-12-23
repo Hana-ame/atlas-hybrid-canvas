@@ -1,57 +1,37 @@
 /**
  * @file contentBlockRegistry.tsx
- * @description 声明式 vars.contents 控件注册表统一入口（内部按 basic / controls / media / integrations 分片）。
+ * @description 声明式 vars.contents 控件注册表统一入口（100% 由 Cordis 插件驱动）。
+ *
+ * 所有 15 种内置控件均通过 `cordisBootstrap` 作为 Cordis 子插件挂载到 `contentBlockStore`，
+ * 不再保留绕过 Cordis 的静态渲染分支；房间级插件与自定义 UI 控件通过同一套 `registerContentBlock` 分层叠加与 LIFO 回收。
  */
-import type { ReactNode } from 'react';
-import type { ContentLeafBlock } from '../core/types';
-import { BASIC_BLOCK_RENDERERS } from './blocks/registry/basicBlocks';
-import { CONTROL_BLOCK_RENDERERS } from './blocks/registry/controlBlocks';
-import { MEDIA_BLOCK_RENDERERS } from './blocks/registry/mediaBlocks';
-import { INTEGRATION_BLOCK_RENDERERS } from './blocks/registry/integrationBlocks';
+import type { BlockRenderer, ContentBlockRenderContext } from './blocks/blockContext';
 import {
-  IMMERSIVE_BLOCK_TYPES,
+  getContentBlockRegistryVersion,
+  getRegisteredContentBlock,
+  hasRegisteredContentBlock,
+  isImmersiveContentBlock,
+  listRegisteredContentBlocks,
+  registerContentBlock,
+  renderContentBlock,
+  subscribeContentBlocks,
+  type RegisterContentBlockOptions,
+} from './contentBlockStore';
+import { ensureCordisRuntimeBootstrapped } from '../plugins/cordisBootstrap';
+
+// 确保 Cordis 宿主及全部 15 个内置控件插件已通过 Cordis 挂载
+ensureCordisRuntimeBootstrapped();
+
+export {
   type BlockRenderer,
   type ContentBlockRenderContext,
-} from './blocks/registry/shared';
-
-export { IMMERSIVE_BLOCK_TYPES, type ContentBlockRenderContext };
-
-export const CONTENT_BLOCK_REGISTRY: {
-  [K in ContentLeafBlock['type']]: BlockRenderer<Extract<ContentLeafBlock, { type: K }>>;
-} = {
-  ...BASIC_BLOCK_RENDERERS,
-  ...MEDIA_BLOCK_RENDERERS,
-  ...CONTROL_BLOCK_RENDERERS,
-  ...INTEGRATION_BLOCK_RENDERERS,
+  type RegisterContentBlockOptions,
+  getContentBlockRegistryVersion,
+  getRegisteredContentBlock,
+  hasRegisteredContentBlock,
+  isImmersiveContentBlock,
+  listRegisteredContentBlocks,
+  registerContentBlock,
+  renderContentBlock,
+  subscribeContentBlocks,
 };
-
-const DYNAMIC_CONTENT_BLOCKS = new Map<string, BlockRenderer>();
-
-/** 动态注册画布控件渲染器，返回注销函数（配合 Cordis ctx.effect 自动清理）。 */
-export function registerContentBlock<T extends ContentLeafBlock = ContentLeafBlock>(
-  type: string,
-  renderer: BlockRenderer<T>
-): () => void {
-  const key = String(type || '').trim();
-  if (!key) throw new Error('Content block type must be non-empty');
-  const wrapped = renderer as BlockRenderer;
-  DYNAMIC_CONTENT_BLOCKS.set(key, wrapped);
-  return () => {
-    if (DYNAMIC_CONTENT_BLOCKS.get(key) === wrapped) {
-      DYNAMIC_CONTENT_BLOCKS.delete(key);
-    }
-  };
-}
-
-export function hasRegisteredContentBlock(type: string): boolean {
-  return DYNAMIC_CONTENT_BLOCKS.has(type) || Object.prototype.hasOwnProperty.call(CONTENT_BLOCK_REGISTRY, type);
-}
-
-/** 统一分发声明式控件渲染（动态注册优先，未知类型静默跳过）。 */
-export function renderContentBlock(block: ContentLeafBlock, ctx: ContentBlockRenderContext): ReactNode {
-  if (!block || typeof block !== 'object') return null;
-  const dynamicRenderer = DYNAMIC_CONTENT_BLOCKS.get(block.type);
-  if (dynamicRenderer) return dynamicRenderer(block, ctx);
-  const renderer = CONTENT_BLOCK_REGISTRY[block.type] as BlockRenderer | undefined;
-  return renderer ? renderer(block, ctx) : null;
-}

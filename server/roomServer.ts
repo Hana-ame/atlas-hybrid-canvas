@@ -15,7 +15,7 @@ import { evaluateZoneAccess } from '../src/core/graph/zonePermissions';
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { RoomBlueprintStore } from './storage/fileStore';
+import type { RoomBlueprintStore, RoomEntityOp } from './storage/storageTypes';
 import type { ClientId, RoomPath } from '../src/core/types';
 import { extractRoomPathFromWsPathname, normalizeRoomPath } from '../src/core/sync/roomPath';
 import {
@@ -28,15 +28,14 @@ import {
   type RpcResponseFrame,
   type VersionedRecord,
 } from '../src/core/boundarySchemas';
-import { beats, mergeRecordFieldsLWW } from '../src/core/sync/crdt';
+import { MAX_RECORDS_PER_COLLECTION, ROOM_COLLECTIONS, RoomState, type RoomCollection } from './roomState';
 import { createDefaultWsUpgradeAuthorizer, type WsUpgradeDecision } from './gate';
 import { decodeBinaryRpcFrame, encodeBinaryRpcFrame } from '../src/core/net/rpcBinaryFrame';
 
 export type { RpcRequestFrame, RpcResponseFrame };
 
-/** 三大集合，与 BaseBlueprint 的 nodes / annotations / edges 对应。 */
-const COLLECTIONS = ['nodes', 'annotations', 'edges'] as const;
-type Collection = (typeof COLLECTIONS)[number];
+const COLLECTIONS = ROOM_COLLECTIONS;
+type Collection = RoomCollection;
 
 interface Member {
   socket: WebSocket;
@@ -57,125 +56,16 @@ interface Room {
 const MAX_ROOMS = 64;
 const MAX_MEMBERS_PER_ROOM = 32;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024; // 协同房间单帧 4MB，够放下整份 blueprint
-const MAX_RECORDS_PER_COLLECTION = 5000; // 每个集合最多 5000 条，超出拒绝写入
 const HEARTBEAT_MS = 30_000;
 /** 空房间保留时长：最后一人离开后 30 分钟无人回来才回收，避免"人都走了数据就没了"。 */
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
-/** 删除墓碑保留时长与每集合上限，防止离线旧快照复活已删节点。 */
-const TOMBSTONE_TTL_MS = 10 * 60_000;
-const MAX_TOMBSTONES_PER_COLLECTION = 5000;
-
-interface TombstoneEntry {
-  rev: number;
-  cid: string;
-  deletedAt: number;
-  [k: string]: unknown;
-}
-
-/** 房间状态：三个按 id 索引的 CRDT 集合。 */
-class RoomState {
-  private readonly data: Record<Collection, Map<string, VersionedRecord>> = {
-    nodes: new Map(),
-    annotations: new Map(),
-    edges: new Map(),
-  };
-  private readonly tombstones: Record<Collection, Map<string, TombstoneEntry>> = {
-    nodes: new Map(),
-    annotations: new Map(),
-    edges: new Map(),
-  };
-
-  upsert(kind: Collection, rec: VersionedRecord): boolean {
-    const bucket = this.data[kind];
-    const tombs = this.tombstones[kind];
-    const id = rec.id;
-    const tomb = tombs.get(id);
-    if (tomb) {
-      if (!beats(rec, tomb)) return false;
-      tombs.delete(id);
-    }
-    const existing = bucket.get(id);
-    if (!existing) {
-      if (bucket.size >= MAX_RECORDS_PER_COLLECTION) return false;
-      bucket.set(id, rec);
-      return true;
-    }
-    // 直接复用客户端同源的 mergeRecordFieldsLWW，彻底消除两端字段级 CRDT 裁决分歧
-    const res = mergeRecordFieldsLWW(existing, rec);
-    if (!res.changed) return false;
-    bucket.set(id, res.merged);
-    return true;
-  }
-
-  remove(kind: Collection, id: string, meta?: { rev?: number; cid?: string }): { removed: boolean; rev: number; cid: string } {
-    const bucket = this.data[kind];
-    const tombs = this.tombstones[kind];
-    const existing = bucket.get(id);
-    const prevTomb = tombs.get(id);
-    const baseRev = Math.max(Number(existing?.rev) || 0, prevTomb?.rev ?? 0);
-    // 强制使用服务端单调递增 rev（忽略不可信客户端 msg.rev），防止恶意客户端用未来 rev 压制后续合法写入
-    const nextTomb: TombstoneEntry = {
-      rev: baseRev + 1,
-      cid: typeof meta?.cid === 'string' && meta.cid ? meta.cid : '\uffff',
-      deletedAt: Date.now(),
-    };
-    tombs.delete(id);
-    tombs.set(id, nextTomb);
-    while (tombs.size > MAX_TOMBSTONES_PER_COLLECTION) {
-      const oldestId = tombs.keys().next().value;
-      if (oldestId === undefined) break;
-      tombs.delete(oldestId);
-    }
-    const removed = bucket.delete(id);
-    return { removed, rev: nextTomb.rev, cid: nextTomb.cid };
-  }
-
-  pruneTombstones(now = Date.now(), ttlMs = TOMBSTONE_TTL_MS): void {
-    for (const kind of COLLECTIONS) {
-      const tombs = this.tombstones[kind];
-      for (const [id, entry] of tombs.entries()) {
-        if (now - entry.deletedAt > ttlMs) {
-          tombs.delete(id);
-        }
-      }
-    }
-  }
-
-  replaceSnapshot(bp: Record<string, unknown>): void {
-    for (const kind of COLLECTIONS) {
-      this.data[kind].clear();
-      this.tombstones[kind].clear();
-      const col = bp[kind];
-      if (!isPlainRecord(col)) continue;
-      for (const rec of Object.values(col)) {
-        if (isVersionedRecord(rec)) this.upsert(kind, rec);
-      }
-    }
-  }
-
-  snapshot(): Record<Collection, Record<string, VersionedRecord>> {
-    const out: Record<Collection, Record<string, VersionedRecord>> = {
-      nodes: Object.create(null),
-      annotations: Object.create(null),
-      edges: Object.create(null),
-    };
-    for (const kind of COLLECTIONS) {
-      for (const [id, rec] of this.data[kind]) out[kind][id] = rec;
-    }
-    return out;
-  }
-
-  get size(): number {
-    return this.data.nodes.size + this.data.annotations.size + this.data.edges.size;
-  }
-}
-
 export interface RoomServerHandle {
   close: () => Promise<void>;
   stats: () => { rooms: number; members: number };
-  listActiveRooms: () => string[];
   syncPublishedBlueprint: (roomName: string, blueprint: unknown) => void;
   flushRoomSnapshot: (roomName: string) => Promise<Record<string, unknown> | null>;
+  getRoomSnapshot: (roomName: string) => Promise<Record<string, unknown> | null>;
+  applySystemNodePatch: (roomName: string, node: VersionedRecord) => boolean;
 }
 
 /**
@@ -199,7 +89,8 @@ export function attachRoomServer(
   _persistDir?: string,
   verifyToken?: (token: string) => boolean,
   getRoomStore?: (roomName: string) => RoomBlueprintStore,
-  authorizeWsUpgrade?: (req: IncomingMessage) => WsUpgradeDecision
+  authorizeWsUpgrade?: (req: IncomingMessage) => WsUpgradeDecision,
+  onRoomMutation?: (roomName: string) => void
 ): RoomServerHandle {
   const rooms = new Map<RoomPath, Room>();
   const states = new Map<RoomPath, RoomState>();
@@ -245,6 +136,17 @@ export function attachRoomServer(
   const hydrationPromises = new Map<RoomPath, Promise<void>>();
   const persistTimers = new Map<RoomPath, ReturnType<typeof setTimeout>>();
   const persistLocks = new Map<RoomPath, Promise<void>>();
+  const pendingEntityOps = new Map<RoomPath, Map<string, RoomEntityOp>>();
+  const pendingFullSync = new Set<RoomPath>();
+
+  const queueEntityOp = (roomName: RoomPath, op: RoomEntityOp): void => {
+    let bucket = pendingEntityOps.get(roomName);
+    if (!bucket) {
+      bucket = new Map();
+      pendingEntityOps.set(roomName, bucket);
+    }
+    bucket.set(`${op.kind}:${op.id}`, op);
+  };
 
   const runRoomPersistSerialized = (roomName: RoomPath, task: () => Promise<void>): Promise<void> => {
     const prev = persistLocks.get(roomName) ?? Promise.resolve();
@@ -260,20 +162,42 @@ export function attachRoomServer(
     return next;
   };
 
-  const schedulePersistRoom = (roomName: RoomPath) => {
+  const persistRoomChanges = async (roomName: RoomPath, recordHistory: boolean): Promise<void> => {
     if (!getRoomStore || roomName === '__rpc__') return;
+    const st = states.get(roomName);
+    if (!st) return;
+    const store = getRoomStore(roomName);
+    const needFull = pendingFullSync.delete(roomName);
+    const opsMap = pendingEntityOps.get(roomName);
+    pendingEntityOps.delete(roomName);
+    const ops = opsMap ? Array.from(opsMap.values()) : [];
+
+    if (!needFull && ops.length > 0 && typeof store.applyEntityOps === 'function') {
+      await store.applyEntityOps(ops);
+      if (recordHistory) {
+        await store.recordHistory('collab', { summary: '协同增量自动保存' });
+      }
+      return;
+    }
+    const snap = st.snapshot();
+    await store.writeBlueprint(snap);
+    if (recordHistory) {
+      await store.recordHistory('collab', { summary: '协同增量自动保存', blueprint: snap });
+    }
+  };
+
+  const schedulePersistRoom = (roomName: RoomPath, op?: RoomEntityOp) => {
+    if (!getRoomStore || roomName === '__rpc__') return;
+    if (op) {
+      queueEntityOp(roomName, op);
+    } else {
+      pendingFullSync.add(roomName);
+    }
     const prev = persistTimers.get(roomName);
     if (prev) clearTimeout(prev);
     const timer = setTimeout(() => {
       persistTimers.delete(roomName);
-      void runRoomPersistSerialized(roomName, async () => {
-        const st = states.get(roomName);
-        if (!st) return;
-        const snap = st.snapshot();
-        const store = getRoomStore(roomName);
-        await store.writeBlueprint(snap);
-        await store.recordHistory('collab', { summary: '协同增量自动保存', blueprint: snap });
-      }).catch(() => {});
+      void runRoomPersistSerialized(roomName, () => persistRoomChanges(roomName, true)).catch(() => {});
     }, 600);
     timer.unref?.();
     persistTimers.set(roomName, timer);
@@ -385,9 +309,15 @@ export function attachRoomServer(
             if (!isVersionedRecord(rec)) continue;
             if (kind === 'nodes' && currentMember.role !== 'admin') {
               const existingNode = snap.nodes?.[rec.id];
+              const existingAccess = evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser);
+              const incomingAccess = evaluateZoneAccess(rec as any, snap.annotations as any, zoneUser);
+              const workflowChanged =
+                JSON.stringify((existingNode as any)?.workflow ?? null) !==
+                JSON.stringify((rec as any)?.workflow ?? null);
               if (
-                !evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser).canWrite ||
-                !evaluateZoneAccess(rec as any, snap.annotations as any, zoneUser).canWrite
+                !existingAccess.canWrite ||
+                !incomingAccess.canWrite ||
+                (workflowChanged && (!existingAccess.canRun || !incomingAccess.canRun))
               ) {
                 denied = true;
                 count += 1;
@@ -420,6 +350,7 @@ export function attachRoomServer(
         if (changed) {
           schedulePersistRoom(room.name);
           broadcast(room, { t: 'state', blueprint: state.snapshot() }, socket);
+          onRoomMutation?.(room.name);
         }
         return;
       }
@@ -434,16 +365,23 @@ export function attachRoomServer(
           role: currentMember.role,
         };
         const existingNode = snap.nodes?.[msg.node.id];
-        if (
-          !evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser).canWrite ||
-          !evaluateZoneAccess(msg.node as any, snap.annotations as any, zoneUser).canWrite
-        ) {
+        const existingAccess = evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser);
+        const incomingAccess = evaluateZoneAccess(msg.node as any, snap.annotations as any, zoneUser);
+        if (!existingAccess.canWrite || !incomingAccess.canWrite) {
           send(socket, { t: 'error', error: '该分区已对你加写锁（write lock），无权修改此节点' });
           return;
         }
+        const workflowChanged =
+          JSON.stringify((existingNode as any)?.workflow ?? null) !==
+          JSON.stringify((msg.node as any)?.workflow ?? null);
+        if (workflowChanged && (!existingAccess.canRun || !incomingAccess.canRun)) {
+          send(socket, { t: 'error', error: '该分区已对你加运行锁（run lock），无权修改此节点工作流状态' });
+          return;
+        }
         if (!state.upsert('nodes', msg.node)) return;
-        schedulePersistRoom(room.name);
+        schedulePersistRoom(room.name, { op: 'upsert', kind: 'node', id: msg.node.id, record: state.get('nodes', msg.node.id) ?? msg.node });
         broadcast(room, msg, socket);
+        onRoomMutation?.(room.name);
         return;
       }
       case 'upsert_ann': {
@@ -460,13 +398,13 @@ export function attachRoomServer(
           }
         }
         if (!state.upsert('annotations', msg.annotation)) return;
-        schedulePersistRoom(room.name);
+        schedulePersistRoom(room.name, { op: 'upsert', kind: 'annotation', id: msg.annotation.id, record: state.get('annotations', msg.annotation.id) ?? msg.annotation });
         broadcast(room, msg, socket);
         return;
       }
       case 'upsert_edge': {
         if (!state.upsert('edges', msg.edge)) return;
-        schedulePersistRoom(room.name);
+        schedulePersistRoom(room.name, { op: 'upsert', kind: 'edge', id: msg.edge.id, record: state.get('edges', msg.edge.id) ?? msg.edge });
         broadcast(room, msg, socket);
         return;
       }
@@ -503,7 +441,8 @@ export function attachRoomServer(
         // 墓碑归属，让对端把这次删除算到另一个客户端头上。
         const delCid = room.members.get(socket)?.cid || (msg.cid?.trim() ? msg.cid.trim() : undefined);
         const clamped = state.remove(kind, msg.id, { rev: msg.rev, cid: delCid });
-        schedulePersistRoom(room.name);
+        const entityKind = kind === 'nodes' ? 'node' : kind === 'annotations' ? 'annotation' : 'edge';
+        schedulePersistRoom(room.name, { op: 'delete', kind: entityKind, id: msg.id });
         // 广播服务端钳制后的 rev/cid，防止恶意客户端伪造极大 rev 毒化在线对端本地 CRDT 墓碑
         broadcast(room, { ...msg, rev: clamped.rev, cid: clamped.cid }, socket);
         return;
@@ -604,9 +543,6 @@ export function attachRoomServer(
     const wsGate = authorizeWsUpgrade ?? createDefaultWsUpgradeAuthorizer({ verifyToken });
     const decision = wsGate(req);
     if (!decision.ok) {
-      console.warn(
-        `[RoomServer] WS upgrade rejected (${decision.status}) origin=${String(req.headers.origin || '-')} host=${String(req.headers.host || '-')} xfh=${String(req.headers['x-forwarded-host'] || '-')}`
-      );
       const line = decision.status === 403 ? 'HTTP/1.1 403 Forbidden' : 'HTTP/1.1 401 Unauthorized';
       socket.write(`${line}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
@@ -799,11 +735,6 @@ export function attachRoomServer(
       rooms: rooms.size,
       members: [...rooms.values()].reduce((sum, r) => sum + r.members.size, 0),
     }),
-    listActiveRooms: () =>
-      [...rooms.entries()]
-        .filter(([name, r]) => name !== '__rpc__' && r.members.size > 0)
-        .map(([name]) => name)
-        .sort(),
     async flushRoomSnapshot(rawRoomName: string): Promise<Record<string, unknown> | null> {
       if (!rawRoomName || rawRoomName === '__rpc__') return null;
       const roomName = normalizeRoomPath(rawRoomName);
@@ -823,14 +754,66 @@ export function attachRoomServer(
       const snap = st.snapshot();
       if (getRoomStore && timer) {
         try {
-          await runRoomPersistSerialized(roomName, async () => {
-            await getRoomStore(roomName).writeBlueprint(snap);
-          });
+          await runRoomPersistSerialized(roomName, () => persistRoomChanges(roomName, false));
         } catch {
           // 落盘失败时仍返回内存最新快照，确保调用方不读到旧盘数据
         }
       }
       return snap;
+    },
+    async getRoomSnapshot(rawRoomName: string): Promise<Record<string, unknown> | null> {
+      if (!rawRoomName || rawRoomName === '__rpc__') return null;
+      const roomName = normalizeRoomPath(rawRoomName);
+      const pendingHydration = hydrationPromises.get(roomName);
+      if (pendingHydration) {
+        await pendingHydration;
+      }
+      let st = states.get(roomName);
+      if (!st) {
+        st = new RoomState();
+        states.set(roomName, st);
+      }
+      if (!hydratedRooms.has(roomName) && st.size === 0 && getRoomStore) {
+        let hydrate = hydrationPromises.get(roomName);
+        if (!hydrate) {
+          hydrate = (async () => {
+            const initialBp = await getRoomStore(roomName).readBlueprint().catch(() => null);
+            if (isPlainRecord(initialBp)) {
+              for (const kind of COLLECTIONS) {
+                const col = initialBp[kind];
+                if (!isPlainRecord(col)) continue;
+                for (const rec of Object.values(col)) {
+                  if (isVersionedRecord(rec)) st!.upsert(kind, rec);
+                }
+              }
+            }
+            hydratedRooms.add(roomName);
+          })().finally(() => {
+            hydrationPromises.delete(roomName);
+          });
+          hydrationPromises.set(roomName, hydrate);
+        }
+        await hydrate;
+      }
+      return st.size > 0 ? st.snapshot() : null;
+    },
+    applySystemNodePatch(rawRoomName: string, node: VersionedRecord): boolean {
+      if (!rawRoomName || rawRoomName === '__rpc__' || !isVersionedRecord(node)) return false;
+      const roomName = normalizeRoomPath(rawRoomName);
+      let st = states.get(roomName);
+      if (!st) {
+        st = new RoomState();
+        states.set(roomName, st);
+      }
+      if (!st.upsert('nodes', node)) return false;
+      hydratedRooms.add(roomName);
+      schedulePersistRoom(roomName, { op: 'upsert', kind: 'node', id: node.id, record: st.get('nodes', node.id) ?? node });
+      const room = rooms.get(roomName);
+      if (room) {
+        const merged = st.get('nodes', node.id) ?? node;
+        broadcast(room, { t: 'upsert_node', node: merged });
+      }
+      return true;
     },
     syncPublishedBlueprint(rawRoomName: string, blueprint: unknown) {
       if (!rawRoomName || rawRoomName === '__rpc__' || !isPlainRecord(blueprint)) return;
@@ -840,6 +823,8 @@ export function attachRoomServer(
         clearTimeout(pendingTimer);
         persistTimers.delete(roomName);
       }
+      pendingEntityOps.delete(roomName);
+      pendingFullSync.delete(roomName);
       let st = states.get(roomName);
       if (!st) {
         st = new RoomState();
@@ -851,6 +836,7 @@ export function attachRoomServer(
       if (room) {
         broadcast(room, { t: 'state', blueprint: st.snapshot(), replace: true });
       }
+      onRoomMutation?.(roomName);
     },
     close: () =>
       new Promise<void>((resolve) => {
@@ -861,9 +847,7 @@ export function attachRoomServer(
           const st = states.get(rName);
           if (getRoomStore && st) {
             flushTasks.push(
-              runRoomPersistSerialized(rName, async () => {
-                await getRoomStore(rName).writeBlueprint(st.snapshot());
-              }).catch(() => {})
+              runRoomPersistSerialized(rName, () => persistRoomChanges(rName, false)).catch(() => {})
             );
           }
         }

@@ -1,3 +1,4 @@
+import { NOOP_CANVAS_NODE_ACTIONS } from '../src/core/runtime/canvasNodeActions';
 import { ControllableEdge } from '../src/canvas/ControllableEdge.tsx';
 import { ReactFlowProvider } from '@xyflow/react';
 import test from 'node:test';
@@ -203,15 +204,7 @@ test('Canvas media/control blocks and contentBlockRegistry render valid controls
       inRow: false,
       busyButtonKey: null,
       mediaActive: false,
-      onRunScriptClick: () => {},
-      onScriptInputChange: () => {},
-      onSliderChange: () => {},
-      onSliderCommit: () => {},
-      onPad2DChange: () => {},
-      onPad2DCommit: () => {},
-      onImageButtonTrigger: () => {},
-      onBatchUpdateVars: () => {},
-      onScriptInputSubmit: () => {},
+      actions: NOOP_CANVAS_NODE_ACTIONS,
     }
   );
   assert.ok(renderToStaticMarkup(regEl as React.ReactElement).includes('Registry Hello'));
@@ -316,9 +309,7 @@ test('WidgetNode & button blocks prevent layout shift and render vars as a fixed
           data: {
             entity: targetEntity,
             onRunButton: noop,
-            onRunScriptClick: noop,
-            onScriptInputChange: noop,
-            onScriptInputSubmit: noop,
+            nodeActions: NOOP_CANVAS_NODE_ACTIONS,
             onToggleLock: noop,
             onResetLocal: noop,
             onEditTitle: noop,
@@ -364,15 +355,7 @@ test('WidgetNode & button blocks prevent layout shift and render vars as a fixed
       inRow: false,
       busyButtonKey: 'node-script-btn:script:run-demo',
       mediaActive: false,
-      onRunScriptClick: noop,
-      onScriptInputChange: noop,
-      onSliderChange: noop,
-      onSliderCommit: noop,
-      onPad2DChange: noop,
-      onPad2DCommit: noop,
-      onImageButtonTrigger: noop,
-      onBatchUpdateVars: noop,
-      onScriptInputSubmit: noop,
+      actions: NOOP_CANVAS_NODE_ACTIONS,
     }
   );
   const scriptBtnHtml = renderToStaticMarkup(scriptBtnEl as React.ReactElement);
@@ -441,9 +424,7 @@ test('WidgetNode exposes always-visible history button and WidgetHistoryPopover 
         data: {
           entity,
           onRunButton: noop,
-          onRunScriptClick: noop,
-          onScriptInputChange: noop,
-          onScriptInputSubmit: noop,
+          nodeActions: NOOP_CANVAS_NODE_ACTIONS,
           onToggleLock: noop,
           onResetLocal: noop,
           onEditTitle: noop,
