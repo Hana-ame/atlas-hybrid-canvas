@@ -89,7 +89,7 @@ export function planLiveVarPropagation(
   const mergedTargetVars: Record<string, Record<string, unknown>> = {};
   for (const [tid, patch] of Object.entries(sem.targetVarPatches)) {
     if (effectiveNodes[tid]?.dataLocked) continue;
-    const cur = runtimeVars[tid] ?? effectiveNodes[tid]?.effectiveVars ?? {};
+    const cur = effectiveNodes[tid]?.effectiveVars ?? runtimeVars[tid] ?? {};
     mergedTargetVars[tid] = { ...cur, ...patch };
   }
 

@@ -135,7 +135,9 @@ export function useWidgetLiveInteractions(
     (nodeId: string, patch: Record<string, unknown>) => {
       const keys = Object.keys(patch);
       if (keys.length === 0) return;
-      const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
+      const curEntity = effectiveNodesRef.current[nodeId];
+      // 以合并后的有效变量为基底：runtimeVars 可能被 clearConflictingRuntimeVars 清掉 contents 等键，不能单独作为完整 vars
+      const prevVars = curEntity?.effectiveVars ?? overlayRef.current.runtimeVars[nodeId] ?? {};
       const nextVars = { ...prevVars, ...patch };
       persistNodeVars(nodeId, nextVars);
       setOverlay((prev) => ({
@@ -158,7 +160,7 @@ export function useWidgetLiveInteractions(
       }
       pushHistory();
       const keys = Object.keys(patch);
-      const baseVars = overlayRef.current.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {};
+      const baseVars = curEntity?.effectiveVars ?? overlayRef.current.runtimeVars[nodeId] ?? {};
       const nextVars = keys.length > 0 ? { ...baseVars, ...patch } : baseVars;
       if (keys.length > 0) {
         persistNodeVars(nodeId, nextVars);

@@ -3,6 +3,8 @@ import { GripVertical, X } from 'lucide-react';
 import { summarizeBlock } from '../../core/editor/blockEditorMeta';
 import {
   getBlockKey,
+  resolveFlowDropHint,
+  type FlowDropGeometryRow,
   type FlowDropHint,
   type FlowGrid,
   type FlowPath,
@@ -40,47 +42,24 @@ export function ComponentFlowOutline({
     setDropHint(null);
   };
 
-  /**
-   * 宽松直观的拖拽落点判定：
-   * - 单项行：仅左右边缘 22%（且纵向居中）判定为并入同行左右；中间 56% 及上下边缘按中线上下直观排序
-   * - 多项行：上下 25% 判定为整行前/后插行，中间 50% 判定为行内左右插位
-   */
-  const resolveBlockDrop = (
-    e: ReactDragEvent<HTMLDivElement>,
-    row: number,
-    col: number,
-    rowLen: number
-  ): FlowDropHint => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-    const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
-
-    if (rowLen > 1) {
-      if (relY < 0.25) return { kind: 'row-before', row };
-      if (relY > 0.75) return { kind: 'row-after', row };
-      return { kind: relX < 0.5 ? 'in-row-before' : 'in-row-after', row, col };
-    }
-
-    if (relY >= 0.15 && relY <= 0.85) {
-      if (relX < 0.22) return { kind: 'in-row-before', row, col };
-      if (relX > 0.78) return { kind: 'in-row-after', row, col };
-    }
-    return { kind: relY < 0.5 ? 'row-before' : 'row-after', row };
-  };
-
-  /** 容器级兜底：拖到行间隙或首尾空白区域时，自动吸附最近行，杜绝落空 */
-  const resolveContainerFallback = (clientY: number): FlowDropHint | null => {
+  /** 读取所有行与组件的实际屏幕坐标，交给纯函数做宽松落点判定 */
+  const readDropGeometry = (): FlowDropGeometryRow[] => {
     const container = listRef.current;
-    if (!container || flowGrid.length === 0) return null;
-    const rowEls = Array.from(container.querySelectorAll<HTMLElement>('[data-outline-row]'));
-    if (rowEls.length === 0) return null;
-    for (let i = 0; i < rowEls.length; i++) {
-      const r = rowEls[i].getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) {
-        return { kind: 'row-before', row: i };
-      }
-    }
-    return { kind: 'row-after', row: rowEls.length - 1 };
+    if (!container) return [];
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-outline-row]')).map((rowEl) => {
+      const rowRect = rowEl.getBoundingClientRect();
+      const blocks = Array.from(rowEl.querySelectorAll<HTMLElement>('[data-outline-chip]')).map((chipEl) => {
+        const chipRect = chipEl.getBoundingClientRect();
+        return { left: chipRect.left, width: chipRect.width };
+      });
+      return {
+        top: rowRect.top,
+        height: rowRect.height,
+        left: rowRect.left,
+        width: rowRect.width,
+        blocks,
+      };
+    });
   };
 
   const handleChipDragStart = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number) => {
@@ -95,45 +74,20 @@ export function ComponentFlowOutline({
     }
   };
 
-  const handleBlockDragOver = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number) => {
-    const src = dragPathRef.current;
-    if (!src) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = 'move';
-    if (src[0] === row && src[1] === col) {
-      setDropHint(null);
-      return;
-    }
-    setDropHint(resolveBlockDrop(e, row, col, rowLen));
-  };
-
-  const handleBlockDrop = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number) => {
-    const src = dragPathRef.current;
-    if (!src) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const hint = resolveBlockDrop(e, row, col, rowLen);
-    endDrag();
-    if (src[0] === row && src[1] === col) return;
-    onApplyDrop(src, hint);
-  };
-
   const handleContainerDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
     if (!dragPathRef.current) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    const fallback = resolveContainerFallback(e.clientY);
-    if (fallback) setDropHint(fallback);
+    setDropHint(resolveFlowDropHint(readDropGeometry(), e.clientX, e.clientY));
   };
 
   const handleContainerDrop = (e: ReactDragEvent<HTMLDivElement>) => {
     const src = dragPathRef.current;
     if (!src) return;
     e.preventDefault();
-    const fallback = dropHint ?? resolveContainerFallback(e.clientY);
+    const hint = resolveFlowDropHint(readDropGeometry(), e.clientX, e.clientY) ?? dropHint;
     endDrag();
-    if (fallback) onApplyDrop(src, fallback);
+    if (hint) onApplyDrop(src, hint);
   };
 
   if (flowGrid.length === 0) {
@@ -188,12 +142,11 @@ export function ComponentFlowOutline({
                 return (
                   <div
                     key={blockKey}
+                    data-outline-chip={blockKey}
                     draggable={canDragBlocks}
                     onClick={() => onSelectKey(blockKey)}
                     onDragStart={(e) => handleChipDragStart(e, rowIdx, colIdx)}
                     onDragEnd={endDrag}
-                    onDragOver={(e) => handleBlockDragOver(e, rowIdx, colIdx, rowLen)}
-                    onDrop={(e) => handleBlockDrop(e, rowIdx, colIdx, rowLen)}
                     className={`relative flex select-none items-center gap-2 rounded-lg border px-2.5 py-2 transition-all ${
                       canDragBlocks ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                     } ${

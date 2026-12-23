@@ -63,6 +63,8 @@ export interface WidgetButtonSpec {
 
 export interface ContentTextBlock {
   type: 'text';
+  /** 检查器手工添加的文本块带稳定 id，脚本重算时据此保留手工组件 */
+  id?: string;
   text: string;
   align?: 'left' | 'center' | 'right';
   color?: string;
