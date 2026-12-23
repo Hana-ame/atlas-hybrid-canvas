@@ -7,6 +7,7 @@
 
 import { idbGet, idbSet } from './idbStorage';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from './roomPath';
+import { preserveManualContentBlocks } from '../editor/contentFlowOps';
 import type {
   BaseBlueprint,
   CanvasAnnotation,
@@ -486,6 +487,10 @@ export function resolveEffectiveNodes(
       ...mergedDefaultVars,
       ...(rtVars ?? {}),
     };
+    // 脚本产出的 runtimeVars.contents 覆盖默认内容时，仍需保留检查器手工添加的组件块（如多行输入）
+    if (Array.isArray(mergedDefaultVars.contents) && Array.isArray(rtVars?.contents)) {
+      effectiveVars.contents = preserveManualContentBlocks(mergedDefaultVars.contents, rtVars.contents);
+    }
     const defaultVarDriven = extractVarDrivenProps(mergedDefaultVars);
     const rtVarDriven = rtVars ? extractVarDrivenProps(rtVars) : {};
 
