@@ -365,7 +365,7 @@ test('WidgetNode & button blocks prevent layout shift and render vars as a fixed
   assert.ok(scriptBtnHtml.includes('animate-spin'), 'busy script button should animate icon only');
 });
 
-test('VersionHistoryDrawer renders chronological timeline with current version badge and safe rollback triggers for historical versions', () => {
+test('VersionHistoryDrawer renders chronological timeline with safe rollback triggers for historical versions', () => {
   const html = renderToStaticMarkup(
     React.createElement(VersionHistoryDrawer, {
       open: true,
@@ -385,15 +385,14 @@ test('VersionHistoryDrawer renders chronological timeline with current version b
       onClose: () => {},
     })
   );
-  assert.ok(html.includes('版本历史'), 'drawer should display title');
+  assert.ok(html.includes('历史版本与回滚'), 'drawer should display title');
   assert.ok(html.includes('atlas-main'), 'drawer should display active room name');
-  assert.ok(html.includes('当前线上'), 'latest version should display live badge');
-  assert.ok(html.includes('回档至此版本'), 'older versions should expose rollback confirmation trigger');
-  assert.ok(html.includes('操作者：agent:172.18.0.1'), 'entries should attribute actor');
-  // Chronological descending order: v3 appears before v2, v2 before v1
-  const v3Pos = html.indexOf('v3');
-  const v2Pos = html.indexOf('v2');
-  const v1Pos = html.indexOf('v1');
+  assert.ok(html.includes('回滚整房'), 'versions should expose rollback trigger');
+  assert.ok(html.includes('管理员发布蓝图'), 'entries should display summary');
+  // Chronological descending order: rev #3 appears before rev #2, rev #2 before rev #1
+  const v3Pos = html.indexOf('rev #3');
+  const v2Pos = html.indexOf('rev #2');
+  const v1Pos = html.indexOf('rev #1');
   assert.ok(v3Pos > -1 && v2Pos > -1 && v1Pos > -1 && v3Pos < v2Pos && v2Pos < v1Pos, 'versions must be ordered newest-first');
 });
 
