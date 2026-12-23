@@ -29,6 +29,11 @@ export class CanvasErrorBoundary extends Component<Props, State> {
   }
 
   private handleReset = (): void => {
+    // 构建更新导致旧分包失效时，重新渲染也无法恢复，直接刷新拿新入口。
+    if (/dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(this.state.message)) {
+      window.location.reload();
+      return;
+    }
     this.setState({ hasError: false, message: '' });
   };
 

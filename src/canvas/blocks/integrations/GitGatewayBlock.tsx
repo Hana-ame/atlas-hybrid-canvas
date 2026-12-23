@@ -367,52 +367,64 @@ function GitGatewayBlockInner({
       {/* 仓库选择 + 定时刷新 + 立即刷新 */}
       <div className="flex items-center gap-1">
         <GitPullRequest className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-        <select
-          value={repos.some((r) => (r.path || r.id) === repoDraft) ? repoDraft : ''}
-          onChange={(e) => {
-            const v = e.target.value;
-            setRepoDraft(v);
-            onChangeSelectedRepo(v);
-            if (v) void fetchRepoDetail(v);
-          }}
-          className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-emerald-500"
+        <div role="group" aria-label="选择仓库" className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          {repos.length === 0 ? (
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">未获取到仓库，可手动输入</span>
+          ) : (
+            repos.map((r) => {
+              const val = r.path || r.id;
+              const active = repoDraft === val;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setRepoDraft(val);
+                    onChangeSelectedRepo(val);
+                    void fetchRepoDetail(val);
+                  }}
+                  className={`max-w-full truncate rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                    active
+                      ? 'border-emerald-500 bg-emerald-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {r.id}
+                </button>
+              );
+            })
+          )}
+        </div>
+        <div
+          role="group"
+          aria-label="自动刷新间隔"
+          title="定时自动刷新看板间隔（离屏/后台自动暂停）"
+          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-slate-300 bg-slate-100 p-0.5 text-[10px] dark:border-slate-700 dark:bg-slate-900"
         >
-          <option value="">
-            {repos.length > 0 ? `选择仓库（共 ${repos.length} 个）…` : '未获取到仓库，可手动输入'}
-          </option>
-          {repos.map((r) => {
-            const val = r.path || r.id;
+          <Clock className="mx-0.5 h-3 w-3 shrink-0 text-slate-500" />
+          {REFRESH_OPTIONS.map((opt) => {
+            const active = refreshSec === opt.value;
             return (
-              <option key={r.id} value={val}>
-                {r.id}
-              </option>
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  const next = normalizeRefreshSec(opt.value);
+                  setRefreshSec(next);
+                  onChangeAutoRefreshSec?.(next);
+                }}
+                className={`rounded px-1 py-0.5 transition-colors ${
+                  active
+                    ? 'bg-white font-semibold text-emerald-700 shadow-sm dark:bg-slate-800 dark:text-emerald-300'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                {opt.label}
+              </button>
             );
           })}
-        </select>
-        <div
-          title="定时自动刷新看板间隔（离屏/后台自动暂停）"
-          className={`inline-flex items-center rounded border px-1 py-0.5 text-[10px] ${
-            refreshSec > 0
-              ? 'border-emerald-400 dark:border-emerald-500/50 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200'
-              : 'border-slate-300 bg-white text-slate-600'
-          }`}
-        >
-          <Clock className="mr-0.5 h-3 w-3 shrink-0" />
-          <select
-            value={refreshSec}
-            onChange={(e) => {
-              const next = normalizeRefreshSec(e.target.value);
-              setRefreshSec(next);
-              onChangeAutoRefreshSec?.(next);
-            }}
-            className="bg-transparent text-[10px] outline-none"
-          >
-            {REFRESH_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
         </div>
         <button
           type="button"

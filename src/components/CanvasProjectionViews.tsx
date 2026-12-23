@@ -6,7 +6,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Columns3, Filter, LayoutGrid, Lock, RefreshCw, Search, Table2, Unlock } from 'lucide-react';
+import { Columns3, Filter, LayoutGrid, Lock, Search, Table2, Unlock } from 'lucide-react';
 import type { BlueprintNode, CanvasAnnotation, NodeComputeMode, WorkspaceProjectionView } from '../core/types';
 import { resolveNodeComputeMode } from '../core/graph/reactiveGraph';
 import { canvasStoreActions as storeAct, useCanvasStore } from '../store/canvasStore';
@@ -120,8 +120,13 @@ export function CanvasProjectionViews({
 
   const handleToggleComputeMode = (node: BlueprintNode) => {
     const cur = resolveNodeComputeMode(node);
-    const next: NodeComputeMode = cur === 'reactive' ? 'task' : 'reactive';
-    onPatchNode(node.id, { computeMode: next, stale: next === 'reactive' ? false : node.stale });
+    const next: NodeComputeMode = cur === 'reactive' && !node.dataLocked ? 'task' : 'reactive';
+    onPatchNode(
+      node.id,
+      next === 'reactive'
+        ? { computeMode: 'reactive', dataLocked: false, stale: false }
+        : { computeMode: 'task', dataLocked: true }
+    );
   };
 
   const handleSelectNode = (nodeId: string) => {
@@ -146,33 +151,57 @@ export function CanvasProjectionViews({
           className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1 pl-8 pr-2.5 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         />
       </div>
-      <div className="flex items-center gap-1.5 text-xs">
-        <Filter className="h-3.5 w-3.5 text-slate-400" />
-        <select
-          aria-label="按计算模式筛选"
-          value={modeFilter}
-          onChange={(e) => setModeFilter(e.target.value as ModeFilter)}
-          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-        >
-          <option value="all">全部模式</option>
-          <option value="reactive">仅即时模式</option>
-          <option value="task">仅任务模式</option>
-          <option value="stale">仅已过期 (stale)</option>
-        </select>
-        <select
-          aria-label="按归属父分区筛选"
-          value={zoneFilter}
-          onChange={(e) => setZoneFilter(e.target.value)}
-          className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-        >
-          <option value="all">全部分区</option>
-          <option value="__unbound__">未绑定父分区</option>
-          {zoneOptions.map(([id, label]) => (
-            <option key={id} value={id}>
-              分区: {label}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <Filter className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        <div role="group" aria-label="按是否自动重算筛选" className="inline-flex flex-wrap items-center gap-1">
+          {([
+            { value: 'all', label: '全部' },
+            { value: 'reactive', label: '自动重算' },
+            { value: 'task', label: '手动运行' },
+            { value: 'stale', label: '已过期' },
+          ] as Array<{ value: ModeFilter; label: string }>).map((opt) => {
+            const active = modeFilter === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setModeFilter(opt.value)}
+                className={`rounded-lg border px-2 py-1 font-medium transition-colors ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <div role="group" aria-label="按所属分区筛选" className="inline-flex flex-wrap items-center gap-1">
+          {[
+            { value: 'all', label: '全部分区' },
+            { value: '__unbound__', label: '未指定分区' },
+            ...zoneOptions.map(([id, label]) => ({ value: id, label: `分区: ${label}` })),
+          ].map((opt) => {
+            const active = zoneFilter === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setZoneFilter(opt.value)}
+                className={`rounded-lg border px-2 py-1 font-medium transition-colors ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <span className="text-[11px] text-slate-500 dark:text-slate-400">
         命中 {filteredNodes.length} / {allNodesSorted.length}
@@ -271,7 +300,7 @@ export function CanvasProjectionViews({
                                       : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300'
                                   }`}
                                 >
-                                  {mode === 'task' ? '任务' : '即时'}
+                                  {mode === 'task' ? '手动' : '自动'}
                                 </span>
                               </div>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -312,7 +341,7 @@ export function CanvasProjectionViews({
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">节点参数大纲视图</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  支持筛选、选中态同步、直接切换计算模式（即时 / 任务）与端口输出冻结锁
+                  支持筛选、选中态同步、直接切换上游变动是否自动重算，以及端口输出冻结锁
                 </p>
               </div>
             </div>
@@ -322,8 +351,8 @@ export function CanvasProjectionViews({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-100/80 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                     <th className="px-3 py-2.5 font-semibold">卡片名称</th>
-                    <th className="px-3 py-2.5 font-semibold">计算模式</th>
-                    <th className="px-3 py-2.5 font-semibold">归属父分区</th>
+                    <th className="px-3 py-2.5 font-semibold">自动重算</th>
+                    <th className="px-3 py-2.5 font-semibold">所属分区</th>
                     <th className="px-3 py-2.5 font-semibold">执行状态</th>
                     <th className="px-3 py-2.5 font-semibold">输出快照</th>
                     <th className="px-3 py-2.5 font-semibold">变量数</th>
@@ -361,19 +390,23 @@ export function CanvasProjectionViews({
                           <td className="px-3 py-2.5">
                             <button
                               type="button"
+                              role="switch"
+                              aria-label="上游变动时自动重算"
+                              aria-checked={mode === 'reactive' && !node.dataLocked}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleToggleComputeMode(node);
                               }}
-                              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                                mode === 'task'
-                                  ? 'bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-300'
-                                  : 'bg-sky-100 text-sky-800 hover:bg-sky-200 dark:bg-sky-900/40 dark:text-sky-300'
+                              title={mode === 'reactive' && !node.dataLocked ? '已开启：上游变动后自动重算' : '已关闭：数据锁已开启，上游变动不自动重算也不覆写输出'}
+                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                                mode === 'reactive' && !node.dataLocked ? 'bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.55)]' : 'bg-slate-300'
                               }`}
-                              title="点击切换即时反应模式 / 显式任务模式"
                             >
-                              <RefreshCw className="h-3 w-3" />
-                              {mode === 'task' ? '任务模式' : '即时模式'}
+                              <span
+                                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                                  mode === 'reactive' && !node.dataLocked ? 'translate-x-4' : 'translate-x-0.5'
+                                }`}
+                              />
                             </button>
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{parentLabel}</td>

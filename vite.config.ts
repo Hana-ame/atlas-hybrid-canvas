@@ -14,6 +14,8 @@ export default defineConfig({
     port: 3000,
   },
   build: {
+    // 保留历史构建产物：已打开的旧页面懒加载旧 hash chunk 时不会 404
+    emptyOutDir: false,
     rollupOptions: {
       output: {
         manualChunks(id) {

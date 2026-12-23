@@ -161,7 +161,7 @@ vars.contents = [
       width: 300,
       height: 190,
       title: '核心架构枢纽（Chunk 0,0）',
-      body: '点下方按钮可在隔离 Web Worker 中运行脚本；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。',
+      body: '点下方按钮即可运行统一脚本；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。',
       category: 'CORE',
       color: '#1D4ED8',
       outputPorts: [

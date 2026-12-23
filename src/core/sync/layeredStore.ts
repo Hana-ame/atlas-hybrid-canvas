@@ -344,6 +344,11 @@ export function pickLocalNodePatch(patch: Partial<EffectiveBlueprintNode>): Loca
   if (patch.script !== undefined) out.script = patch.script;
   if (patch.locked !== undefined) out.locked = patch.locked;
   if (patch.dataLocked !== undefined) out.dataLocked = patch.dataLocked;
+  if (patch.computeMode !== undefined) out.computeMode = patch.computeMode;
+  if (patch.stale !== undefined) out.stale = patch.stale;
+  if (patch.parentZoneId !== undefined) out.parentZoneId = patch.parentZoneId;
+  if (patch.pinnedOutputs !== undefined) out.pinnedOutputs = patch.pinnedOutputs;
+  if (patch.state !== undefined) out.state = patch.state;
   if (patch.inputPorts !== undefined) out.inputPorts = patch.inputPorts;
   if (patch.outputPorts !== undefined) out.outputPorts = patch.outputPorts;
   return out;
@@ -467,14 +472,17 @@ export function resolveEffectiveNodes(
     const hasRuntimeVars = Boolean(rtVars && Object.keys(rtVars).length > 0);
     const effectiveVars: Record<string, unknown> = {
       ...baseNode.defaultVars,
+      ...(baseNode.state ?? {}),
       ...(rtVars ?? {}),
     };
     const defaultVarDriven = extractVarDrivenProps(baseNode.defaultVars ?? {});
+    const stateVarDriven = baseNode.state ? extractVarDrivenProps(baseNode.state) : {};
     const rtVarDriven = rtVars ? extractVarDrivenProps(rtVars) : {};
 
     result[id] = {
       ...baseNode,
       ...defaultVarDriven,
+      ...stateVarDriven,
       ...(patch ?? {}),
       ...rtVarDriven,
       effectiveVars,

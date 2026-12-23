@@ -78,23 +78,38 @@ export function PiAgentConfigPanel({
             placeholder="PI_ADMIN_KEY（仅存 sessionStorage，与会话页共享）"
             className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono outline-none"
           />
-          <div className="grid grid-cols-2 gap-1">
-            <select
-              value={llmApiKeyEnv}
-              onChange={(e) => {
-                onChangeLlmApiKeyEnv(e.target.value);
-                if (normalizedOrigin) {
-                  writeSessionValue(scopedSessionKey(SESSION_LLM_ENV_STORAGE, normalizedOrigin), e.target.value);
-                }
-              }}
-              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1 py-1 font-mono outline-none"
-            >
-              <option value="DEEPSEEK_API_KEY">DEEPSEEK_API_KEY</option>
-              <option value="OPENAI_API_KEY">OPENAI_API_KEY</option>
-              <option value="ANTHROPIC_API_KEY">ANTHROPIC_API_KEY</option>
-              <option value="GEMINI_API_KEY">GEMINI_API_KEY</option>
-              <option value="OPENROUTER_API_KEY">OPENROUTER_API_KEY</option>
-            </select>
+          <div role="group" aria-label="LLM Key 环境变量" className="flex flex-wrap gap-1">
+            {[
+              'DEEPSEEK_API_KEY',
+              'OPENAI_API_KEY',
+              'ANTHROPIC_API_KEY',
+              'GEMINI_API_KEY',
+              'OPENROUTER_API_KEY',
+            ].map((envName) => {
+              const active = llmApiKeyEnv === envName;
+              return (
+                <button
+                  key={envName}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    onChangeLlmApiKeyEnv(envName);
+                    if (normalizedOrigin) {
+                      writeSessionValue(scopedSessionKey(SESSION_LLM_ENV_STORAGE, normalizedOrigin), envName);
+                    }
+                  }}
+                  className={`rounded border px-1 py-0.5 font-mono text-[10px] transition-colors ${
+                    active
+                      ? 'border-blue-500 bg-blue-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {envName.replace(/_API_KEY$/, '')}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex gap-1">
             <input
               type="password"
               value={llmApiKey}
@@ -105,7 +120,7 @@ export function PiAgentConfigPanel({
                 }
               }}
               placeholder="可选 LLM Key"
-              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 font-mono outline-none"
+              className="min-w-0 flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 font-mono outline-none"
             />
           </div>
           <div className="grid grid-cols-3 gap-1">

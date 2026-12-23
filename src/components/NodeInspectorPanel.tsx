@@ -76,6 +76,9 @@ export function NodeInspectorPanel({
   if (!node) return null;
 
   const buttons = node.buttons ?? [];
+  const renewOnChange =
+    !node.dataLocked &&
+    (node.computeMode ?? (node.workflow && Object.keys(node.workflow).length > 0 ? 'task' : 'reactive')) === 'reactive';
 
   const handleAddButton = () => {
     const nextBtn: WidgetButtonSpec = {
@@ -127,80 +130,83 @@ vars.updatedAt = lib.now();`,
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
         {/* 基础信息 */}
-        <div className="space-y-2.5">
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700">标题</label>
-            <input
-              type="text"
-              value={node.title}
-              onChange={(e) => onPatchNode(node.id, { title: e.target.value })}
-              className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700">分类标签</label>
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
+              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">标题</span>
+              <input
+                type="text"
+                value={node.title}
+                onChange={(e) => onPatchNode(node.id, { title: e.target.value })}
+                placeholder="标题"
+                className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400"
+              />
+            </div>
+            <div className="flex w-28 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
+              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">标签</span>
               <input
                 type="text"
                 value={node.category ?? ''}
                 onChange={(e) => onPatchNode(node.id, { category: e.target.value })}
-                placeholder="如：知识 / 剧情 / API"
-                className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700">主题色</label>
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {COLOR_PALETTE.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => onPatchNode(node.id, { color: hex })}
-                    className={`h-5 w-5 rounded-full border-2 ${
-                      node.color === hex ? 'border-slate-900 scale-110' : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700">计算模式</label>
-              <select
-                value={node.computeMode ?? (node.workflow && Object.keys(node.workflow).length > 0 ? 'task' : 'reactive')}
-                onChange={(e) => {
-                  const nextMode = e.target.value === 'task' ? 'task' : 'reactive';
-                  onPatchNode(node.id, { computeMode: nextMode, stale: nextMode === 'reactive' ? false : node.stale });
-                }}
-                className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
-              >
-                <option value="reactive">即时反应 (reactive)</option>
-                <option value="task">显式任务 (task)</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700">归属父分区 ID</label>
-              <input
-                type="text"
-                value={node.parentZoneId ?? ''}
-                onChange={(e) => onPatchNode(node.id, { parentZoneId: e.target.value.trim() || undefined })}
-                placeholder="绑定 ACL 分区 ID"
-                className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+                placeholder="标签"
+                className="min-w-0 flex-1 bg-transparent text-[11px] text-slate-900 outline-none placeholder:text-slate-400"
               />
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700">正文内容</label>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5">
+            {COLOR_PALETTE.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                title={hex}
+                onClick={() => onPatchNode(node.id, { color: hex })}
+                className={`h-5 w-5 rounded-full border-2 ${
+                  node.color === hex ? 'border-slate-900 scale-110' : 'border-transparent'
+                }`}
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5">
+            <span className="min-w-0 flex-1 truncate text-[11px] text-slate-400" title="开：上游变动后自动重算；关：开启数据锁，上游变动不自动重算也不覆写输出">
+              上游变动时自动重算
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="上游变动时自动重算"
+              aria-checked={renewOnChange}
+              title={renewOnChange ? '已开启：上游变动后自动重算' : '已关闭：数据锁已开启，上游变动不自动重算也不覆写输出'}
+              onClick={() =>
+                onPatchNode(
+                  node.id,
+                  renewOnChange
+                    ? { computeMode: 'task', dataLocked: true }
+                    : { computeMode: 'reactive', dataLocked: false, stale: false }
+                )
+              }
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                renewOnChange ? 'bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.55)]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                  renewOnChange ? 'translate-x-4' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          
+          <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
             <textarea
               rows={4}
               value={node.body}
               onChange={(e) => onPatchNode(node.id, { body: e.target.value })}
-              className="w-full rounded-md border border-slate-200 p-2 text-xs leading-relaxed text-slate-800 outline-none focus:border-blue-500"
+              placeholder="正文内容，留空则不显示"
+              className="min-w-0 flex-1 resize-y bg-transparent text-xs leading-relaxed text-slate-800 outline-none placeholder:text-slate-400"
             />
           </div>
         </div>
@@ -425,7 +431,7 @@ vars.updatedAt = lib.now();`,
           </div>
         </div>
 
-        {/* 交互按钮与 Worker 脚本 */}
+        {/* 交互按钮与统一脚本 */}
         <div className="border-t border-slate-100 pt-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-semibold text-slate-800">交互按钮与脚本 ({buttons.length})</span>
@@ -449,18 +455,26 @@ vars.updatedAt = lib.now();`,
                     onChange={(e) => handleUpdateButton(btn.id, { label: e.target.value })}
                     className="flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-900 outline-none focus:border-blue-500"
                   />
-                  <select
-                    value={btn.actionType}
-                    onChange={(e) =>
-                      handleUpdateButton(btn.id, {
-                        actionType: e.target.value as 'script' | 'proxy_http',
-                      })
-                    }
-                    className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-700"
-                  >
-                    <option value="script">Worker 脚本</option>
-                    <option value="proxy_http">HTTP 请求</option>
-                  </select>
+                  <div role="group" aria-label="按钮动作类型" className="inline-flex shrink-0 rounded border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+                    {([
+                      { value: 'script', label: '统一脚本' },
+                      { value: 'proxy_http', label: 'HTTP 请求' },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={btn.actionType === opt.value}
+                        onClick={() => handleUpdateButton(btn.id, { actionType: opt.value })}
+                        className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
+                          btn.actionType === opt.value
+                            ? 'bg-white text-blue-700 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     onClick={() => handleRemoveButton(btn.id)}
@@ -481,18 +495,23 @@ vars.updatedAt = lib.now();`,
                 ) : (
                   <div className="mt-2 space-y-1.5">
                     <div className="flex gap-1.5">
-                      <select
-                        value={btn.proxyMethod ?? 'GET'}
-                        onChange={(e) =>
-                          handleUpdateButton(btn.id, {
-                            proxyMethod: e.target.value as 'GET' | 'POST',
-                          })
-                        }
-                        className="rounded border border-slate-200 bg-white px-1.5 py-1 font-mono text-[11px]"
-                      >
-                        <option value="GET">GET</option>
-                        <option value="POST">POST</option>
-                      </select>
+                      <div role="group" aria-label="HTTP 方法" className="inline-flex shrink-0 rounded border border-slate-200 bg-slate-100 p-0.5 font-mono text-[11px]">
+                        {(['GET', 'POST'] as const).map((method) => (
+                          <button
+                            key={method}
+                            type="button"
+                            aria-pressed={(btn.proxyMethod ?? 'GET') === method}
+                            onClick={() => handleUpdateButton(btn.id, { proxyMethod: method })}
+                            className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
+                              (btn.proxyMethod ?? 'GET') === method
+                                ? 'bg-white text-blue-700 shadow-sm'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {method}
+                          </button>
+                        ))}
+                      </div>
                       <input
                         type="text"
                         value={btn.proxyUrl ?? ''}

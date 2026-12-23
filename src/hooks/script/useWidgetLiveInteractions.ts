@@ -33,6 +33,19 @@ export function useWidgetLiveInteractions(
   const livePropagateTimersRef = useRef<Record<string, number>>({});
   const pendingLivePropagateRef = useRef<Record<string, () => void>>({});
 
+  // 节点自身保存运行时状态（随节点记录同步/持久化）
+  const persistNodeState = useCallback(
+    (nodeId: string, state: Record<string, unknown>) => {
+      const patches = { [nodeId]: { state } };
+      if (roomStatusRef.current === 'connected') {
+        setBase((prev) => applyNodePatchesToBase(prev, patches, SELF_CID));
+      } else {
+        setOverlay((prev) => applyNodePatchesToOverlay(prev, patches, false));
+      }
+    },
+    [SELF_CID, roomStatusRef, setBase, setOverlay]
+  );
+
   const propagateLiveVars = useCallback(
     (nodeId: string, nextVars: Record<string, unknown>, changedKeys: string[], immediate = false) => {
       const runNow = () => {
@@ -55,6 +68,9 @@ export function useWidgetLiveInteractions(
         }
 
         if (Object.keys(plan.mergedTargetVars).length > 0) {
+          for (const [tid, vars] of Object.entries(plan.mergedTargetVars)) {
+            persistNodeState(tid, vars);
+          }
           setOverlay((prev) => ({
             ...prev,
             runtimeVars: { ...prev.runtimeVars, ...plan.mergedTargetVars },
@@ -112,7 +128,7 @@ export function useWidgetLiveInteractions(
         pendingLivePropagateRef.current[nodeId] = runNow;
       }
     },
-    [executeUnifiedWidgetScript]
+    [executeUnifiedWidgetScript, persistNodeState]
   );
 
   const setVarsLive = useCallback(
@@ -121,6 +137,7 @@ export function useWidgetLiveInteractions(
       if (keys.length === 0) return;
       const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
       const nextVars = { ...prevVars, ...patch };
+      persistNodeState(nodeId, nextVars);
       setOverlay((prev) => ({
         ...prev,
         runtimeVars: {
@@ -130,7 +147,7 @@ export function useWidgetLiveInteractions(
       }));
       propagateLiveVars(nodeId, nextVars, keys, false);
     },
-    [propagateLiveVars]
+    [persistNodeState, propagateLiveVars]
   );
 
   const commitVars = useCallback(
@@ -144,6 +161,7 @@ export function useWidgetLiveInteractions(
       const baseVars = overlayRef.current.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {};
       const nextVars = keys.length > 0 ? { ...baseVars, ...patch } : baseVars;
       if (keys.length > 0) {
+        persistNodeState(nodeId, nextVars);
         setOverlay((prev) => ({
           ...prev,
           runtimeVars: {
@@ -172,7 +190,7 @@ export function useWidgetLiveInteractions(
         }
       }
     },
-    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory]
+    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory, persistNodeState]
   );
 
   const handleScriptInputSubmit = useCallback(
@@ -205,12 +223,16 @@ export function useWidgetLiveInteractions(
     if (!cur) return;
     pushHistory();
     const nextDataLocked = !cur.dataLocked;
-    commitInteractiveNodePatches({ [nodeId]: { dataLocked: nextDataLocked } });
+    commitInteractiveNodePatches({
+      [nodeId]: nextDataLocked
+        ? { dataLocked: true, computeMode: 'task' }
+        : { dataLocked: false, computeMode: 'reactive', stale: false },
+    });
     setChunkSyncTick((t) => t + 1);
     setStatusLog(
       nextDataLocked
-        ? `已开启数据锁「${cur.title}」（Pin：冻结变量与输出，防上游/轮询覆写；可在脚本用 vars.dataLocked 开关）`
-        : `已解除数据锁「${cur.title}」`
+        ? `已开启数据锁「${cur.title}」（已停止上游变动时自动重算；点此解除后恢复自动重算）`
+        : `已解除数据锁「${cur.title}」（已恢复上游变动时自动重算）`
     );
   }, [commitInteractiveNodePatches, pushHistory]);
 

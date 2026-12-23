@@ -5,15 +5,16 @@
 import { useCallback, type MutableRefObject } from 'react';
 import { isSafeImageUrl } from '../../core/media/mediaHelper';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
-import {
-  runInIsolatedWorker,
-  type EdgeSnapshot,
-  type PeerWidgetSnapshot,
-  type ScriptTriggerEvent,
+import type {
+  EdgeSnapshot,
+  PeerWidgetSnapshot,
+  ScriptTriggerEvent,
 } from '../../core/scriptSandbox';
 import { executeHttpButtonAction } from '../../core/net/httpButton';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
+import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
+import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
 import type { BlueprintEdge, EffectiveBlueprintNode, WidgetButtonSpec } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
 
@@ -33,10 +34,13 @@ export function useWidgetButtonRunner(
   buildEdgeSnapshots: (edgeMap: Record<string, BlueprintEdge>) => EdgeSnapshot[]
 ) {
   const {
+    SELF_CID,
     appendNodeLogs,
     edgesRef,
     effectiveNodesRef,
     overlayRef,
+    roomStatusRef,
+    setBase,
     setBusyButtonKey,
     setChunkSyncTick,
     setOverlay,
@@ -65,7 +69,10 @@ export function useWidgetButtonRunner(
       if (btn.actionType === 'script' && btn.code) {
         const peers = buildPeerSnapshots(effectiveNodesRef.current);
         const edgesSnap = buildEdgeSnapshots(edgesRef.current);
-        const res = await runInIsolatedWorker(btn.code, entity.effectiveVars, {
+        const res = await runUnifiedScript({
+          code: btn.code,
+          nodeId,
+          vars: entity.effectiveVars,
           selfEntity: peers[nodeId],
           peers,
           edges: edgesSnap,
@@ -84,6 +91,14 @@ export function useWidgetButtonRunner(
             `btn:${btn.label}`,
             res.logs.map((m) => ({ level: 'log' as const, message: m }))
           );
+        }
+        {
+          const patches = { [nodeId]: { state: res.updatedVars } };
+          if (roomStatusRef.current === 'connected') {
+            setBase((prev) => applyNodePatchesToBase(prev, patches, SELF_CID));
+          } else {
+            setOverlay((prev) => applyNodePatchesToOverlay(prev, patches, false));
+          }
         }
         setOverlay((prev) => {
           const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
@@ -160,7 +175,7 @@ export function useWidgetButtonRunner(
         if (fanoutTasks.length > 0) {
           await Promise.all(fanoutTasks);
         }
-        setStatusLog(res.logs.length > 0 ? `Worker 输出：${res.logs.join(' | ')}` : `已更新本地 vars (${entity.title})`);
+        setStatusLog(res.logs.length > 0 ? `脚本输出：${res.logs.join(' | ')}` : `已更新本地 vars (${entity.title})`);
       } else if (btn.actionType === 'proxy_http' && btn.proxyUrl) {
         const data = await executeHttpButtonAction(btn);
         setOverlay((prev) => ({

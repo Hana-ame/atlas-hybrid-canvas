@@ -177,7 +177,7 @@ export function executeBootstrapInDirectWorker(
         emitOps: [],
         edgeOps: [],
         logs: [],
-        error: `Worker 脚本执行超时（超过 ${timeoutMs / 1000}s 已终止）`,
+        error: `脚本执行超时（超过 ${timeoutMs / 1000}s 已终止）`,
       });
     }, timeoutMs);
 

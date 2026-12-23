@@ -293,15 +293,21 @@ function ApiPollerBlockInner({
         onPointerDown={(e) => e.stopPropagation()}
         className="nodrag nopan nowheel flex items-center gap-1"
       >
-        <select
-          aria-label="HTTP 方法"
-          value={safeMethod}
-          onChange={(e) => onChangeMethod(normalizePollMethod(e.target.value))}
-          className="nodrag nopan shrink-0 rounded border border-slate-300 bg-white px-1.5 py-1 font-mono text-[11px] font-semibold text-slate-700 outline-none focus:border-blue-500"
-        >
-          <option value="GET">GET</option>
-          <option value="POST">POST</option>
-        </select>
+        <div role="group" aria-label="HTTP 方法" className="nodrag nopan inline-flex shrink-0 rounded border border-slate-300 bg-slate-100 p-0.5 font-mono text-[11px] font-semibold">
+          {(['GET', 'POST'] as const).map((method) => (
+            <button
+              key={method}
+              type="button"
+              aria-pressed={safeMethod === method}
+              onClick={() => onChangeMethod(normalizePollMethod(method))}
+              className={`rounded px-1.5 py-0.5 transition-colors ${
+                safeMethod === method ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {method}
+            </button>
+          ))}
+        </div>
         <input
           type="text"
           value={urlDraft}

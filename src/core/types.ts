@@ -349,6 +349,8 @@ export interface BlueprintNode {
   /** 临时悬空连线插头节点标记（不参与业务计算，插回真实端口后自动清理） */
   danglingPlug?: boolean;
   defaultVars: Record<string, unknown>;
+  /** 节点自身保存的运行时状态（脚本执行结果/输出，随节点持久化与同步） */
+  state?: Record<string, unknown>;
   /** Card-Native 状态机顶层 CRDT 字段（与 defaultVars 正交，避免 LWW 覆盖） */
   workflow?: Record<string, unknown>;
   /** v158 统一反应式计算图模式：reactive 即时重算 / task 显式任务（上游变更仅标脏不自动重跑） */
@@ -493,6 +495,11 @@ export interface LocalNodePatch {
   script?: string;
   locked?: boolean;
   dataLocked?: boolean;
+  computeMode?: NodeComputeMode;
+  stale?: boolean;
+  parentZoneId?: string;
+  pinnedOutputs?: Record<string, unknown>;
+  state?: Record<string, unknown>;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];

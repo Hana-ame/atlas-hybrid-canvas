@@ -396,8 +396,8 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               type="button"
               title={
                 entity.dataLocked
-                  ? '数据锁已开启（Pin：冻结输出防上游/轮询覆写，点此解除；也可在脚本中改 vars.dataLocked）'
-                  : '开启数据锁（Pin 当前数据与输出，与位置锁独立）'
+                  ? '数据锁已开启：上游变动时不自动重算，也不会覆写本卡片输出（点此解除）'
+                  : '开启数据锁：上游变动时不自动重算，也不会覆写本卡片输出'
               }
               onClick={(e) => {
                 e.stopPropagation();

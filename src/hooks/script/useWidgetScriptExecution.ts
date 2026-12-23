@@ -5,15 +5,15 @@ import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { isNodeOutputPinned, markTaskNodesStale, planReactivePropagation } from '../../core/graph/reactiveGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
 import { isBoxIntersecting } from '../../core/graph/viewportCulling';
-import {
-  runInIsolatedWorker,
-  type EdgeSnapshot,
-  type PeerWidgetSnapshot,
-  type ScriptTriggerEvent,
+import type {
+  EdgeSnapshot,
+  PeerWidgetSnapshot,
+  ScriptTriggerEvent,
 } from '../../core/scriptSandbox';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
-import { runWidgetFnOnPiRunner } from '../../core/runtime/backendScriptClient';
+import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
+import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
 import {
   type BlueprintEdge,
   type BlueprintNode,
@@ -40,6 +40,19 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     (edgeMap: Record<string, BlueprintEdge>): EdgeSnapshot[] =>
       buildEdgeRuntimeSnapshots(edgeMap, overlayRef.current.edgeRuntime),
     []
+  );
+
+  // 节点自身保存运行时状态：写回节点记录的 state 字段（随节点同步/持久化），不再只放在本地临时覆盖层
+  const persistNodeState = useCallback(
+    (nodeId: string, state: Record<string, unknown>) => {
+      const patches = { [nodeId]: { state } };
+      if (roomStatusRef.current === 'connected') {
+        setBase((prev) => applyNodePatchesToBase(prev, patches, SELF_CID));
+      } else {
+        setOverlay((prev) => applyNodePatchesToOverlay(prev, patches, false));
+      }
+    },
+    [SELF_CID, roomStatusRef, setBase, setOverlay]
   );
 
   // 统一脚本调度器：支持 render / click / submit / message，递归处理 widgets.create/connect/remove 与 emit/broadcast/emitDownstream，并自动刷新下游连线控件
@@ -82,25 +95,16 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       const selfEntity = peers[nodeId];
       const inputVars = overrideVars ?? entity.effectiveVars;
       const fnPath = inputVars.fnPath ?? entity.effectiveVars?.fnPath;
-      const backendRes =
-        roomStatusRef.current === 'connected' && fnPath
-          ? await runWidgetFnOnPiRunner({
-              fnPath,
-              nodeId,
-              vars: inputVars,
-              peers,
-              edges: edgesSnap,
-              trigger,
-            })
-          : null;
-      const res =
-        backendRes ??
-        (await runInIsolatedWorker(entity.script, inputVars, {
-          selfEntity,
-          peers,
-          edges: edgesSnap,
-          trigger,
-        }));
+      const res = await runUnifiedScript({
+        code: entity.script,
+        nodeId,
+        vars: inputVars,
+        selfEntity,
+        peers,
+        edges: edgesSnap,
+        trigger,
+        fnPath,
+      });
 
       const triggerTag =
         trigger.kind === 'click'
@@ -127,6 +131,9 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
           res.logs.map((m) => ({ level: 'log' as const, message: m }))
         );
       }
+
+      // 0) 节点自身保存本次运算结果（/fn 返回的 updatedVars），刷新/重连后可恢复
+      persistNodeState(nodeId, res.updatedVars);
 
       // 1) 更新自身 runtimeVars、画板背景注释覆盖与边通道寄存器（edgeRuntime）
       setOverlay((prev) => {
@@ -316,7 +323,10 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         const freshEdgesSnap = buildEdgeSnapshots(createdEdges);
         await Promise.all(
           newlyCreatedScripts.map(async (child) => {
-            const childRes = await runInIsolatedWorker(child.script, child.vars, {
+            const childRes = await runUnifiedScript({
+              code: child.script,
+              nodeId: child.id,
+              vars: child.vars,
               selfEntity: {
                 id: child.id,
                 title: child.title,
@@ -334,6 +344,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
               trigger: { kind: 'render' },
             });
             if (childRes.ok) {
+              persistNodeState(child.id, childRes.updatedVars);
               setOverlay((prev) => ({
                 ...prev,
                 runtimeVars: { ...prev.runtimeVars, [child.id]: childRes.updatedVars },
@@ -439,6 +450,9 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
 
       if (Object.keys(changedTargetVars).length > 0) {
+        for (const [tid, vars] of Object.entries(changedTargetVars)) {
+          persistNodeState(tid, vars);
+        }
         setOverlay((prev) => ({
           ...prev,
           runtimeVars: {
@@ -489,7 +503,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         );
       }
     },
-    [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
+    [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs, persistNodeState]
   );
 
   // 初始化所有带 script 的控件：严格等待 IndexedDB 恢复完成后再首次渲染，避免恢复覆盖冲掉首帧 vars.contents

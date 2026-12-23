@@ -22,6 +22,17 @@ ensureCordisRuntimeBootstrapped();
 // 全局流光节流：单一 8fps 时钟驱动所有虚线/令牌流光（见 src/core/graph/flowThrottle.ts）。
 installFlowThrottle();
 
+// 构建更新后，旧标签页仍引用已被替换的按需分包：懒加载失败时自动刷新一次拿到新入口。
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  const key = 'atlas-chunk-reload-at';
+  const last = Number(sessionStorage.getItem(key) || '0');
+  if (Date.now() - last > 10_000) {
+    sessionStorage.setItem(key, String(Date.now()));
+    window.location.reload();
+  }
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <CanvasErrorBoundary variant="app">
