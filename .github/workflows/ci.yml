@@ -45,6 +45,9 @@ jobs:
       - name: Gate/feature boundary check
         run: node scripts/check-gate-boundary.mjs
 
+      - name: New architecture static lock check (zero cycles, Cordis & Card-Native invariants)
+        run: node scripts/check-architecture-locks.mjs
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -82,6 +85,14 @@ jobs:
       # 零 Nginx 单入口内置反代契约（路径前缀匹配、保留前缀冲突拒绝、头透传、流式/multipart）
       - name: Upstream reverse-proxy contract tests
         run: npx tsx --test tests/upstreamProxy.test.ts
+
+      # v145 Cordis 一等控件解耦 + v146 Card-Native 顶层 CRDT 状态机架构与安全边界锁定
+      - name: New architecture locks (Cordis controls & Card-Native state machine)
+        run: npx tsx --test tests/newArchitectureLocks.test.ts tests/cardStateMachine.test.ts
+
+      # v152 纯关系型 Per-Room SQLite3（禁 wal-jsonl、禁整房 blueprint_json、行级增量落库与无降级门禁）
+      - name: Pure relational Per-Room SQLite3 storage locks
+        run: npx tsx --test tests/unifiedStore.test.ts
 
       - name: Build frontend
         run: npm run build
