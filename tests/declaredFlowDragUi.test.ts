@@ -1,3 +1,6 @@
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -35,7 +38,7 @@ function renderInspector(contents: unknown[]) {
   );
 }
 
-test('统一组件声明：组件块带拖拽手柄与底部虚线框，行内组件水平排列', () => {
+test('极简组件编辑窗口：整块可拖动、同行水平排列、精简属性框与复制 JSON', () => {
   const html = renderInspector([
     { type: 'text', text: '说明文字' },
     [
@@ -45,17 +48,35 @@ test('统一组件声明：组件块带拖拽手柄与底部虚线框，行内�
     { type: 'button', id: 'btn-c', label: '按钮丙', variant: 'success' },
   ]);
 
-  assert.ok(html.includes('统一组件声明'));
-  // 每个声明块都渲染可拖动的抓手
-  assert.ok(html.includes('aria-label="拖动组件"'));
+  // 顶部标签页与快捷添加栏
+  assert.ok(html.includes('组件 (4)'));
+  assert.ok(html.includes('端口与变量'));
+  assert.ok(html.includes('高级'));
+  // 每个组件整块可拖
   assert.ok(html.includes('draggable="true"'));
-  // 底部虚线框：把按钮拖入合并成一行
-  assert.ok(html.includes('把按钮拖到这里，和按钮并成一行'));
-  // 行（数组项）以虚线框水平排列，而不是旧的 grid-cols-2 网格
-  assert.ok(html.includes('flex items-stretch gap-1.5 rounded-md border border-dashed'));
-  assert.equal(html.includes('grid grid-cols-2 gap-1.5 rounded-md border border-dashed'), false);
-  // 行内两个按钮 + 行外一个按钮都在
+  // 并排行按列水平排列
+  assert.match(html, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  // 行内两个按钮 + 行外一个按钮 + 属性框复制 + 底部复制 JSON
   assert.ok(html.includes('按钮甲'));
   assert.ok(html.includes('按钮乙'));
   assert.ok(html.includes('按钮丙'));
+  assert.ok(html.includes('复制 JSON'));
+});
+test('全局 UI 铁律：src/ 下不允许出现任何 <select> 下拉框，必须使用按钮组', () => {
+  const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src');
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) {
+        const content = fs.readFileSync(full, 'utf8');
+        if (/<select\b/i.test(content)) {
+          offenders.push(path.relative(srcRoot, full));
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  assert.deepEqual(offenders, [], `检测到禁止的 <select> 下拉框: ${offenders.join(', ')}`);
 });

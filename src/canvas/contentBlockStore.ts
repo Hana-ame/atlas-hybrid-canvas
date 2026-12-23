@@ -12,15 +12,23 @@
 import type { ReactNode } from 'react';
 import type { AnyContentBlock } from '../core/types';
 import type { BlockRenderer, ContentBlockRenderContext } from './blocks/blockContext';
+import {
+  BUILTIN_BLOCK_EDITOR_METAS,
+  getBuiltinBlockEditorMeta,
+  type ContentBlockEditorMeta,
+} from '../core/editor/blockEditorMeta';
 
 export interface RegisterContentBlockOptions {
   /** 是否以全铺沉浸式布局渲染（无内边距，适用于 PDF / 图片 / 视频 / 自定义画布等） */
   readonly immersive?: boolean;
+  /** 可选检查器编辑元数据（自定义 Cordis 插件注册后可直接在检查器中添加与编辑） */
+  readonly editorMeta?: ContentBlockEditorMeta;
 }
 
 interface RegisteredBlockEntry {
   readonly renderer: BlockRenderer;
   readonly immersive: boolean;
+  readonly editorMeta?: ContentBlockEditorMeta;
 }
 
 const DYNAMIC_CONTENT_BLOCK_STACKS = new Map<string, RegisteredBlockEntry[]>();
@@ -49,6 +57,7 @@ export function registerContentBlock<T extends AnyContentBlock = AnyContentBlock
   const entry: RegisteredBlockEntry = {
     renderer: renderer as unknown as BlockRenderer,
     immersive: Boolean(options?.immersive),
+    editorMeta: options?.editorMeta,
   };
   let stack = DYNAMIC_CONTENT_BLOCK_STACKS.get(key);
   if (!stack) {
@@ -90,6 +99,34 @@ export function isImmersiveContentBlock(type: string): boolean {
 export function hasRegisteredContentBlock(type: string): boolean {
   const stack = DYNAMIC_CONTENT_BLOCK_STACKS.get(type);
   return Boolean(stack && stack.length > 0);
+}
+
+export function getRegisteredBlockEditorMeta(type: string): ContentBlockEditorMeta | undefined {
+  const stack = DYNAMIC_CONTENT_BLOCK_STACKS.get(type);
+  if (stack && stack.length > 0) {
+    const top = stack[stack.length - 1];
+    if (top.editorMeta) return top.editorMeta;
+  }
+  return getBuiltinBlockEditorMeta(type);
+}
+
+export function listRegisteredBlockEditorMetas(): ContentBlockEditorMeta[] {
+  const result: ContentBlockEditorMeta[] = [];
+  const seen = new Set<string>();
+  for (const builtin of BUILTIN_BLOCK_EDITOR_METAS) {
+    const resolved = getRegisteredBlockEditorMeta(builtin.type) ?? builtin;
+    result.push(resolved);
+    seen.add(resolved.type);
+  }
+  for (const [type, stack] of DYNAMIC_CONTENT_BLOCK_STACKS.entries()) {
+    if (seen.has(type) || stack.length === 0) continue;
+    const top = stack[stack.length - 1];
+    if (top.editorMeta) {
+      result.push(top.editorMeta);
+      seen.add(type);
+    }
+  }
+  return result;
 }
 
 export function listRegisteredContentBlocks(): string[] {

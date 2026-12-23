@@ -151,3 +151,6 @@
 - 控件连线默认允许自由拓扑（含环路），DAG 或端口约束由控件脚本通过 `onValidateConnect()` + `widgets.checkDag()` 自主声明；引擎仅提供信息计算与递归深度（`depth <= 4`）兜底。
 - 密钥比较一律用 `crypto.timingSafeEqual` 且先比长度，不要用 `===`。
 - `import.meta.env` 的自定义变量需在 `src/vite-env.d.ts` 显式声明，不要依赖 `vite/client` 的索引签名兜底。
+
+## 永久 UI 铁律：禁止下拉框（Zero `<select>`）
+- 全局不允许出现任何 `<select>` 下拉框，所有枚举项切换必须使用按钮组（segmented button group，`role="group"` + `aria-pressed`）。此约束不可修改，由单元测试强制门禁。

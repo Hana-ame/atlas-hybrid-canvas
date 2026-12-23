@@ -1,0 +1,308 @@
+import { useState } from 'react';
+import type { BlockFieldSpec } from '../../core/editor/blockEditorMeta';
+import type { FlowPath } from '../../core/editor/contentFlowOps';
+import { FN_BUILTIN_PRESETS } from '../../core/runtime/fnBuiltins';
+import { getRegisteredBlockEditorMeta } from '../../canvas/contentBlockRegistry';
+
+const BUTTON_VARIANTS = [
+  { value: 'primary', swatch: '#0f172a', isLight: false, label: '深色' },
+  { value: 'secondary', swatch: '#f1f5f9', isLight: true, label: '浅灰' },
+  { value: 'success', swatch: '#047857', isLight: false, label: '绿色' },
+  { value: 'danger', swatch: '#be123c', isLight: false, label: '红色' },
+] as const;
+
+interface BlockPropertyEditorProps {
+  block: Record<string, unknown>;
+  path: FlowPath;
+  rowLength: number;
+  canMergeUp: boolean;
+  isLegacyBody: boolean;
+  onPatchBlock: (patch: Record<string, unknown>, debounceHistory?: boolean) => void;
+  onDuplicate?: () => void;
+  onSplitRow?: () => void;
+  onMergeUp?: () => void;
+  onRemove?: () => void;
+}
+
+export function BlockPropertyEditor({
+  block,
+  isLegacyBody,
+  onPatchBlock,
+  onDuplicate,
+}: BlockPropertyEditorProps) {
+  const [fnOpen, setFnOpen] = useState(false);
+  const type = String(block.type ?? '');
+  const meta = getRegisteredBlockEditorMeta(type);
+  const fields: readonly BlockFieldSpec[] = isLegacyBody
+    ? [{ key: 'text', label: '正文内容', control: 'textarea', rows: 4, placeholder: '输入正文内容' }]
+    : (meta?.fields ?? []);
+
+  const inputCls =
+    'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500';
+
+  const renderGenericField = (field: BlockFieldSpec) => {
+    const rawVal = block[field.key];
+    if (field.control === 'boolean') {
+      return (
+        <label key={field.key} className="flex items-center justify-between gap-2 py-0.5 text-xs text-slate-600">
+          <span>{field.label}</span>
+          <input
+            type="checkbox"
+            checked={Boolean(rawVal)}
+            onChange={(e) => onPatchBlock({ [field.key]: e.target.checked })}
+            className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
+          />
+        </label>
+      );
+    }
+    if (field.control === 'select') {
+      const currentVal = String(rawVal ?? field.options?.[0]?.value ?? '');
+      const opts = field.options ?? [];
+      return (
+        <div
+          key={field.key}
+          role="group"
+          aria-label={field.label}
+          className="inline-flex w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs"
+        >
+          {opts.map((opt) => {
+            const active = currentVal === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onPatchBlock({ [field.key]: opt.value })}
+                className={`flex-1 rounded-md px-2.5 py-1 font-medium transition-all ${
+                  active
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+    if (field.control === 'number') {
+      return (
+        <input
+          key={field.key}
+          type="number"
+          step={field.step ?? 'any'}
+          value={rawVal === undefined || rawVal === null ? '' : String(rawVal)}
+          min={field.min}
+          max={field.max}
+          placeholder={field.placeholder || field.label}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            onPatchBlock({ [field.key]: v === '' ? undefined : Number(v) }, true);
+          }}
+          className={inputCls}
+        />
+      );
+    }
+    if (field.control === 'textarea' || field.control === 'code') {
+      return (
+        <textarea
+          key={field.key}
+          rows={field.rows ?? 3}
+          value={String(rawVal ?? '')}
+          placeholder={field.placeholder || field.label}
+          spellCheck={field.control !== 'code'}
+          onChange={(e) => onPatchBlock({ [field.key]: e.target.value }, true)}
+          className={`w-full resize-y rounded-lg border border-slate-200 px-2.5 py-2 text-xs leading-relaxed outline-none placeholder:text-slate-400 focus:border-blue-500 ${
+            field.control === 'code' ? 'bg-slate-50 font-mono text-[11px] text-slate-800' : 'bg-white text-slate-800'
+          }`}
+        />
+      );
+    }
+    return (
+      <input
+        key={field.key}
+        type="text"
+        value={String(rawVal ?? '')}
+        placeholder={field.placeholder || field.label}
+        onChange={(e) => onPatchBlock({ [field.key]: e.target.value }, true)}
+        className={inputCls}
+      />
+    );
+  };
+
+  const renderSliderBody = () => (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          type="text"
+          value={String(block.label ?? '')}
+          placeholder="显示名称"
+          onChange={(e) => onPatchBlock({ label: e.target.value }, true)}
+          className={inputCls}
+        />
+        <input
+          type="text"
+          value={String(block.bind ?? '')}
+          placeholder="变量名"
+          onChange={(e) => onPatchBlock({ bind: e.target.value }, true)}
+          className={`${inputCls} font-mono`}
+        />
+      </div>
+      <div className="grid grid-cols-4 gap-1.5">
+        <input
+          type="number"
+          step="any"
+          value={block.min === undefined || block.min === null ? '' : String(block.min)}
+          placeholder="最小"
+          onChange={(e) => onPatchBlock({ min: e.target.value === '' ? undefined : Number(e.target.value) }, true)}
+          className={inputCls}
+        />
+        <input
+          type="number"
+          step="any"
+          value={block.max === undefined || block.max === null ? '' : String(block.max)}
+          placeholder="最大"
+          onChange={(e) => onPatchBlock({ max: e.target.value === '' ? undefined : Number(e.target.value) }, true)}
+          className={inputCls}
+        />
+        <input
+          type="number"
+          step="any"
+          value={block.step === undefined || block.step === null ? '' : String(block.step)}
+          placeholder="步长"
+          onChange={(e) => onPatchBlock({ step: e.target.value === '' ? undefined : Number(e.target.value) }, true)}
+          className={inputCls}
+        />
+        <input
+          type="text"
+          value={String(block.unit ?? '')}
+          placeholder="单位"
+          onChange={(e) => onPatchBlock({ unit: e.target.value }, true)}
+          className={inputCls}
+        />
+      </div>
+    </div>
+  );
+
+  const renderButtonBody = () => {
+    const fnPath = typeof block.fnPath === 'string' ? block.fnPath : '';
+    const q = fnPath.trim().toLowerCase();
+    const matches = FN_BUILTIN_PRESETS.filter(
+      (p) => !q || p.path.toLowerCase().includes(q) || p.label.toLowerCase().includes(q)
+    );
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={String(block.label ?? '')}
+            placeholder="按钮名称"
+            onChange={(e) => onPatchBlock({ label: e.target.value }, true)}
+            className={`${inputCls} min-w-0 flex-1`}
+          />
+          <div role="group" aria-label="按钮颜色" className="flex shrink-0 items-center gap-1.5">
+            {BUTTON_VARIANTS.map((opt) => {
+              const active = String(block.variant ?? 'primary') === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  title={opt.label}
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  onClick={() => onPatchBlock({ variant: opt.value })}
+                  className="flex h-5 w-5 items-center justify-center rounded-full border border-black/10 transition-transform hover:scale-110"
+                  style={{ backgroundColor: opt.swatch }}
+                >
+                  {active && (
+                    <svg
+                      viewBox="0 0 12 12"
+                      className="h-3 w-3"
+                      fill="none"
+                      stroke={opt.isLight ? '#334155' : '#ffffff'}
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2.5 6.2 4.8 8.5 9.5 3.6" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="relative">
+          <input
+            type="text"
+            value={fnPath}
+            placeholder="/fn/...（输入自动补全）"
+            autoComplete="off"
+            onFocus={() => setFnOpen(true)}
+            onBlur={() => setTimeout(() => setFnOpen(false), 120)}
+            onChange={(e) => {
+              onPatchBlock({ fnPath: e.target.value || undefined }, true);
+              setFnOpen(true);
+            }}
+            className={`${inputCls} font-mono text-[11px]`}
+          />
+          {fnOpen && matches.length > 0 && (
+            <div className="absolute right-0 left-0 z-30 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+              {matches.map((p) => (
+                <button
+                  key={p.path}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onPatchBlock({ fnPath: p.path });
+                    setFnOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-blue-50"
+                >
+                  <span className="truncate font-mono text-[11px] text-slate-800">{p.path}</span>
+                  <span className="shrink-0 text-[10px] text-slate-400">{p.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <textarea
+          rows={3}
+          value={String(block.code ?? '')}
+          spellCheck={false}
+          placeholder="可选自定义代码"
+          onChange={(e) => onPatchBlock({ code: e.target.value }, true)}
+          className="w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500"
+        />
+      </div>
+    );
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+      {!isLegacyBody && onDuplicate && (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onDuplicate}
+            className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            复制
+          </button>
+        </div>
+      )}
+
+      {type === 'slider' ? (
+        renderSliderBody()
+      ) : type === 'button' ? (
+        renderButtonBody()
+      ) : (
+        <div className="space-y-2">{fields.map(renderGenericField)}</div>
+      )}
+    </div>
+  );
+}

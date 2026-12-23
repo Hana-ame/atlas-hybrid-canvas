@@ -98,10 +98,6 @@ function HybridCanvasWorkspace() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   // 「保存到后端」链路晚于画布上下文装配，先用 ref 解引用顺序循环
   const persistToBackendRef = useRef<(nodeId: string) => void>(() => {});
-  // 必须保持稳定引用，否则每次渲染都会让依赖它的回调/节点同步 effect 重跑，触发无限渲染循环
-  const persistCurrentBlueprint = useCallback((nodeId: string) => {
-    persistToBackendRef.current(nodeId);
-  }, []);
 
   // 单一真相源：直接订阅 canvasStore
   const roomName = useCanvasStore((s) => s.roomName);
@@ -221,7 +217,7 @@ function HybridCanvasWorkspace() {
     setBase, setBusyButtonKey: storeAct.setBusyButtonKey, setChunkSyncTick, setCustomTemplates,
     setInspectingNodeId: storeAct.setInspectingNodeId, setOverlay, setScriptLogsByNode: ui.setScriptLogsByNode,
     setStatusLog: storeAct.setStatusLog, setTemplateDrawerOpen: storeAct.setTemplateDrawerOpen,
-    persistCurrentBlueprint,
+    persistCurrentBlueprint: (nodeId: string) => persistToBackendRef.current(nodeId),
     textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef,
   };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);

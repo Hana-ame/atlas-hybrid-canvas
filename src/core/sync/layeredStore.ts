@@ -324,6 +324,14 @@ export function clearConflictingRuntimeVars(
   if ('color' in patch && 'color' in next) { delete next.color; changed = true; }
   if ('locked' in patch && 'locked' in next) { delete next.locked; changed = true; }
   if ('dataLocked' in patch && 'dataLocked' in next) { delete next.dataLocked; changed = true; }
+  if ('defaultVars' in patch && patch.defaultVars && typeof patch.defaultVars === 'object') {
+    for (const k of Object.keys(patch.defaultVars)) {
+      if (k in next) {
+        delete next[k];
+        changed = true;
+      }
+    }
+  }
   return changed ? next : rtVars;
 }
 
@@ -470,11 +478,15 @@ export function resolveEffectiveNodes(
     const rtVars = overlay.runtimeVars[id];
     const hasLocalOverride = Boolean(patch && Object.keys(patch).length > 0);
     const hasRuntimeVars = Boolean(rtVars && Object.keys(rtVars).length > 0);
+    const mergedDefaultVars: Record<string, unknown> = {
+      ...(baseNode.defaultVars ?? {}),
+      ...(patch?.defaultVars ?? {}),
+    };
     const effectiveVars: Record<string, unknown> = {
-      ...baseNode.defaultVars,
+      ...mergedDefaultVars,
       ...(rtVars ?? {}),
     };
-    const defaultVarDriven = extractVarDrivenProps(baseNode.defaultVars ?? {});
+    const defaultVarDriven = extractVarDrivenProps(mergedDefaultVars);
     const rtVarDriven = rtVars ? extractVarDrivenProps(rtVars) : {};
 
     result[id] = {

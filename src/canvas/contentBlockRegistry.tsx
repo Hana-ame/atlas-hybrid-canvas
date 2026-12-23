@@ -8,7 +8,9 @@
 import type { BlockRenderer, ContentBlockRenderContext } from './blocks/blockContext';
 import {
   getContentBlockRegistryVersion,
+  getRegisteredBlockEditorMeta,
   getRegisteredContentBlock,
+  listRegisteredBlockEditorMetas,
   hasRegisteredContentBlock,
   isImmersiveContentBlock,
   listRegisteredContentBlocks,
@@ -27,7 +29,9 @@ export {
   type ContentBlockRenderContext,
   type RegisterContentBlockOptions,
   getContentBlockRegistryVersion,
+  getRegisteredBlockEditorMeta,
   getRegisteredContentBlock,
+  listRegisteredBlockEditorMetas,
   hasRegisteredContentBlock,
   isImmersiveContentBlock,
   listRegisteredContentBlocks,

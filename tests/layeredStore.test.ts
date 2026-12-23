@@ -179,3 +179,40 @@ test('applyInteractiveNodePatches() keeps solo edits in overlay when offline, an
   assert.equal(resolved.x, 910);
   assert.equal(resolved.title, 'MCP Updated Title');
 });
+
+test('manual defaultVars.contents edit wins over both base and stale script runtimeVars.contents in offline & online modes', () => {
+  const base = createSeedBlueprint();
+  const nodeId = Object.keys(base.nodes)[0];
+  const overlay = createEmptyOverlay();
+  overlay.runtimeVars[nodeId] = {
+    contents: [{ type: 'text', text: '旧脚本产出组件' }],
+    keepScore: 42,
+  };
+
+  const editedContents = [
+    { type: 'text', text: '用户手动编辑后的组件' },
+    { type: 'button', id: 'btn-manual', label: '确认', variant: 'primary' },
+  ];
+
+  // 离线模式：写入 overlay.nodePatches.defaultVars，同时清理冲突的 runtimeVars.contents
+  const offline = applyInteractiveNodePatches(
+    { base, overlay },
+    { [nodeId]: { defaultVars: { ...(base.nodes[nodeId].defaultVars ?? {}), contents: editedContents } } },
+    { collaborative: false, selfCid: 'self' }
+  );
+  assert.equal('contents' in (offline.overlay.runtimeVars[nodeId] ?? {}), false);
+  assert.equal(offline.overlay.runtimeVars[nodeId]?.keepScore, 42);
+
+  const resolvedOffline = resolveEffectiveNodes(offline.base, offline.overlay)[nodeId];
+  assert.deepEqual(resolvedOffline.effectiveVars.contents, editedContents);
+
+  // 协同模式：写入 base.nodes[id].defaultVars，同样清理冲突的 runtimeVars.contents
+  const online = applyInteractiveNodePatches(
+    { base, overlay },
+    { [nodeId]: { defaultVars: { ...(base.nodes[nodeId].defaultVars ?? {}), contents: editedContents } } },
+    { collaborative: true, selfCid: 'self' }
+  );
+  assert.equal('contents' in (online.overlay.runtimeVars[nodeId] ?? {}), false);
+  const resolvedOnline = resolveEffectiveNodes(online.base, online.overlay)[nodeId];
+  assert.deepEqual(resolvedOnline.effectiveVars.contents, editedContents);
+});
