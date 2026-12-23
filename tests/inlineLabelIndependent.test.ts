@@ -129,7 +129,7 @@ test('独立②：编辑态仍保留既有控制点手柄与连线路径', () =>
 
 test('独立③：pointer-events 按命中优先级分层，且手柄在 EdgeLabelRenderer 浮层中不压线也不被卡片遮挡', () => {
   const html = renderEdge({ label: 'rate', cps: [{ x: 250, y: 40 }] });
-  const edgeSrc = fs.readFileSync(new URL('../src/canvas/ControllableEdge.tsx', import.meta.url), 'utf8');
+  const edgeSrc = fs.readFileSync(new URL('../src/canvas-engine/ControllableEdge.tsx', import.meta.url), 'utf8');
 
   assert.ok(edgeSrc.includes('nodrag nopan edge-control-handle'));
   assert.ok(edgeSrc.includes("touchAction: 'none'"), '手柄须禁用 touch-action 防止移动端拖画布');
@@ -166,7 +166,7 @@ test('独立④：只读连线保留控制点展示但关闭拖拽与「+」插�
 });
 
 test('独立⑤：源码级守护——无原生弹窗、IME 组合期不提交、提交前先比对', () => {
-  const edgeSrc = fs.readFileSync(new URL('../src/canvas/ControllableEdge.tsx', import.meta.url), 'utf8');
+  const edgeSrc = fs.readFileSync(new URL('../src/canvas-engine/ControllableEdge.tsx', import.meta.url), 'utf8');
   const appSrc = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   // 连线标签的内联编辑（提交/取消/一次性关闭标志）在拆分后由 useCanvasEdgeOps 持有，
   // App 只负责把 selectedEdgeIds / editingEdgeLabelId 接到面板上。

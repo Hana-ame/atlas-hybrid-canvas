@@ -38,7 +38,7 @@ test('V7-LOCKS: /api/rooms admin gate, Dockerfile WebRTC ENV + no poppler-utils,
   assert.ok(dfSrc.includes('ENV VITE_ENABLE_WEBRTC_P2P=${VITE_ENABLE_WEBRTC_P2P}'));
   assert.ok(!dfSrc.includes('poppler-utils'));
 
-  const piBlock = read('../src/canvas/blocks/integrations/PiAgentBlock.tsx');
+  const piBlock = read('../src/card-engine/blocks/integrations/PiAgentBlock.tsx');
   assert.ok(piBlock.includes("const SESSION_ADMIN_KEY_STORAGE = 'atlas-pi-admin-key';"));
   assert.ok(piBlock.includes('/fn/setup/install-pi?async=1'));
 
