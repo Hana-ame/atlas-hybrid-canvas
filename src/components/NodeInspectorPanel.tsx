@@ -1,9 +1,8 @@
 import { canvasStore, useCanvasStore } from '../store/canvasStore';
-import { useEffect, useState } from 'react';
-import { BookmarkPlus, Copy, Plus, RotateCcw, Terminal, Trash2, X } from 'lucide-react';
-import { validateScriptSyntax } from '../core/scriptSandbox';
-import { shouldUseBackendProxy } from '../core/runtime/runtimeConfig';
-import type { EffectiveBlueprintNode, ScriptConsoleEntry, WidgetButtonSpec } from '../core/types';
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
+import { BookmarkPlus, Copy, GripVertical, Plus, Save, Trash2, X } from 'lucide-react';
+import { FN_BUILTIN_PRESETS, findFnBuiltinPreset } from '../core/runtime/fnBuiltins';
+import type { AnyContentBlock, ContentFlowItem, EffectiveBlueprintNode, ScriptConsoleEntry, WidgetButtonSpec } from '../core/types';
 
 export type { ScriptConsoleEntry } from '../core/types';
 
@@ -14,6 +13,8 @@ interface NodeInspectorPanelProps {
   onClose: () => void;
   onPatchNode: (nodeId: string, patch: Partial<EffectiveBlueprintNode>) => void;
   onRunScriptRefresh: (nodeId: string) => void;
+  onRunButton?: (nodeId: string, btn: WidgetButtonSpec) => void;
+  busyButtonKey?: string | null;
   onUpdateDefaultVar: (nodeId: string, key: string, value: string) => void;
   onDeleteDefaultVar: (nodeId: string, key: string) => void;
   onDuplicateNode: (nodeId: string) => void;
@@ -33,6 +34,14 @@ const COLOR_PALETTE = [
   '#334155',
 ];
 
+/** 统一组件声明拖拽落点：行前/行后独立成行、行内前后并入同一行、追加到虚线行末尾 */
+type DropHint =
+  | { kind: 'row-before'; row: number }
+  | { kind: 'row-after'; row: number }
+  | { kind: 'in-row-before'; row: number; col: number }
+  | { kind: 'in-row-after'; row: number; col: number }
+  | { kind: 'row-append'; row: number };
+
 export function NodeInspectorPanel({
   node,
   scriptLogs = [],
@@ -40,6 +49,8 @@ export function NodeInspectorPanel({
   onClose,
   onPatchNode,
   onRunScriptRefresh,
+  onRunButton,
+  busyButtonKey,
   onUpdateDefaultVar,
   onDeleteDefaultVar,
   onDuplicateNode,
@@ -66,11 +77,19 @@ export function NodeInspectorPanel({
   }, [activeNodeId]);
   const [newVarVal, setNewVarVal] = useState('');
   const [logFilter, setLogFilter] = useState<'all' | 'error'>('all');
+  const [dragPath, setDragPath] = useState<[number, number] | null>(null);
+  const [dropHint, setDropHint] = useState<DropHint | null>(null);
+  const [mergeZoneOver, setMergeZoneOver] = useState(false);
+  const dragPathRef = useRef<[number, number] | null>(null);
 
   useEffect(() => {
     setLogFilter('all');
     setNewVarKey('');
     setNewVarVal('');
+    dragPathRef.current = null;
+    setDragPath(null);
+    setDropHint(null);
+    setMergeZoneOver(false);
   }, [node?.id]);
 
   if (!node) return null;
@@ -104,6 +123,463 @@ vars.updatedAt = lib.now();`,
     });
   };
 
+  // 统一组件声明：以卡片实际生效的组件为准（含运行时产出的组件），没有时才回退到默认声明/正文
+  const declaredContents: ContentFlowItem[] = Array.isArray(node.defaultVars?.contents)
+    ? (node.defaultVars.contents as ContentFlowItem[])
+    : [];
+  const effectiveContents: ContentFlowItem[] = Array.isArray(node.effectiveVars?.contents)
+    ? (node.effectiveVars.contents as ContentFlowItem[])
+    : [];
+  const activeContents = effectiveContents.length > 0 ? effectiveContents : declaredContents;
+  const legacyBodyText = activeContents.length === 0 && node.body.trim() ? node.body : '';
+  const bodyAsTextComponent: ContentFlowItem | null = legacyBodyText
+      ? ({ type: 'text', text: legacyBodyText } as ContentFlowItem)
+      : null;
+  const flowItems: ContentFlowItem[] = bodyAsTextComponent ? [bodyAsTextComponent] : activeContents;
+  // 二维网格模型：每个元素是一行；行内多个组件即并排在同一行（虚线框），单组件行渲染为独立组件
+  const flowGrid: AnyContentBlock[][] = flowItems.map((item) => (Array.isArray(item) ? [...item] : [item]));
+  const canDragBlocks = !bodyAsTextComponent;
+  const updateContents = (next: ContentFlowItem[]) => {
+    onPatchNode(node.id, { defaultVars: { ...node.defaultVars, contents: next } });
+  };
+  const commitGrid = (grid: AnyContentBlock[][]) => {
+    updateContents(grid.map((row) => (row.length === 1 ? row[0] : row)) as ContentFlowItem[]);
+  };
+  const updateFlowBlock = (path: [number, number], patch: Record<string, unknown>) => {
+    const [r, c] = path;
+    // 旧节点只有 body 时，文本组件直接编辑 body，避免丢正文
+    if (bodyAsTextComponent && r === 0 && c === 0 && 'text' in patch) {
+      onPatchNode(node.id, { body: String(patch.text ?? '') });
+      return;
+    }
+    if (!flowGrid[r]?.[c]) return;
+    const grid = flowGrid.map((row) => [...row]);
+    grid[r][c] = { ...grid[r][c], ...patch } as AnyContentBlock;
+    commitGrid(grid);
+  };
+  const removeFlowBlock = (path: [number, number]) => {
+    const [r, c] = path;
+    if (bodyAsTextComponent && r === 0 && c === 0) {
+      onPatchNode(node.id, { body: '' });
+      return;
+    }
+    if (!flowGrid[r]?.[c]) return;
+    const grid = flowGrid.map((row) => [...row]);
+    grid[r].splice(c, 1);
+    commitGrid(grid.filter((row) => row.length > 0));
+  };
+  const addFlowBlock = (kind: 'text' | 'button' | 'input') => {
+    const stamp = Date.now().toString(36);
+    const block =
+      kind === 'text'
+        ? { type: 'text', text: '新内容' }
+        : kind === 'button'
+          ? {
+              type: 'button',
+              id: `btn-${stamp}`,
+              label: '新按钮',
+              variant: 'primary',
+              code: `vars.clickedAt = lib.now();`,
+            }
+          : { type: 'input', id: `input-${stamp}`, bind: `field_${stamp}`, placeholder: '请输入' };
+    updateContents([...flowItems, block as ContentFlowItem]);
+  };
+
+  // 拖拽落地：先按引用找到落点组件，再从原位置移除并插入目标位置（拖动组件自身为落点时保持原位）
+  const applyDrop = (src: [number, number], hint: DropHint) => {
+    const grid = flowGrid.map((row) => [...row]);
+    const [sr, sc] = src;
+    const moved = grid[sr]?.[sc];
+    if (!moved) return;
+    const rowBlocks = grid[hint.row] ?? [];
+    const anchor =
+      hint.kind === 'in-row-before' || hint.kind === 'in-row-after'
+        ? grid[hint.row]?.[hint.col]
+        : rowBlocks.find((b) => b !== moved);
+    if (!anchor) return;
+    grid[sr].splice(sc, 1);
+    if (grid[sr].length === 0) grid.splice(sr, 1);
+    let anchorRow = -1;
+    let anchorCol = -1;
+    for (let i = 0; i < grid.length && anchorRow < 0; i++) {
+      const j = grid[i].indexOf(anchor);
+      if (j >= 0) {
+        anchorRow = i;
+        anchorCol = j;
+      }
+    }
+    if (anchorRow < 0) return;
+    if (hint.kind === 'in-row-before') grid[anchorRow].splice(anchorCol, 0, moved);
+    else if (hint.kind === 'in-row-after') grid[anchorRow].splice(anchorCol + 1, 0, moved);
+    else if (hint.kind === 'row-append') grid[anchorRow].push(moved);
+    else grid.splice(hint.kind === 'row-before' ? anchorRow : anchorRow + 1, 0, [moved]);
+    commitGrid(grid);
+  };
+  const resolveBlockDrop = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number): DropHint => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+    if (rowLen > 1) {
+      return { kind: relX < 0.5 ? 'in-row-before' : 'in-row-after', row, col };
+    }
+    if (relY < 0.28) return { kind: 'row-before', row };
+    if (relY > 0.72) return { kind: 'row-after', row };
+    // 独立组件的中间区域：与它并成同一行（形成虚线框）
+    return { kind: relX < 0.5 ? 'in-row-before' : 'in-row-after', row, col };
+  };
+  const endDrag = () => {
+    dragPathRef.current = null;
+    setDragPath(null);
+    setDropHint(null);
+    setMergeZoneOver(false);
+  };
+  const handleBlockDragStart = (e: ReactDragEvent<HTMLSpanElement>, row: number, col: number) => {
+    dragPathRef.current = [row, col];
+    setDragPath([row, col]);
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData('text/plain', `${row},${col}`);
+    } catch {
+      // 个别环境禁止写入拖拽数据，忽略即可
+    }
+    e.stopPropagation();
+  };
+  const handleBlockDragOver = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number) => {
+    if (!dragPathRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    setDropHint(resolveBlockDrop(e, row, col, rowLen));
+  };
+  const handleBlockDrop = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number) => {
+    const src = dragPathRef.current;
+    if (!src) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const hint = resolveBlockDrop(e, row, col, rowLen);
+    endDrag();
+    applyDrop(src, hint);
+  };
+  const handleRowDragOver = (e: ReactDragEvent<HTMLDivElement>, row: number) => {
+    if (!dragPathRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    setDropHint({ kind: 'row-append', row });
+  };
+  const handleRowDrop = (e: ReactDragEvent<HTMLDivElement>, row: number) => {
+    const src = dragPathRef.current;
+    if (!src) return;
+    e.preventDefault();
+    e.stopPropagation();
+    endDrag();
+    applyDrop(src, { kind: 'row-append', row });
+  };
+  const handleRowEdgeDragOver = (e: ReactDragEvent<HTMLDivElement>, row: number) => {
+    if (!dragPathRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    setDropHint({ kind: 'row-before', row });
+  };
+  const handleRowEdgeDrop = (e: ReactDragEvent<HTMLDivElement>, row: number) => {
+    const src = dragPathRef.current;
+    if (!src) return;
+    e.preventDefault();
+    e.stopPropagation();
+    endDrag();
+    applyDrop(src, { kind: 'row-before', row });
+  };
+  const handleTailDragOver = (e: ReactDragEvent<HTMLDivElement>, lastRow: number) => {
+    if (!dragPathRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    setDropHint({ kind: 'row-after', row: lastRow });
+  };
+  const handleTailDrop = (e: ReactDragEvent<HTMLDivElement>, lastRow: number) => {
+    const src = dragPathRef.current;
+    if (!src) return;
+    e.preventDefault();
+    e.stopPropagation();
+    endDrag();
+    applyDrop(src, { kind: 'row-after', row: lastRow });
+  };
+  // 底部虚线框：把按钮拖进来，与已有按钮并成同一行（水平排列）
+  const handleMergeZoneDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
+    const src = dragPathRef.current;
+    if (!src) return;
+    const block = flowGrid[src[0]]?.[src[1]];
+    if (!block || block.type !== 'button') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    setDropHint(null);
+    setMergeZoneOver(true);
+  };
+  const handleMergeZoneDrop = (e: ReactDragEvent<HTMLDivElement>) => {
+    const src = dragPathRef.current;
+    if (!src) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const moved = flowGrid[src[0]]?.[src[1]];
+    endDrag();
+    if (!moved || moved.type !== 'button') return;
+    const [sr, sc] = src;
+    const grid = flowGrid.map((row) => [...row]);
+    if (!grid[sr]?.[sc]) return;
+    grid[sr].splice(sc, 1);
+    if (grid[sr].length === 0) grid.splice(sr, 1);
+    // 优先并入末尾已有的一行（或最后一个独立按钮所在的块），否则放到末尾
+    let target = -1;
+    for (let i = grid.length - 1; i >= 0; i--) {
+      const row = grid[i];
+      if (row.length >= 2 || (row.length === 1 && row[0]?.type === 'button')) {
+        target = i;
+        break;
+      }
+    }
+    if (target >= 0) grid[target].push(moved);
+    else grid.push([moved]);
+    commitGrid(grid);
+  };
+
+  const BLOCK_LABEL: Record<string, string> = {
+    text: '文字',
+    button: '按钮',
+    input: '输入框',
+    textarea: '多行输入',
+    slider: '拖动条',
+    pad2d: '二维面板',
+    image: '图片',
+    video: '视频',
+    pdf: '文档',
+    api_poller: '接口轮询',
+    mailbox: '信箱',
+    pi_agent: '智能助手',
+    image_button: '图像按钮',
+    git_gateway: '代码仓库',
+    plugin: '扩展控件',
+  };
+  const BUTTON_VARIANTS = [
+    { value: 'primary', swatch: '#0f172a', label: '深色' },
+    { value: 'secondary', swatch: '#f1f5f9', label: '浅灰色' },
+    { value: 'success', swatch: '#047857', label: '绿色' },
+    { value: 'danger', swatch: '#be123c', label: '红色' },
+  ] as const;
+  const renderDeclaredBlock = (block: Record<string, unknown>, path: [number, number]) => {
+    const type = String(block.type ?? '');
+    const key = `decl-${path.join('-')}`;
+    const [row, col] = path;
+    const rowLen = flowGrid[row]?.length ?? 1;
+    const dragging = dragPath?.[0] === row && dragPath?.[1] === col;
+    const hint = dropHint;
+    const mergeTarget =
+      !dragging &&
+      rowLen === 1 &&
+      Boolean(hint && (hint.kind === 'in-row-before' || hint.kind === 'in-row-after') && hint.row === row);
+    const lineLeft = !dragging && hint?.kind === 'in-row-before' && hint.row === row && hint.col === col;
+    const lineRight = !dragging && hint?.kind === 'in-row-after' && hint.row === row && hint.col === col;
+    const lineTop = !dragging && hint?.kind === 'row-before' && hint.row === row && col === 0;
+    const lineBottom = !dragging && hint?.kind === 'row-after' && hint.row === row && col === rowLen - 1;
+    return (
+      <div
+        key={key}
+        onDragOver={(e) => handleBlockDragOver(e, row, col, rowLen)}
+        onDrop={(e) => handleBlockDrop(e, row, col, rowLen)}
+        className={`relative rounded-md border bg-slate-50/80 p-2 transition-all ${
+          dragging
+            ? 'border-blue-400 opacity-45'
+            : mergeTarget
+              ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-300'
+              : 'border-slate-200'
+        }`}
+      >
+        {lineLeft && <span className="pointer-events-none absolute inset-y-1 -left-[3px] w-0.5 rounded bg-blue-500" />}
+        {lineRight && <span className="pointer-events-none absolute inset-y-1 -right-[3px] w-0.5 rounded bg-blue-500" />}
+        {lineTop && <span className="pointer-events-none absolute inset-x-0 -top-[5px] h-0.5 rounded bg-blue-500" />}
+        {lineBottom && <span className="pointer-events-none absolute inset-x-0 -bottom-[5px] h-0.5 rounded bg-blue-500" />}
+        <div className="flex items-center gap-1.5">
+          {canDragBlocks && (
+            <span
+              draggable
+              title="按住拖动排序；拖到其他按钮中间或虚线框可并成一行，拖到分隔线处恢复单独一行"
+              aria-label="拖动组件"
+              onDragStart={(e) => handleBlockDragStart(e, row, col)}
+              onDragEnd={endDrag}
+              className="shrink-0 cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 active:cursor-grabbing"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
+          )}
+          {type !== 'text' && (
+            <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+              {BLOCK_LABEL[type] ?? '控件'}
+            </span>
+          )}
+          {type === 'text' && (
+            <textarea
+              rows={2}
+              value={String(block.text ?? '')}
+              onChange={(e) => updateFlowBlock(path, { text: e.target.value })}
+              placeholder="输入内容"
+              className="min-w-0 flex-1 resize-y rounded border border-slate-200 bg-white px-2 py-1 text-[11px] leading-relaxed text-slate-800 outline-none focus:border-blue-500"
+            />
+          )}
+          {type === 'button' && (
+            <input
+              type="text"
+              value={String(block.label ?? '')}
+              onChange={(e) => updateFlowBlock(path, { label: e.target.value })}
+              placeholder="按钮文字"
+              className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 outline-none focus:border-blue-500"
+            />
+          )}
+          {(type === 'input' || type === 'textarea') && (
+            <input
+              type="text"
+              value={String(block.placeholder ?? '')}
+              onChange={(e) => updateFlowBlock(path, { placeholder: e.target.value })}
+              placeholder="输入提示文字"
+              className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 outline-none focus:border-blue-500"
+            />
+          )}
+          {type !== 'text' && type !== 'button' && type !== 'input' && type !== 'textarea' && (
+            <span className="flex-1 text-[11px] text-slate-400">在画布上直接使用</span>
+          )}
+          <button
+            type="button"
+            onClick={() => removeFlowBlock(path)}
+            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+        {type === 'button' && (() => {
+          const fnPath = typeof block.fnPath === 'string' ? block.fnPath.trim() : '';
+          const useBuiltin = Boolean(fnPath);
+          const selectedPreset = useBuiltin ? findFnBuiltinPreset(fnPath) : undefined;
+          return (
+            <div className="mt-1.5 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 text-[10px] text-slate-500">按钮样式</span>
+                <div role="group" aria-label="按钮样式" className="inline-flex items-center gap-1.5">
+                  {BUTTON_VARIANTS.map((opt) => {
+                    const active = String(block.variant ?? 'primary') === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        title={opt.label}
+                        aria-label={opt.label}
+                        aria-pressed={active}
+                        onClick={() => updateFlowBlock(path, { variant: opt.value })}
+                        className={`flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
+                          active
+                            ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-200'
+                            : 'border-slate-200 bg-white hover:border-slate-400'
+                        }`}
+                      >
+                        <span
+                          className="flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-black/10 text-[9px] leading-none font-bold"
+                          style={{
+                            backgroundColor: opt.swatch,
+                            color: opt.value === 'secondary' ? '#334155' : '#ffffff',
+                          }}
+                        >
+                          {active ? '✓' : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 text-[10px] text-slate-500">点击后运行</span>
+                <div
+                  role="group"
+                  aria-label="点击后运行方式"
+                  className="inline-flex overflow-hidden rounded border border-slate-300 text-[10px] font-medium"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!useBuiltin}
+                    onClick={() => updateFlowBlock(path, { fnPath: undefined })}
+                    className={`px-2 py-0.5 transition-colors ${
+                      !useBuiltin ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    自定义代码
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={useBuiltin}
+                    onClick={() => updateFlowBlock(path, { fnPath: fnPath || FN_BUILTIN_PRESETS[0]?.path })}
+                    className={`border-l border-slate-300 px-2 py-0.5 transition-colors ${
+                      useBuiltin ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    内置函数
+                  </button>
+                </div>
+              </div>
+
+              {!useBuiltin ? (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-slate-500">代码内容</span>
+                    <span className="truncate text-[10px] text-slate-400">点击按钮时运行</span>
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={String(block.code ?? '')}
+                    onChange={(e) => updateFlowBlock(path, { code: e.target.value })}
+                    placeholder="输入点击按钮后要运行的代码"
+                    spellCheck={false}
+                    className="w-full resize-y rounded border border-slate-200 bg-slate-900 px-2 py-1.5 font-mono text-[11px] leading-relaxed text-emerald-300 outline-none placeholder:text-slate-500 focus:border-blue-500"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 text-[10px] text-slate-500">内置函数</span>
+                    <div role="group" aria-label="内置函数" className="inline-flex flex-wrap items-center gap-1">
+                      {FN_BUILTIN_PRESETS.map((preset) => {
+                        const active = fnPath === preset.path;
+                        return (
+                          <button
+                            key={preset.path}
+                            type="button"
+                            title={preset.hint}
+                            aria-pressed={active}
+                            onClick={() => updateFlowBlock(path, { fnPath: preset.path })}
+                            className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                              active
+                                ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-200'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="rounded border border-slate-200 bg-white px-2 py-1 text-[10px] leading-relaxed text-slate-500">
+                    {selectedPreset
+                      ? selectedPreset.hint
+                      : '当前选择的内置函数不在常用列表中，请在上方重新选择。'}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+    );
+  };
+
   const handleAddVar = () => {
     const k = newVarKey.trim();
     if (!k) return;
@@ -111,6 +587,8 @@ vars.updatedAt = lib.now();`,
     setNewVarKey('');
     setNewVarVal('');
   };
+
+  const draggingButton = dragPath ? flowGrid[dragPath[0]]?.[dragPath[1]]?.type === 'button' : false;
 
   return (
     <aside className="pointer-events-auto absolute top-3 right-3 bottom-16 z-30 flex w-96 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:h-[60vh] max-md:w-auto max-md:rounded-2xl">
@@ -132,24 +610,22 @@ vars.updatedAt = lib.now();`,
         {/* 基础信息 */}
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
-              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">标题</span>
-              <input
-                type="text"
-                value={node.title}
-                onChange={(e) => onPatchNode(node.id, { title: e.target.value })}
-                placeholder="标题"
-                className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400"
-              />
-            </div>
             <div className="flex w-28 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
-              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">标签</span>
               <input
                 type="text"
                 value={node.category ?? ''}
                 onChange={(e) => onPatchNode(node.id, { category: e.target.value })}
-                placeholder="标签"
+                placeholder="分类"
                 className="min-w-0 flex-1 bg-transparent text-[11px] text-slate-900 outline-none placeholder:text-slate-400"
+              />
+            </div>
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
+              <input
+                type="text"
+                value={node.title}
+                onChange={(e) => onPatchNode(node.id, { title: e.target.value })}
+                placeholder="名称"
+                className="min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400"
               />
             </div>
           </div>
@@ -200,124 +676,117 @@ vars.updatedAt = lib.now();`,
           </div>
 
           
-          <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 focus-within:border-blue-500">
-            <textarea
-              rows={4}
-              value={node.body}
-              onChange={(e) => onPatchNode(node.id, { body: e.target.value })}
-              placeholder="正文内容，留空则不显示"
-              className="min-w-0 flex-1 resize-y bg-transparent text-xs leading-relaxed text-slate-800 outline-none placeholder:text-slate-400"
-            />
           </div>
-        </div>
 
         {editingPeers.length > 0 && (
           <div className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
-            协作者（{editingPeers.join(', ')}）正在编辑此节点，同字段后写会覆盖先写，请避免同时修改同一脚本。
+            协作者（{editingPeers.join(', ')}）正在编辑此节点，同字段后写会覆盖先写，请避免同时修改同一内容。
           </div>
         )}
 
-        {/* 统一脚本（Code-as-UI：vars.contents / on / onSubmit / widgets / emit / canvas） */}
+        {/* 统一组件声明：文本也是组件，直接在界面增删改卡片组件 */}
         <div className="border-t border-slate-100 pt-3">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="font-semibold text-slate-800">统一脚本 (vars.contents / 跨控件联动)</span>
-            <button
-              type="button"
-              onClick={() => onRunScriptRefresh(node.id)}
-              className="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-800"
-            >
-              运行并刷新 UI
-            </button>
-          </div>
-          <textarea
-            rows={6}
-            value={node.script ?? ''}
-            onChange={(e) => onPatchNode(node.id, { script: e.target.value })}
-            placeholder="支持 vars.contents / on(id, fn) / onSubmit(inp, fn) / widgets.create / emit / broadcast / canvas.setAnnotationBg"
-            className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-950 p-2 font-mono text-[11px] leading-relaxed text-emerald-300 outline-none focus:border-blue-500"
-          />
-          {(() => {
-            const code = node.script ?? '';
-            if (!code.trim()) return null;
-            const syn = validateScriptSyntax(code);
-            if (!syn.ok) {
-              return (
-                <div className="mt-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-1 font-mono text-[11px] text-amber-800">
-                  语法错误：{syn.error}
-                </div>
-              );
-            }
-            return (
-              <div className="mt-1.5 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-700">
-                ✓ 语法预检通过（已信任全部自定义 JS）
-              </div>
-            );
-          })()}
-
-          {/* 独立脚本控制台日志面板（按当前节点隔离，保留最近 50 条） */}
-          <div className="mt-2.5 rounded-md border border-slate-200 bg-slate-950 text-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-800 px-2 py-1">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300">
-                <Terminal className="h-3 w-3 text-emerald-400" />
-                脚本日志 ({scriptLogs.length})
-              </span>
-              <div className="flex items-center gap-1">
-                {(logFilter === 'error' || scriptLogs.some((l) => l.level === 'error')) && (
-                  <button
-                    type="button"
-                    onClick={() => setLogFilter((f) => (f === 'all' ? 'error' : 'all'))}
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      logFilter === 'error'
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-slate-800 text-rose-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    {logFilter === 'error' ? '仅错误' : '筛错误'}
-                  </button>
-                )}
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-semibold text-slate-800">统一组件声明</span>
+            <div className="inline-flex overflow-hidden rounded border border-slate-300 text-[11px] font-medium text-slate-700">
+              {([
+                { kind: 'text' as const, label: '文字' },
+                { kind: 'button' as const, label: '按钮' },
+                { kind: 'input' as const, label: '输入框' },
+              ]).map((item) => (
                 <button
+                  key={item.kind}
                   type="button"
-                  disabled={scriptLogs.length === 0}
-                  onClick={() => onClearScriptLogs?.(node.id)}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+                  onClick={() => addFlowBlock(item.kind)}
+                  className="border-r border-slate-200 bg-white px-2 py-0.5 last:border-r-0 hover:bg-slate-50"
                 >
-                  清空
+                  ＋{item.label}
                 </button>
-              </div>
+              ))}
             </div>
-            <div className="nowheel max-h-36 overflow-y-auto px-2 py-1.5 font-mono text-[10.5px] leading-relaxed">
-              {(() => {
-                const visibleLogs =
-                  logFilter === 'error' ? scriptLogs.filter((l) => l.level === 'error') : scriptLogs;
-                if (visibleLogs.length === 0) {
-                  return (
-                    <div className="py-1 text-slate-500">
-                      暂无输出 — 在脚本中调用 log(...) 或触发交互即可在此回看
-                    </div>
-                  );
-                }
-                return visibleLogs.map((entry) => (
-                  <div key={entry.id} className="flex items-start gap-1.5 border-b border-slate-900 py-0.5 last:border-b-0">
-                    <span className="shrink-0 text-slate-500">{entry.ts}</span>
-                    <span className="shrink-0 rounded bg-slate-800 px-1 text-[9.5px] text-slate-300">
-                      {entry.trigger}
-                    </span>
-                    <span
-                      className={`min-w-0 break-all ${
-                        entry.level === 'error'
-                          ? 'text-rose-400'
-                          : entry.level === 'info'
-                            ? 'text-sky-300'
-                            : 'text-emerald-300'
+          </div>
+          {dragPath && (
+            <div className="mb-1.5 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-700">
+              拖动调整顺序；拖到其他按钮中间或虚线框里可并成一行；拖到组件之间的分隔处恢复单独一行
+            </div>
+          )}
+          <div className="flex flex-col">
+            {flowItems.length === 0 && (
+              <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-2 py-2 text-center text-[11px] text-slate-400">
+                还没有组件，点右上角添加文字、按钮或输入框
+              </div>
+            )}
+            {flowItems.length > 0 && (
+              <div
+                onDragOver={(e) => handleRowEdgeDragOver(e, 0)}
+                onDrop={(e) => handleRowEdgeDrop(e, 0)}
+                className={`rounded transition-all ${dragPath ? 'h-2.5' : 'h-1.5'} ${
+                  dropHint?.kind === 'row-before' && dropHint.row === 0
+                    ? 'bg-blue-500'
+                    : dragPath
+                      ? 'bg-slate-100'
+                      : ''
+                }`}
+              />
+            )}
+            {flowItems.map((item, i) => {
+              const isRow = Array.isArray(item);
+              const isLast = i === flowItems.length - 1;
+              const rowHighlighted = dropHint?.kind === 'row-append' && dropHint.row === i;
+              const gapActive = isLast
+                ? dropHint?.kind === 'row-after' && dropHint.row === i
+                : dropHint?.kind === 'row-before' && dropHint.row === i + 1;
+              return (
+                <div key={`decl-item-${i}`} className="flex flex-col">
+                  {isRow ? (
+                    <div
+                      onDragOver={(e) => handleRowDragOver(e, i)}
+                      onDrop={(e) => handleRowDrop(e, i)}
+                      className={`flex items-stretch gap-1.5 rounded-md border border-dashed p-1.5 transition-colors ${
+                        rowHighlighted
+                          ? 'border-blue-500 bg-blue-50/70'
+                          : dragPath
+                            ? 'border-blue-300 bg-blue-50/30'
+                            : 'border-slate-300 bg-slate-50/40'
                       }`}
                     >
-                      {entry.message}
-                    </span>
-                  </div>
-                ));
-              })()}
-            </div>
+                      {item.map((sub, j) => (
+                        <div key={`decl-cell-${i}-${j}`} className="min-w-0 flex-1">
+                          {renderDeclaredBlock(sub as unknown as Record<string, unknown>, [i, j])}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    renderDeclaredBlock(item as unknown as Record<string, unknown>, [i, 0])
+                  )}
+                  <div
+                    onDragOver={(e) => (isLast ? handleTailDragOver(e, i) : handleRowEdgeDragOver(e, i + 1))}
+                    onDrop={(e) => (isLast ? handleTailDrop(e, i) : handleRowEdgeDrop(e, i + 1))}
+                    className={`rounded transition-all ${dragPath ? 'h-2.5' : 'h-1.5'} ${
+                      gapActive ? 'bg-blue-500' : dragPath ? 'bg-slate-100' : ''
+                    }`}
+                  />
+                </div>
+              );
+            })}
           </div>
+          {flowItems.length > 0 && (
+            <div
+              onDragOver={handleMergeZoneDragOver}
+              onDragLeave={() => setMergeZoneOver(false)}
+              onDrop={handleMergeZoneDrop}
+              className={`mt-1.5 flex items-center justify-center gap-1 rounded-md border border-dashed px-2 py-1.5 text-[11px] transition-colors ${
+                mergeZoneOver
+                  ? 'border-blue-500 bg-blue-100 text-blue-700'
+                  : draggingButton
+                    ? 'border-blue-400 bg-blue-50 text-blue-600'
+                    : 'border-slate-300 bg-slate-50/40 text-slate-400'
+              }`}
+            >
+              <Plus className="h-3 w-3" />
+              把按钮拖到这里，和按钮并成一行
+            </div>
+          )}
         </div>
 
         {/* 入/出箭头端口配置 */}
@@ -431,123 +900,9 @@ vars.updatedAt = lib.now();`,
           </div>
         </div>
 
-        {/* 交互按钮与统一脚本 */}
-        <div className="border-t border-slate-100 pt-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="font-semibold text-slate-800">交互按钮与脚本 ({buttons.length})</span>
-            <button
-              type="button"
-              onClick={handleAddButton}
-              className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-700"
-            >
-              <Plus className="h-3 w-3" />
-              新增按钮
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            {buttons.map((btn) => (
-              <div key={btn.id} className="rounded-lg border border-slate-200 bg-slate-50/80 p-2.5">
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={btn.label}
-                    onChange={(e) => handleUpdateButton(btn.id, { label: e.target.value })}
-                    className="flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-900 outline-none focus:border-blue-500"
-                  />
-                  <div role="group" aria-label="按钮动作类型" className="inline-flex shrink-0 rounded border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
-                    {([
-                      { value: 'script', label: '统一脚本' },
-                      { value: 'proxy_http', label: 'HTTP 请求' },
-                    ] as const).map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={btn.actionType === opt.value}
-                        onClick={() => handleUpdateButton(btn.id, { actionType: opt.value })}
-                        className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
-                          btn.actionType === opt.value
-                            ? 'bg-white text-blue-700 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveButton(btn.id)}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                {btn.actionType === 'script' ? (
-                  <textarea
-                    rows={3}
-                    value={btn.code ?? ''}
-                    onChange={(e) => handleUpdateButton(btn.id, { code: e.target.value })}
-                    placeholder="如: lib.inc('count', 1); vars.note = 'done';"
-                    className="mt-2 w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-950 p-2 font-mono text-[11px] text-emerald-300 outline-none focus:border-blue-500"
-                  />
-                ) : (
-                  <div className="mt-2 space-y-1.5">
-                    <div className="flex gap-1.5">
-                      <div role="group" aria-label="HTTP 方法" className="inline-flex shrink-0 rounded border border-slate-200 bg-slate-100 p-0.5 font-mono text-[11px]">
-                        {(['GET', 'POST'] as const).map((method) => (
-                          <button
-                            key={method}
-                            type="button"
-                            aria-pressed={(btn.proxyMethod ?? 'GET') === method}
-                            onClick={() => handleUpdateButton(btn.id, { proxyMethod: method })}
-                            className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
-                              (btn.proxyMethod ?? 'GET') === method
-                                ? 'bg-white text-blue-700 shadow-sm'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {method}
-                          </button>
-                        ))}
-                      </div>
-                      <input
-                        type="text"
-                        value={btn.proxyUrl ?? ''}
-                        onChange={(e) => handleUpdateButton(btn.id, { proxyUrl: e.target.value })}
-                        placeholder="https://... 或 /math/square"
-                        className="flex-1 rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px]"
-                      />
-                    </div>
-                    {(btn.proxyMethod ?? 'GET') === 'POST' && (
-                      <textarea
-                        rows={2}
-                        value={btn.proxyBody ?? ''}
-                        onChange={(e) => handleUpdateButton(btn.id, { proxyBody: e.target.value })}
-                        placeholder='可选 POST 请求体，如 {"x": 5}'
-                        className="w-full rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-800 outline-none focus:border-blue-500"
-                      />
-                    )}
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-600 select-none">
-                      <input
-                        type="checkbox"
-                        checked={shouldUseBackendProxy(btn.useProxy)}
-                        onChange={(e) => handleUpdateButton(btn.id, { useProxy: e.target.checked })}
-                        className="h-3.5 w-3.5 accent-blue-600"
-                      />
-                      <span>经后端 /api/proxy 转发（关闭则直接浏览器 CORS / 同源请求）</span>
-                    </label>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
         {/* 默认变量管理 */}
         <div className="border-t border-slate-100 pt-3">
-          <div className="mb-2 font-semibold text-slate-800">默认变量 (defaultVars)</div>
+          <div className="mb-2 font-semibold text-slate-800">节点变量</div>
           <div className="space-y-1">
             {Object.entries(node.defaultVars || {}).map(([k, v]) => (
               <div key={k} className="flex items-center justify-between rounded bg-slate-50 px-2 py-1 font-mono text-[11px]">
@@ -611,11 +966,12 @@ vars.updatedAt = lib.now();`,
         {(node.hasLocalOverride || node.hasRuntimeVars) && (
           <button
             type="button"
+            title="将当前画布内容保存并发布到后端蓝图，覆盖后端当前保存的版本"
             onClick={() => onResetLocal(node.id)}
             className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900 hover:bg-amber-100"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            还原默认
+            <Save className="h-3.5 w-3.5" />
+            保存到后端
           </button>
         )}
         <button

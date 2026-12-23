@@ -23,6 +23,7 @@ export const CanvasSideDrawers: React.FC = () => {
   const historyDrawerOpen = useCanvasStore((s) => s.historyDrawerOpen);
   const roomName = useCanvasStore((s) => s.roomName);
   const statusLog = useCanvasStore((s) => s.statusLog);
+  const busyButtonKey = useCanvasStore((s) => s.busyButtonKey);
 
   const {
     allTemplates,
@@ -48,6 +49,7 @@ export const CanvasSideDrawers: React.FC = () => {
     onCloseInspector,
     onPatchNode,
     onRunScriptRefresh,
+    onRunButton,
     onUpdateDefaultVar,
     onDeleteDefaultVar,
     onDuplicateNode,
@@ -85,6 +87,8 @@ export const CanvasSideDrawers: React.FC = () => {
             onClose={onCloseInspector}
             onPatchNode={onPatchNode}
             onRunScriptRefresh={onRunScriptRefresh}
+            onRunButton={onRunButton}
+            busyButtonKey={busyButtonKey}
             onUpdateDefaultVar={onUpdateDefaultVar}
             onDeleteDefaultVar={onDeleteDefaultVar}
             onDuplicateNode={onDuplicateNode}

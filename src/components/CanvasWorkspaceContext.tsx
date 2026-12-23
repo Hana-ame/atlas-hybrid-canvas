@@ -57,6 +57,7 @@ export interface CanvasActionsContextValue {
   onCloseInspector: () => void;
   onPatchNode: (nodeId: string, patch: Partial<EffectiveBlueprintNode>, options?: { debounceHistory?: boolean }) => void;
   onRunScriptRefresh: (nodeId: string) => void;
+  onRunButton: (nodeId: string, btn: import('../core/types').WidgetButtonSpec) => void;
   onUpdateDefaultVar: (nodeId: string, key: string, rawVal: string) => void;
   onDeleteDefaultVar: (nodeId: string, key: string) => void;
   onDuplicateNode: (nodeId: string) => void;

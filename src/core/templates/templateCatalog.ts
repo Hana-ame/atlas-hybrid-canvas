@@ -29,7 +29,7 @@ export const BLANK_WIDGET_TEMPLATE: BlueprintTemplate = {
     width: 260,
     height: 150,
     title: '新控件',
-    body: '双击或点击此处直接输入正文内容…',
+    body: '点击卡片在右侧面板编辑正文内容…',
     category: '通用',
     color: '#334155',
     defaultVars: {},

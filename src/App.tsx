@@ -96,6 +96,8 @@ function HybridCanvasWorkspace() {
   const draggingNodeIdsRef = useRef<Set<string>>(new Set());
   const textEditHistoryTimerRef = useRef<number | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  // 「保存到后端」链路晚于画布上下文装配，先用 ref 解引用顺序循环
+  const persistToBackendRef = useRef<(nodeId: string) => void>(() => {});
 
   // 单一真相源：直接订阅 canvasStore
   const roomName = useCanvasStore((s) => s.roomName);
@@ -215,6 +217,7 @@ function HybridCanvasWorkspace() {
     setBase, setBusyButtonKey: storeAct.setBusyButtonKey, setChunkSyncTick, setCustomTemplates,
     setInspectingNodeId: storeAct.setInspectingNodeId, setOverlay, setScriptLogsByNode: ui.setScriptLogsByNode,
     setStatusLog: storeAct.setStatusLog, setTemplateDrawerOpen: storeAct.setTemplateDrawerOpen,
+    persistCurrentBlueprint: (nodeId: string) => persistToBackendRef.current(nodeId),
     textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef,
   };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
@@ -328,6 +331,8 @@ function HybridCanvasWorkspace() {
     setSaveKeyError: ui.setSaveKeyError, setSaveModalOpen: storeAct.setSaveModalOpen,
     setChunkSyncTick, setStatusLog: storeAct.setStatusLog, loadRoomHistory,
   });
+  // 卡片/检查器「保存到后端」按钮复用同一套后端蓝图发布链路
+  persistToBackendRef.current = () => { void handleSaveToBackend(); };
 
   const inspectingNode = tb.inspectingNodeId ? effectiveNodes[tb.inspectingNodeId] ?? null : null;
   const inspectingEdge = tb.inspectingEdgeId && base.edges[tb.inspectingEdgeId] ? base.edges[tb.inspectingEdgeId] : null;
@@ -348,7 +353,7 @@ function HybridCanvasWorkspace() {
     handleCreateTemplateCenter, handleUndo, handleRedo,
     handleDeleteCustomTemplate: nodeOps.handleDeleteCustomTemplate,
     handleClearScriptLogs: ui.handleClearScriptLogs,
-    handlePatchNode: nodeOps.handlePatchNode, handleRunScriptRefresh,
+    handlePatchNode: nodeOps.handlePatchNode, handleRunScriptRefresh, handleRunButton,
     handleUpdateDefaultVar: nodeOps.handleUpdateDefaultVar, handleDeleteDefaultVar: nodeOps.handleDeleteDefaultVar,
     handleDuplicateNode: nodeOps.handleDuplicateNode, handleDeleteNode: nodeOps.handleDeleteNode,
     handleResetNodeLocal, handleSaveAsTemplate: nodeOps.handleSaveAsTemplate, handleRollbackVersion,

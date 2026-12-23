@@ -89,6 +89,7 @@ test('UI modals and panels (TemplateDrawer, SearchJumpModal, NodeInspectorPanel)
       onClose: () => {},
       onPatchNode: () => {},
       onRunScriptRefresh: () => {},
+      onRunButton: () => {},
       onUpdateDefaultVar: () => {},
       onDeleteDefaultVar: () => {},
       onClearScriptLogs: () => {},

@@ -2,14 +2,14 @@
  * @file WidgetNode.tsx
  * @description React Flow 控件节点组件。
  * 交互规范：
- * - 默认按住卡片任意非按钮区域均可直接拖动，双击标题或正文进入原地编辑（Esc/失焦退出）；
+ * - 默认按住卡片任意非按钮区域均可直接拖动；标题/正文在右侧属性面板编辑（单击选中即打开）；
  * - 支持多入/出箭头端口动态排布（变动后自动调用 useUpdateNodeInternals 刷新锚点）；
  * - 当 entity.script 产出 vars.contents 时，自动切换为声明式流式 UI（文本、按钮、原生输入框与水平行）。
  */
 
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { Copy, History, Lock, Pin, PinOff, RotateCcw, Settings2, Trash2, Unlock } from 'lucide-react';
+import { Copy, History, Lock, Pin, PinOff, Save, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary, SmartNodeResizer, WidgetHistoryPopover } from './widgetNodeChrome';
 import { CardWorkflowBar } from './CardWorkflowBar';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
@@ -84,9 +84,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
   const canZoneWrite = zoneAccess ? zoneAccess.canWrite : true;
   const canZoneRun = zoneAccess ? zoneAccess.canRun : true;
 
-  // 默认单击/按住整卡可拖动，双击标题或正文才进入编辑态！
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [editingBody, setEditingBody] = useState(false);
+  // 单击选中即打开右侧属性面板编辑，卡片上不再保留双击原地编辑
   const [liveSize, setLiveSize] = useState<{ width: number; height: number } | null>(null);
   const [draggingVars, setDraggingVars] = useState(false);
   const varsDragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number } | null>(null);
@@ -114,14 +112,6 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
   useEffect(() => {
     updateNodeInternals(entity.id);
   }, [entity.id, portSignature, entity.width, entity.height, updateNodeInternals]);
-
-  // 取消选中时自动退出编辑态
-  useEffect(() => {
-    if (!selected) {
-      setEditingTitle(false);
-      setEditingBody(false);
-    }
-  }, [selected]);
 
   // 订阅 Cordis 控件注册表变更：房间级 Cordis 插件动态挂载/覆盖/卸载控件时即时刷新节点渲染
   useSyncExternalStore(subscribeContentBlocks, getContentBlockRegistryVersion, getContentBlockRegistryVersion);
@@ -247,16 +237,9 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
         );
       })}
 
-      {/* 顶栏：默认整栏可拖动，双击标题进入编辑 */}
+      {/* 顶栏：默认整栏可拖动；标题在右侧属性面板编辑 */}
       <div className="flex items-center justify-between gap-1.5 border-b border-slate-100 px-2.5 py-2">
-        <div
-          className="flex min-w-0 flex-1 items-center gap-1.5"
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            if (canZoneWrite) setEditingTitle(true);
-          }}
-          title="按住拖动 · 双击编辑标题"
-        >
+        <div className="flex min-w-0 flex-1 items-center gap-1.5" title="按住拖动">
           {(!canZoneWrite || !canZoneRun) && (
             <span
               className="shrink-0 select-none rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"
@@ -289,25 +272,9 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               已过期
             </span>
           )}
-          {editingTitle ? (
-            <input
-              type="text"
-              autoFocus
-              value={entity.title}
-              onMouseDown={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onChange={(e) => onEditTitle(entity.id, e.target.value)}
-              onBlur={() => setEditingTitle(false)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === 'Escape') setEditingTitle(false);
-              }}
-              className="nodrag nopan nowheel min-w-0 flex-1 rounded border border-blue-400 bg-white px-1.5 py-0.5 text-xs font-bold text-slate-900 outline-none"
-            />
-          ) : (
-            <span className="min-w-0 flex-1 select-none truncate px-0.5 text-xs font-bold text-slate-900">
-              {entity.title}
-            </span>
-          )}
+          <span className="min-w-0 flex-1 select-none truncate px-0.5 text-xs font-bold text-slate-900">
+            {entity.title}
+          </span>
         </div>
 
         {/* 平时右上角固定保留 History 与 Lock 两个常驻按钮；z-[25] 高于缩放角点热区(z-20) */}
@@ -322,15 +289,15 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
             {(entity.hasLocalOverride || entity.hasRuntimeVars) && (
               <button
                 type="button"
-                title="还原为后端默认"
+                title="将当前画布内容保存并发布到后端蓝图，覆盖后端当前保存的版本"
                 onClick={(e) => {
                   e.stopPropagation();
                   onResetLocal(entity.id);
                 }}
                 className="flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-amber-800 hover:bg-amber-100 dark:bg-amber-950/90 dark:text-amber-200 dark:border dark:border-amber-500/40 dark:hover:bg-amber-900/80"
               >
-                <RotateCcw className="h-3 w-3" />
-                还原
+                <Save className="h-3 w-3" />
+                保存到后端
               </button>
             )}
 
@@ -361,7 +328,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
 
           <button
             type="button"
-            title="编辑属性 / 统一脚本 / 端口 / 按钮"
+            title="编辑属性 / 组件 / 端口 / 按钮"
             onMouseDown={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
@@ -460,91 +427,68 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
           </CanvasErrorBoundary>
         ) : (
           <>
-            {editingBody ? (
-              <textarea
-                autoFocus
-                value={entity.body}
-                onMouseDown={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) => onEditBody(entity.id, e.target.value)}
-                onBlur={() => setEditingBody(false)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setEditingBody(false);
-                }}
-                rows={4}
-                placeholder="输入正文内容（按 Esc 或点外部完成）…"
-                className="nodrag nopan nowheel w-full flex-1 resize-y rounded border border-blue-400 bg-white p-1.5 text-xs leading-relaxed text-slate-700 outline-none"
-              />
-            ) : (
-              <div
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  if (canZoneWrite) setEditingBody(true);
-                }}
-                title="按住拖动 · 双击编辑正文（支持 - [] / - [ ] / - [x] 复选框）"
-                className="min-h-[36px] shrink-0 select-none break-words rounded px-0.5 py-0.5 text-xs leading-relaxed text-slate-600 hover:bg-slate-50/70"
-              >
-                {entity.body ? (
-                  <div className="flex flex-col gap-0.5">
-                    {entity.body.split('\n').map((line, lineIdx) => {
-                      const task = parseTaskLine(line);
-                      if (task) {
-                        return (
-                          <div
-                            key={`line-${lineIdx}`}
-                            role="checkbox"
-                            aria-checked={task.checked}
-                            tabIndex={0}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
+            <div
+              title="按住拖动（支持 - [] / - [ ] / - [x] 复选框）"
+              className="min-h-[36px] shrink-0 select-none break-words rounded px-0.5 py-0.5 text-xs leading-relaxed text-slate-600"
+            >
+              {entity.body ? (
+                <div className="flex flex-col gap-0.5">
+                  {entity.body.split('\n').map((line, lineIdx) => {
+                    const task = parseTaskLine(line);
+                    if (task) {
+                      return (
+                        <div
+                          key={`line-${lineIdx}`}
+                          role="checkbox"
+                          aria-checked={task.checked}
+                          tabIndex={0}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === ' ' || e.key === 'Enter') {
+                              e.preventDefault();
                               e.stopPropagation();
                               onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === ' ' || e.key === 'Enter') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
-                              }
-                            }}
-                            className="nodrag nopan flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 transition-colors hover:bg-slate-100/90"
-                            style={{ paddingLeft: task.indent.length * 6 + 4 }}
+                            }
+                          }}
+                          className="nodrag nopan flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 transition-colors hover:bg-slate-100/90"
+                          style={{ paddingLeft: task.indent.length * 6 + 4 }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                              task.checked
+                                ? 'border-blue-600 bg-blue-600 text-white'
+                                : 'border-slate-400 bg-white text-transparent hover:border-blue-500'
+                            }`}
                           >
-                            <span
-                              aria-hidden="true"
-                              className={`mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                                task.checked
-                                  ? 'border-blue-600 bg-blue-600 text-white'
-                                  : 'border-slate-400 bg-white text-transparent hover:border-blue-500'
-                              }`}
-                            >
-                              <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="2.2 6.2 4.8 8.8 9.8 3.2" />
-                              </svg>
-                            </span>
-                            <span
-                              className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${
-                                task.checked ? 'text-slate-400 line-through' : 'text-slate-700'
-                              }`}
-                            >
-                              {task.label || '\u00A0'}
-                            </span>
-                          </div>
-                        );
-                      }
-                      return (
-                        <div key={`line-${lineIdx}`} className="min-h-[1.25em] whitespace-pre-wrap break-words">
-                          {line || '\u00A0'}
+                            <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="2.2 6.2 4.8 8.8 9.8 3.2" />
+                            </svg>
+                          </span>
+                          <span
+                            className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${
+                              task.checked ? 'text-slate-400 line-through' : 'text-slate-700'
+                            }`}
+                          >
+                            {task.label || '\u00A0'}
+                          </span>
                         </div>
                       );
-                    })}
-                  </div>
-                ) : (
-                  <span className="text-slate-400">双击编辑正文…</span>
-                )}
-              </div>
-            )}
+                    }
+                    return (
+                      <div key={`line-${lineIdx}`} className="min-h-[1.25em] whitespace-pre-wrap break-words">
+                        {line || '\u00A0'}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
 
             {entity.buttons && entity.buttons.length > 0 && (
               <div className="flex shrink-0 flex-wrap gap-1.5">
@@ -573,17 +517,7 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               </div>
             )}
 
-            {!editingBody && (
-              <div
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setEditingBody(true);
-                }}
-                title="双击编辑正文"
-                className="min-h-0 flex-1"
-              />
-            )}
-          </>
+            </>
         )}
       </div>
 

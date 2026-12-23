@@ -53,6 +53,8 @@ export interface WidgetButtonSpec {
   variant?: 'primary' | 'secondary' | 'success' | 'danger';
   actionType: 'script' | 'proxy_http';
   code?: string;
+  /** 直接调用 pi-runner 自带的 /fn 函数（如 /fn/setup/check-pi-env），设置后优先于 code，经 POST /fn 执行 */
+  fnPath?: string;
   proxyUrl?: string;
   proxyMethod?: 'GET' | 'POST';
   proxyBody?: string;
@@ -79,6 +81,10 @@ export interface ContentButtonBlock {
   height?: number;
   icon?: 'play' | 'globe';
   disabled?: boolean;
+  /** 点击后运行的代码：有后端时自动部署为 /fn/atlas-canvas/<hash> 并 POST /fn 执行（无后端时走浏览器沙箱） */
+  code?: string;
+  /** 选择 pi-runner 自带的 /fn 函数（如 /fn/setup/check-pi-env）：设置后优先于 code，点击时直接 POST /fn 执行 */
+  fnPath?: string;
 }
 
 export interface ContentInputBlock {
@@ -340,7 +346,7 @@ export interface BlueprintNode {
   body: string;
   category?: string;
   color: string;
-  /** 统一脚本：可动态产出 vars.contents（含文本/按钮/输入框/行排布），支持 on/onSubmit/emit/broadcast/widgets/canvas */
+  /** 控件脚本：可动态产出 vars.contents（含文本/按钮/输入框/行排布），支持 on/onSubmit/emit/broadcast/widgets/canvas */
   script?: string;
   /** UI 锁：锁定后不可拖拽/缩放/删除，但内部按钮与输入框仍可正常交互 */
   locked?: boolean;
@@ -349,8 +355,6 @@ export interface BlueprintNode {
   /** 临时悬空连线插头节点标记（不参与业务计算，插回真实端口后自动清理） */
   danglingPlug?: boolean;
   defaultVars: Record<string, unknown>;
-  /** 节点自身保存的运行时状态（脚本执行结果/输出，随节点持久化与同步） */
-  state?: Record<string, unknown>;
   /** Card-Native 状态机顶层 CRDT 字段（与 defaultVars 正交，避免 LWW 覆盖） */
   workflow?: Record<string, unknown>;
   /** v158 统一反应式计算图模式：reactive 即时重算 / task 显式任务（上游变更仅标脏不自动重跑） */
@@ -495,11 +499,11 @@ export interface LocalNodePatch {
   script?: string;
   locked?: boolean;
   dataLocked?: boolean;
+  defaultVars?: Record<string, unknown>;
   computeMode?: NodeComputeMode;
   stale?: boolean;
   parentZoneId?: string;
   pinnedOutputs?: Record<string, unknown>;
-  state?: Record<string, unknown>;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];

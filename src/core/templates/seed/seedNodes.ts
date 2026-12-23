@@ -161,7 +161,7 @@ vars.contents = [
       width: 300,
       height: 190,
       title: '核心架构枢纽（Chunk 0,0）',
-      body: '点下方按钮即可运行统一脚本；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。',
+      body: '点下方按钮即可运行本地动作；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。',
       category: 'CORE',
       color: '#1D4ED8',
       outputPorts: [
@@ -172,7 +172,7 @@ vars.contents = [
       buttons: [
         {
           id: 'btn-inc',
-          label: '本地计数 +1 (Worker)',
+          label: '本地计数 +1',
           variant: 'primary',
           actionType: 'script',
           code: `lib.inc('visits', 1);
@@ -248,133 +248,6 @@ vars.checkedAt = lib.now();`,
       rev: 1,
       cid: 'server-base',
     },
-    'example-spawner': {
-      id: 'example-spawner',
-      x: 560,
-      y: 350,
-      width: 420,
-      height: 235,
-      title: '示例：一键创建并联动控件',
-      body: '',
-      category: '联动',
-      color: '#2563EB',
-      defaultVars: { spawnedCount: 0, lastChildId: '', draft: '', statusLine: '' },
-      script: `const spawned = Number(vars.spawnedCount) || 0;
-const latestId = vars.lastChildId || '';
-const latestPeer = latestId ? widgets.get(latestId) : null;
-const headerText = latestPeer
-  ? '已创建 ' + spawned + ' 个子控件 · 最新：' + latestPeer.title + '（分数=' + (latestPeer.vars.score ?? 0) + '）'
-  : '① 点「+ 创建子控件」在右侧自动生成并连线  ② 输入消息按回车联动';
-
-vars.contents = [
-  { type: 'text', text: headerText, align: 'center', color: '#60A5FA', fontSize: 12, bold: true },
-  [
-    { type: 'button', id: 'spawn', label: '+ 创建子控件', variant: 'primary' },
-    { type: 'button', id: 'readChild', label: '读子控件变量', variant: 'secondary' }
-  ],
-  [
-    { type: 'input', id: 'msgInput', bind: 'draft', placeholder: '输入消息回车，沿连线同时发给所有下游子控件...' },
-    { type: 'button', id: 'send', label: '发送', width: 68, variant: 'success' }
-  ],
-  { type: 'text', text: vars.statusLine || '提示：点右上角 ⚙ 可查看完整 widgets.create / emit / onSubmit 源码', fontSize: 11, color: '#94A3B8' }
-];
-
-on('spawn', async () => {
-  const n = spawned + 1;
-  const palette = ['#059669', '#D97706', '#7C3AED', '#DC2626', '#2563EB'];
-  const color = palette[(n - 1) % palette.length];
-  const childScript = [
-    'const score = Number(vars.score) || 0;',
-    'const inbox = vars.inbox || "等待主控件发来消息...";',
-    'vars.contents = [',
-    '  { type: "text", text: "分数：" + score + " · 来自主控件创建", align: "center", color: "' + color + '", fontSize: 12.5, bold: true },',
-    '  { type: "text", text: inbox, fontSize: 11.5, color: "#334155" },',
-    '  [',
-    '    { type: "button", id: "addScore", label: "分数 +10", variant: "primary" },',
-    '    { type: "button", id: "reply", label: "回复主控件", variant: "secondary" }',
-    '  ]',
-    '];',
-    'on("addScore", async () => {',
-    '  vars.score = score + 10;',
-    '  if (vars.parentId) await emit(vars.parentId, "childReply", { text: ctx.entity.title + " 分数变为 " + vars.score, score: vars.score });',
-    '});',
-    'on("reply", async () => {',
-    '  if (vars.parentId) await emit(vars.parentId, "childReply", { text: "收到！我是 " + ctx.entity.title + "，当前分数=" + score, score });',
-    '});',
-    'on("ping", (msg, meta) => {',
-    '  const txt = msg && msg.text ? msg.text : String(msg || "");',
-    '  vars.inbox = "收到[" + meta.fromTitle + "]：" + txt;',
-    '});'
-  ].join('\\n');
-
-  const res = await widgets.create({
-    title: '子控件 #' + n,
-    dx: 470,
-    dy: (n - 1) * 195,
-    w: 320,
-    h: 175,
-    color,
-    connect: '联动 #' + n,
-    vars: { parentId: ctx.entity.id, seq: n, score: n * 10, inbox: '等待主控件发来消息...' },
-    script: childScript
-  });
-  if (res.ok && res.id) {
-    vars.spawnedCount = n;
-    vars.lastChildId = res.id;
-    vars.statusLine = '已在右侧创建「' + res.title + '」并连线，试着输入消息发给它！';
-  }
-});
-
-// 同一目标控件可能有多条边接过来（一个出口连两条线到同一张卡），
-// 统计「几个下游」时按控件去重，否则会重复计数、重复展示。
-function uniqueOutputs() {
-  const seen = {};
-  const list = [];
-  for (const o of widgets.outputs()) {
-    if (seen[o.id]) continue;
-    seen[o.id] = true;
-    list.push(o);
-  }
-  return list;
-}
-
-async function sendMessage(rawText) {
-  const outs = uniqueOutputs();
-  if (outs.length === 0) {
-    vars.statusLine = '请先点一次「+ 创建子控件」或连线到下游控件，再发送消息';
-    return;
-  }
-  const text = String(rawText ?? vars.draft ?? '').trim();
-  if (!text) {
-    vars.statusLine = '请先在输入框输入要发送的内容';
-    return;
-  }
-  const res = await emitDownstream('ping', { text });
-  vars.draft = '';
-  vars.statusLine = res.ok
-    ? '已沿连线并发扇出到 ' + res.count + ' 个下游控件：' + text
-    : '发送失败：' + (res.error || '无下游连线');
-}
-
-on('send', async () => { await sendMessage(vars.draft); });
-onSubmit('msgInput', async (val) => { await sendMessage(val); });
-
-on('readChild', () => {
-  const outs = uniqueOutputs();
-  if (outs.length === 0) {
-    vars.statusLine = '当前出口暂无已连线的下游控件';
-    return;
-  }
-  const summary = outs.map((o) => o.title + '(分数=' + (o.vars && o.vars.score !== undefined ? o.vars.score : 0) + ')').join(' · ');
-  vars.statusLine = '已读取 ' + outs.length + ' 个下游：' + summary;
-});
-
-on('childReply', (msg) => {
-  vars.statusLine = '子控件回信：' + (msg && msg.text ? msg.text : JSON.stringify(msg));
-});`,
-      rev: 1,
-      cid: 'server-base',
-    },
     'demo-flow-checklist': {
       id: 'demo-flow-checklist',
       x: 560,
@@ -382,7 +255,7 @@ on('childReply', (msg) => {
       width: 310,
       height: 185,
       title: '① 上游数据源：任务清单',
-      body: '- [x] 连接上下游端口\n- [ ] 勾选任意待办测试实时同步\n- [ ] 双击可新增 - [] 待办行\n- [ ] 选中连线按 Delete 测试断开',
+      body: '- [x] 连接上下游端口\n- [ ] 勾选任意待办测试实时同步\n- [ ] 在右侧面板编辑正文可新增 - [] 待办行\n- [ ] 选中连线按 Delete 测试断开',
       category: '数据流',
       color: '#0284C7',
       inputPorts: [],

@@ -3,7 +3,7 @@
  * @description 前端直调 `pi-runner` 原生 `/fn/:folder/:fn` 代理入口的薄客户端。
  *
  * 架构决议（v160）：
- * - 只有「统一脚本」一种脚本形态：有后端时一律经 `pi-runner` 原生 `/fn` 执行
+ * - 只有「控件脚本」一种脚本形态：有后端时一律经 `pi-runner` 原生 `/fn` 执行（POST）
  *   （自动部署到 `/fn/atlas-canvas/<fn>` 后 `POST /fn/:folder/:fn`），严禁另造 `/run-script` 特化接口；
  * - 仅在无后端服务的 GitHub Pages 静态演示模式下静默回退到浏览器 Worker，界面不暴露 Worker 概念。
  */
@@ -45,7 +45,7 @@ function emptyResult(vars: Record<string, unknown>, error: string): SandboxExecu
   };
 }
 
-function resolveNativeFnEndpoint(fnPath: unknown): string | null {
+export function resolveNativeFnEndpoint(fnPath: unknown): string | null {
   const cleaned = String(fnPath || '')
     .trim()
     .replace(/^\/+/, '')
@@ -113,24 +113,49 @@ async function postToFnEndpoint(
   }
 }
 
+/**
+ * 单卡负载：发给某张卡片自己的 /fn 函数时，只带这张卡片自己的数据与直接相连的连线，
+ * 绝不附带整张画布其他卡片的快照（peers 里只有自己）。
+ */
+function buildSingleCardPayload(params: {
+  nodeId: string;
+  vars: Record<string, unknown>;
+  selfEntity?: PeerWidgetSnapshot;
+  edges: EdgeSnapshot[];
+  trigger?: ScriptTriggerEvent;
+}): {
+  selfEntity: PeerWidgetSnapshot | undefined;
+  peers: Record<string, PeerWidgetSnapshot>;
+  edges: EdgeSnapshot[];
+} {
+  const selfEntity = params.selfEntity;
+  const selfId = selfEntity?.id ?? params.nodeId;
+  const peers: Record<string, PeerWidgetSnapshot> = selfEntity ? { [selfId]: selfEntity } : {};
+  const edges = params.edges.filter((e) => e.source === selfId || e.target === selfId);
+  return { selfEntity, peers, edges };
+}
+
 export async function runWidgetFnOnPiRunner(params: {
   fnPath: unknown;
   nodeId: string;
   vars: Record<string, unknown>;
+  selfEntity?: PeerWidgetSnapshot;
   peers: Record<string, PeerWidgetSnapshot>;
   edges: EdgeSnapshot[];
   trigger?: ScriptTriggerEvent;
 }): Promise<SandboxExecutionResult | null> {
   const endpoint = resolveNativeFnEndpoint(params.fnPath);
   if (!endpoint) return null;
+  const single = buildSingleCardPayload(params);
   const { result } = await postToFnEndpoint(
     endpoint,
     {
       nodeId: params.nodeId,
       trigger: params.trigger,
       vars: params.vars,
-      peers: params.peers,
-      edges: params.edges,
+      selfEntity: single.selfEntity,
+      peers: single.peers,
+      edges: single.edges,
     },
     params.vars
   );
@@ -166,18 +191,18 @@ async function deployUnifiedFnSource(endpointBase: string, source: string): Prom
     });
     if (!resp.ok) {
       const data = (await resp.json().catch(() => null)) as { error?: string } | null;
-      return { ok: false, error: data?.error || `统一脚本部署到 /fn 失败 (HTTP ${resp.status})` };
+      return { ok: false, error: data?.error || `控件脚本部署到 /fn 失败 (HTTP ${resp.status})` };
     }
     return { ok: true };
   } catch {
-    return { ok: false, error: '统一脚本部署到 /fn 失败（网络不可达）' };
+    return { ok: false, error: '控件脚本部署到 /fn 失败（网络不可达）' };
   }
 }
 
 /**
- * 统一脚本执行入口：
+ * 控件脚本执行入口（一律 POST /fn）：
  * - 有后端（非 gh-pages 静态演示）→ 必须经 pi-runner 原生 `/fn` 执行，不回退浏览器 Worker；
- *   卡片显式配置了 `fnPath` 时直接调用该函数，否则把统一脚本自动部署成 `/fn/atlas-canvas/<hash>` 后调用；
+ *   卡片显式配置了 `fnPath` 时直接调用该函数，否则把控件脚本自动部署成 `/fn/atlas-canvas/<hash>` 后调用；
  * - 无后端（GitHub Pages）→ 静默回退浏览器 Worker。
  */
 export async function runUnifiedScript(params: {
@@ -200,6 +225,7 @@ export async function runUnifiedScript(params: {
       fnPath: params.fnPath,
       nodeId: params.nodeId,
       vars: params.vars,
+      selfEntity: params.selfEntity,
       peers: params.peers,
       edges: params.edges,
       trigger: params.trigger,
@@ -214,18 +240,21 @@ export async function runUnifiedScript(params: {
   const endpointBase = `/fn/${UNIFIED_FN_FOLDER}/${fnName}`;
   const source = buildUnifiedFnSource(buildWidgetScriptBootstrapCode(), params.code);
   const sourceHash = fnv1a32(source);
+  // 只把这一个卡片自己的数据发给它自己的 /fn 函数，不发送整张画布
+  const single = buildSingleCardPayload(params);
   const payload = {
+    nodeId: params.nodeId,
     code: params.code,
     initialVars: params.vars,
-    selfEntity: params.selfEntity,
-    peers: params.peers,
-    edges: params.edges,
+    selfEntity: single.selfEntity,
+    peers: single.peers,
+    edges: single.edges,
     trigger: params.trigger,
   };
 
   if (deployedUnifiedFnHashes.get(endpointBase) !== sourceHash) {
     const deployed = await deployUnifiedFnSource(endpointBase, source);
-    if (!deployed.ok) return emptyResult(params.vars, deployed.error || '统一脚本部署失败');
+    if (!deployed.ok) return emptyResult(params.vars, deployed.error || '控件脚本部署失败');
     deployedUnifiedFnHashes.set(endpointBase, sourceHash);
   }
 
@@ -234,7 +263,7 @@ export async function runUnifiedScript(params: {
     // pi-runner 重启或函数被清理：重新部署后重试一次
     deployedUnifiedFnHashes.delete(endpointBase);
     const redeployed = await deployUnifiedFnSource(endpointBase, source);
-    if (!redeployed.ok) return emptyResult(params.vars, redeployed.error || '统一脚本部署失败');
+    if (!redeployed.ok) return emptyResult(params.vars, redeployed.error || '控件脚本部署失败');
     deployedUnifiedFnHashes.set(endpointBase, sourceHash);
     ({ result } = await postToFnEndpoint(endpointBase, payload, params.vars));
   }

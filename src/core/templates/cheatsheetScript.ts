@@ -215,7 +215,7 @@ vars.contents = [
     { type: 'button', id: 'toggleWire', label: wireCheck ? '切为拒接连线' : '恢复允许连线', variant: 'secondary' },
     { type: 'button', id: 'bcMemo', label: 'broadcast 广播', variant: 'primary' }
   ],
-  { type: 'text', text: vars.statusLine || '拖动 A/B 实时触发 onChange 派生求和；点右侧按钮测连线校验与全画布广播', fontSize: 10.5 }
+  { type: 'text', text: vars.statusLine || '拖动 A/B 实时触发 onChange 派生求和；点右侧按钮测连线校验与沿连线广播', fontSize: 10.5 }
 ];
 
 onChange(['valA', 'valB'], () => {

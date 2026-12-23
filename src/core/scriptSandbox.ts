@@ -290,8 +290,8 @@ export function buildWidgetScriptBootstrapCode(): string {
           return edgeList
             .filter((e) => e.target === ctx.entity.id && (!wantPort || (e.targetHandle || 'in-1') === wantPort))
             .map((e) => {
-              const src = peerMap[e.source];
-              if (!src) return null;
+              // 单卡模式下 peers 只含当前卡片自己：上游卡片不在快照里时只返回连线占位，不暴露其 vars
+              const src = peerMap[e.source] || { id: e.source, title: '', label: '', body: '', x: 0, y: 0, width: 0, height: 0, color: '', vars: {} };
               return Object.assign({}, src, {
                 edgeId: e.id,
                 fromPort: e.sourceHandle || 'out-1',
@@ -306,8 +306,8 @@ export function buildWidgetScriptBootstrapCode(): string {
           return edgeList
             .filter((e) => e.source === ctx.entity.id && (!wantPort || (e.sourceHandle || 'out-1') === wantPort))
             .map((e) => {
-              const dst = peerMap[e.target];
-              if (!dst) return null;
+              // 单卡模式下 peers 只含当前卡片自己：下游卡片不在快照里时只返回连线占位，不暴露其 vars
+              const dst = peerMap[e.target] || { id: e.target, title: '', label: '', body: '', x: 0, y: 0, width: 0, height: 0, color: '', vars: {} };
               return Object.assign({}, dst, {
                 edgeId: e.id,
                 fromPort: e.sourceHandle || 'out-1',
@@ -467,7 +467,14 @@ export function buildWidgetScriptBootstrapCode(): string {
       const emit = async (targetId, event, payload) => {
         if (suppressSideEffects) return { ok: false, skipped: true };
         const tid = String(targetId || '');
-        if (!tid || !peerMap[tid]) return { ok: false, error: '目标控件不存在' };
+        if (!tid) return { ok: false, error: '目标控件不存在' };
+        // 单卡作用域：只允许向自身或沿出口连线直连的下游控件发消息；
+        // 上游卡片 / 无关卡片没有对应输入连线，不能接收消息（避免跨卡越权回信）。
+        const isSelf = tid === ctx.entity.id;
+        const connectedDownstream = edgeList.some((e) => e.source === ctx.entity.id && e.target === tid);
+        if (!isSelf && !connectedDownstream) {
+          return { ok: false, error: '只能向自身或已连线的下游控件发送消息' };
+        }
         emitOps.push({ targetId: tid, event: String(event), payload });
         return { ok: true };
       };

@@ -58,6 +58,7 @@ function makeFixture(): { ui: CanvasUiContextValue; actions: CanvasActionsContex
     onCloseInspector: noop,
     onPatchNode: noop,
     onRunScriptRefresh: noop,
+    onRunButton: noop,
     onUpdateDefaultVar: noop,
     onDeleteDefaultVar: noop,
     onDuplicateNode: noop,

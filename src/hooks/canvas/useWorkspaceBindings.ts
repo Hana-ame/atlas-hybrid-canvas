@@ -34,6 +34,7 @@ export interface UseWorkspaceBindingsParams {
   handleClearScriptLogs: CanvasActionsContextValue['onClearScriptLogs'];
   handlePatchNode: CanvasActionsContextValue['onPatchNode'];
   handleRunScriptRefresh: CanvasActionsContextValue['onRunScriptRefresh'];
+  handleRunButton: CanvasActionsContextValue['onRunButton'];
   handleUpdateDefaultVar: CanvasActionsContextValue['onUpdateDefaultVar'];
   handleDeleteDefaultVar: CanvasActionsContextValue['onDeleteDefaultVar'];
   handleDuplicateNode: CanvasActionsContextValue['onDuplicateNode'];
@@ -70,6 +71,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     handleClearScriptLogs,
     handlePatchNode,
     handleRunScriptRefresh,
+    handleRunButton,
     handleUpdateDefaultVar,
     handleDeleteDefaultVar,
     handleDuplicateNode,
@@ -141,6 +143,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       onCloseInspector: () => canvasStoreActions.setInspectingNodeId(null),
       onPatchNode: handlePatchNode,
       onRunScriptRefresh: handleRunScriptRefresh,
+      onRunButton: handleRunButton,
       onUpdateDefaultVar: handleUpdateDefaultVar,
       onDeleteDefaultVar: handleDeleteDefaultVar,
       onDuplicateNode: handleDuplicateNode,
@@ -220,7 +223,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       handleCreateTemplateCenter, handleUndo, handleRedo, handleDeleteCustomTemplate,
-      handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
+      handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleRunButton, handleUpdateDefaultVar,
       handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
       handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
       handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,

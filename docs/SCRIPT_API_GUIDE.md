@@ -25,17 +25,17 @@ Atlas Hybrid Canvas 的每个控件（`BlueprintNode`）都支持两种脚本模
 | `on(idOrEvent, fn)` | 注册按钮点击回调或跨控件事件监听 `(payload, meta) => {}` | `on('ping', (msg, meta) => ...)` |
 | `onSubmit(inputId, fn)` | 注册单行输入框按 Enter 回车时的提交回调 `(val) => {}` | `onSubmit('msgInput', (v) => ...)` |
 | `onChange(key \| keys[] \| '*', fn)` | 变量变更订阅，回调签名 `(nextVal, prevVal, key)`；`'*'` 匹配任意变量（跳过 `contents`） | 见「变量响应式订阅」一节 |
-| `widgets.get(id)` | 读取任意其他控件的快照（含 `title` 与 `vars`） | `widgets.get('node-world-hub')` |
-| `widgets.vars(id)` | 读取指定控件的实时变量表 | `widgets.vars(vars.lastChildId)` |
-| `widgets.list()` | 获取画布上全部控件快照数组 | `widgets.list().length` |
+| `widgets.get(id)` | 仅能读取当前卡片自身快照（/fn 单卡作用域，不暴露其他卡片快照） | `widgets.get(ctx.entity.id)` |
+| `widgets.vars(id)` | 仅能读取当前卡片自身变量表（单卡作用域） | `widgets.vars(ctx.entity.id)` |
+| `widgets.list()` | 返回当前卡片自身快照数组（单卡作用域） | `widgets.list().length` |
 | `await widgets.create(spec)` | 动态创建新子控件并可自动连线 | 见下方示例 |
 | `widgets.connect(from, to, label?)` | 在两个控件间编程式建立带箭头连线（**不做**环路校验，需自行 `widgets.checkDag()`） | `widgets.connect(ctx.entity.id, id, '触发')` |
 | `widgets.checkDag(from?, to?)` | 传入两个 id 判断「新增 from→to 是否会成环」，返回 `{ ok, cyclePath }`；不传参则做全图拓扑检测 | `if (!widgets.checkDag(a, b).ok) return;` |
 | `widgets.topoSort()` | 全图 Kahn 拓扑排序，返回 `{ ok, order, cyclicNodeIds }` | `vars.order = widgets.topoSort().order` |
 | `onValidateConnect(fn)` | 注册连线前校验钩子，返回 `{ ok: false, reason }` 可阻止画布拖拽产生的连线 | 见第五节 |
 | `widgets.remove(id)` | 移除指定控件及其连线 | `widgets.remove(oldId)` |
-| `await emit(targetId, event, payload)` | 向指定控件发送消息并触发其 `on(event)` | `await emit(childId, 'ping', { text })` |
-| `await broadcast(event, payload)` | 向全画布所有带脚本控件广播消息 | `await broadcast('resetAll', {})` |
+| `await emit(targetId, event, payload)` | 向自身或已连线的下游控件发送消息并触发其 `on(event)`；没有对应输入连线的卡片不会收到 | `await emit(childId, 'ping', { text })` |
+| `await broadcast(event, payload)` | 向所有已连线的下游脚本控件广播消息（与 `emitDownstream` 同一作用域） | `await broadcast('resetAll', {})` |
 | `canvas.setAnnotationBg(id, hex, opacity?)` | 修改指定背景文本框/插图的色块背景 | `canvas.setAnnotationBg('ann-zone-0', '#FEF3C7', 0.9)` |
 | `canvas.setAnnotationColor(id, hex)` | 修改指定背景注释的文字颜色 | `canvas.setAnnotationColor('ann-zone-0', '#1E3A8A')` |
 | `canvas.setAnnotationText(id, text)` | 动态改写指定背景注释文案 | `canvas.setAnnotationText('ann-zone-0', '阶段二：已上线')` |

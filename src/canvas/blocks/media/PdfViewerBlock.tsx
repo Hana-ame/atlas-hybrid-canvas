@@ -129,7 +129,7 @@ function PdfViewerBlockInner({
     };
   }, []);
 
-  // 外部重置 url（例如点击卡片「还原」）时同步解锁并清理缓存态
+  // 外部重置 url（例如切换卡片默认变量）时同步解锁并清理缓存态
   useEffect(() => {
     const trimmed = url.trim();
     if (!trimmed) {

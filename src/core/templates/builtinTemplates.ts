@@ -1008,37 +1008,26 @@ on('resetAll', () => {
 
   {
     id: 'tpl-script-spawner',
-    name: '跨控件联动控制台（脚本）',
-    description: '内置输入框+回车发送+动态造子控件+emit消息通信',
+    name: '统一组件声明示例',
+    description: '在右侧「统一组件声明」中直接配置文字、输入框与按钮',
     group: '其他',
     kind: 'node',
     color: '#2563EB',
     nodePreset: {
       width: 380,
       height: 210,
-      title: '联动控制台',
+      title: '组件声明示例',
       body: '',
-      category: '联动',
+      category: '组件',
       color: '#2563EB',
-      defaultVars: { draft: '', count: 0 },
-      script: `vars.contents = [
-  { type: 'text', text: '输入消息后按回车广播给全画布脚本控件', align: 'center', color: '#1E40AF', fontSize: 12, bold: true },
-  [
-    { type: 'input', id: 'bcInput', bind: 'draft', placeholder: '输入广播内容（回车发送）...' },
-    { type: 'button', id: 'bcSend', label: '广播', width: 64, variant: 'primary' }
-  ],
-  { type: 'text', text: vars.status || '等待广播…', fontSize: 11, color: '#475569' }
-];
-async function doBroadcast(raw) {
-  const txt = String(raw ?? vars.draft ?? '').trim();
-  if (!txt) { vars.status = '内容不能为空'; return; }
-  await broadcast('ping', { text: txt });
-  vars.draft = '';
-  vars.count = (Number(vars.count) || 0) + 1;
-  vars.status = '已广播 #' + vars.count + '：' + txt;
-}
-on('bcSend', async () => doBroadcast(vars.draft));
-onSubmit('bcInput', async (v) => doBroadcast(v));`,
+      defaultVars: {
+        draft: '',
+        contents: [
+          { type: 'text', text: '在右侧「统一组件声明」中增删文字、按钮和输入框', align: 'center', color: '#1E40AF', fontSize: 12, bold: true },
+          { type: 'input', id: 'declInput', bind: 'draft', placeholder: '输入内容...' },
+          { type: 'text', text: '组件直接声明，无需额外配置', fontSize: 11, color: '#475569' }
+        ]
+      }
     },
   },
   {
@@ -1062,7 +1051,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
   {
     id: 'tpl-reactive-onchange',
     name: '响应式与校验示例 (onChange / onValidateConnect)',
-    description: '演示 textarea 多行输入、onChange 多键派生、broadcast 全局广播与 onValidateConnect 连线拦截',
+    description: '演示 textarea 多行输入、onChange 多键派生、broadcast 沿连线广播与 onValidateConnect 连线拦截',
     group: '其他',
     kind: 'node',
     color: '#4338CA',
@@ -1092,7 +1081,7 @@ onSubmit('bcInput', async (v) => doBroadcast(v));`,
       width: 260,
       height: 150,
       title: '新控件',
-      body: '双击或点击此处直接输入正文内容…',
+      body: '点击卡片在右侧面板编辑正文内容…',
       category: '通用',
       color: '#334155',
       defaultVars: {},

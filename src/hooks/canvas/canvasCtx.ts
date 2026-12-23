@@ -83,6 +83,8 @@ export interface CanvasScriptRuntimeCtx {
   renderedScriptsRef: MutableRefObject<Set<string>>;
   setBusyButtonKey: Dispatch<SetStateAction<string | null>>;
   setScriptLogsByNode: Dispatch<SetStateAction<Record<string, ScriptConsoleEntry[]>>>;
+  /** 将当前画布状态合并本地叠加层后推送并发布到后端权威蓝图（由 App 层注入后端保存链路） */
+  persistCurrentBlueprint: (nodeId: string) => void;
   validateConnectionByWidgetsRef: MutableRefObject<
     (
       source: string,

@@ -13,16 +13,34 @@ import type {
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
 import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
-import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
+import { canDeliverMessageToCard } from '../../core/graph/messageScope';
 import {
   type BlueprintEdge,
   type BlueprintNode,
   type EffectiveBlueprintNode,
+  type WidgetButtonSpec,
 } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
 import { useWidgetButtonRunner, type ExecuteUnifiedWidgetScriptFn } from './useWidgetButtonRunner';
 import { useWidgetLiveInteractions } from './useWidgetLiveInteractions';
 import type { CanvasNodeActions } from '../../core/runtime/canvasNodeActions';
+
+/** 在统一组件声明（含同行数组嵌套）里按按钮编号查找按钮块，读取它自带的代码或 /fn 内置函数。 */
+function findDeclaredButtonBlock(rawContents: unknown, buttonId: string): Record<string, unknown> | null {
+  if (!Array.isArray(rawContents)) return null;
+  for (const item of rawContents) {
+    if (Array.isArray(item)) {
+      const nested = findDeclaredButtonBlock(item, buttonId);
+      if (nested) return nested;
+      continue;
+    }
+    if (item && typeof item === 'object') {
+      const block = item as Record<string, unknown>;
+      if (block.type === 'button' && block.id === buttonId) return block;
+    }
+  }
+  return null;
+}
 
 export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
   const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, threeRingBounds, validateConnectionByWidgetsRef } = ctx;
@@ -42,20 +60,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     []
   );
 
-  // 节点自身保存运行时状态：写回节点记录的 state 字段（随节点同步/持久化），不再只放在本地临时覆盖层
-  const persistNodeState = useCallback(
-    (nodeId: string, state: Record<string, unknown>) => {
-      const patches = { [nodeId]: { state } };
-      if (roomStatusRef.current === 'connected') {
-        setBase((prev) => applyNodePatchesToBase(prev, patches, SELF_CID));
-      } else {
-        setOverlay((prev) => applyNodePatchesToOverlay(prev, patches, false));
-      }
-    },
-    [SELF_CID, roomStatusRef, setBase, setOverlay]
-  );
-
-  // 统一脚本调度器：支持 render / click / submit / message，递归处理 widgets.create/connect/remove 与 emit/broadcast/emitDownstream，并自动刷新下游连线控件
+  // 控件脚本调度器：支持 render / click / submit / message，递归处理 widgets.create/connect/remove 与 emit/broadcast/emitDownstream，并自动刷新下游连线控件
   const { handleRunButton } = useWidgetButtonRunner(ctx, executeUnifiedWidgetScriptRef, buildPeerSnapshots, buildEdgeSnapshots);
 
   const executeUnifiedWidgetScript = useCallback(
@@ -74,6 +79,19 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
       const entity = effectiveNodesRef.current[nodeId];
       if (!entity || !entity.script) return;
+      // 跨卡消息作用域兜底：只有自身或存在对应输入连线的目标卡片才能收到 message 触发
+      if (
+        trigger.kind === 'message' &&
+        trigger.fromId &&
+        !canDeliverMessageToCard({
+          fromId: trigger.fromId,
+          targetId: nodeId,
+          edges: Object.values(edgesOverride ?? edgesRef.current),
+          targetNode: entity,
+        })
+      ) {
+        return;
+      }
       if (isNodeOutputPinned(entity) && (trigger.kind === 'render' || trigger.kind === 'message')) return;
       if (entity.stale && trigger.kind !== 'render') {
         setBase((prev) => {
@@ -131,9 +149,6 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
           res.logs.map((m) => ({ level: 'log' as const, message: m }))
         );
       }
-
-      // 0) 节点自身保存本次运算结果（/fn 返回的 updatedVars），刷新/重连后可恢复
-      persistNodeState(nodeId, res.updatedVars);
 
       // 1) 更新自身 runtimeVars、画板背景注释覆盖与边通道寄存器（edgeRuntime）
       setOverlay((prev) => {
@@ -344,7 +359,6 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
               trigger: { kind: 'render' },
             });
             if (childRes.ok) {
-              persistNodeState(child.id, childRes.updatedVars);
               setOverlay((prev) => ({
                 ...prev,
                 runtimeVars: { ...prev.runtimeVars, [child.id]: childRes.updatedVars },
@@ -368,12 +382,30 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       const emitTasks: Array<Promise<void>> = [];
       const mergedEmits = new Map<string, { targetId: string; event: string; payloads: unknown[] }>();
       for (const em of res.emitOps) {
+        // 作用域过滤：显式目标必须是自身或「有对应输入连线」的卡片；广播只送达已连线的下游脚本卡片
         const targets =
           em.targetId === '*'
             ? Object.values(effectiveNodesRef.current)
-                .filter((n) => n.id !== nodeId && Boolean(n.script))
+                .filter(
+                  (n) =>
+                    n.id !== nodeId &&
+                    Boolean(n.script) &&
+                    canDeliverMessageToCard({
+                      fromId: nodeId,
+                      targetId: n.id,
+                      edges: Object.values(createdEdges),
+                      targetNode: n,
+                    })
+                )
                 .map((n) => n.id)
-            : [em.targetId];
+            : canDeliverMessageToCard({
+                  fromId: nodeId,
+                  targetId: em.targetId,
+                  edges: Object.values(createdEdges),
+                  targetNode: effectiveNodesRef.current[em.targetId],
+                })
+              ? [em.targetId]
+              : [];
         for (const tid of targets) {
           notifiedIds.add(tid);
           const key = `${tid}\u0000${em.event}`;
@@ -450,9 +482,6 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
 
       if (Object.keys(changedTargetVars).length > 0) {
-        for (const [tid, vars] of Object.entries(changedTargetVars)) {
-          persistNodeState(tid, vars);
-        }
         setOverlay((prev) => ({
           ...prev,
           runtimeVars: {
@@ -503,7 +532,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         );
       }
     },
-    [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs, persistNodeState]
+    [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
   );
 
   // 初始化所有带 script 的控件：严格等待 IndexedDB 恢复完成后再首次渲染，避免恢复覆盖冲掉首帧 vars.contents
@@ -528,6 +557,25 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
 
   const handleRunScriptClick = useCallback(
     async (nodeId: string, buttonId: string) => {
+      // 统一组件声明里的按钮块可自带代码或指定的 /fn 内置函数：点击时同样走 POST /fn 的运行链路
+      const entity = effectiveNodesRef.current[nodeId];
+      const block =
+        findDeclaredButtonBlock(entity?.effectiveVars?.contents, buttonId) ??
+        findDeclaredButtonBlock(entity?.defaultVars?.contents, buttonId);
+      const code = typeof block?.code === 'string' ? block.code : '';
+      const fnPath = typeof block?.fnPath === 'string' ? block.fnPath.trim() : '';
+      if (entity && (code.trim() || fnPath)) {
+        const btn: WidgetButtonSpec = {
+          id: buttonId,
+          label: typeof block?.label === 'string' && block.label ? block.label : buttonId,
+          variant: block?.variant as WidgetButtonSpec['variant'],
+          actionType: 'script',
+          code,
+          fnPath: fnPath || undefined,
+        };
+        await handleRunButton(nodeId, btn);
+        return;
+      }
       const key = `${nodeId}:script:${buttonId}`;
       setBusyButtonKey(key);
       try {
@@ -536,7 +584,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         setBusyButtonKey(null);
       }
     },
-    [executeUnifiedWidgetScript]
+    [executeUnifiedWidgetScript, handleRunButton]
   );
 
   executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;

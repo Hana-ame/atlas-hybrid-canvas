@@ -14,7 +14,7 @@ import { executeHttpButtonAction } from '../../core/net/httpButton';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
 import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
-import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
+import { canDeliverMessageToCard } from '../../core/graph/messageScope';
 import type { BlueprintEdge, EffectiveBlueprintNode, WidgetButtonSpec } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
 
@@ -66,11 +66,12 @@ export function useWidgetButtonRunner(
         setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
         return;
       }
-      if (btn.actionType === 'script' && btn.code) {
+      if (btn.actionType === 'script' && (btn.code || btn.fnPath)) {
         const peers = buildPeerSnapshots(effectiveNodesRef.current);
         const edgesSnap = buildEdgeSnapshots(edgesRef.current);
         const res = await runUnifiedScript({
-          code: btn.code,
+          code: btn.code ?? '',
+          fnPath: btn.fnPath,
           nodeId,
           vars: entity.effectiveVars,
           selfEntity: peers[nodeId],
@@ -91,14 +92,6 @@ export function useWidgetButtonRunner(
             `btn:${btn.label}`,
             res.logs.map((m) => ({ level: 'log' as const, message: m }))
           );
-        }
-        {
-          const patches = { [nodeId]: { state: res.updatedVars } };
-          if (roomStatusRef.current === 'connected') {
-            setBase((prev) => applyNodePatchesToBase(prev, patches, SELF_CID));
-          } else {
-            setOverlay((prev) => applyNodePatchesToOverlay(prev, patches, false));
-          }
         }
         setOverlay((prev) => {
           const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
@@ -130,15 +123,33 @@ export function useWidgetButtonRunner(
         const freshOverrides = { [nodeId]: { vars: res.updatedVars } };
         const notifiedIds = new Set<string>();
         const fanoutTasks: Array<Promise<void>> = [];
-        // 与统一脚本路径一致：按 targetId + event 归并，避免同一脚本被并发执行后覆盖彼此结果
+        // 与控件脚本路径一致：按 targetId + event 归并，避免同一脚本被并发执行后覆盖彼此结果
         const mergedEmits = new Map<string, { targetId: string; event: string; payloads: unknown[] }>();
         for (const em of res.emitOps) {
+          // 作用域过滤：显式目标必须是自身或「有对应输入连线」的卡片；广播只送达已连线的下游脚本卡片
           const targets =
             em.targetId === '*'
               ? Object.values(effectiveNodesRef.current)
-                  .filter((n) => n.id !== nodeId && Boolean(n.script))
+                  .filter(
+                    (n) =>
+                      n.id !== nodeId &&
+                      Boolean(n.script) &&
+                      canDeliverMessageToCard({
+                        fromId: nodeId,
+                        targetId: n.id,
+                        edges: Object.values(edgesRef.current),
+                        targetNode: n,
+                      })
+                  )
                   .map((n) => n.id)
-              : [em.targetId];
+              : canDeliverMessageToCard({
+                    fromId: nodeId,
+                    targetId: em.targetId,
+                    edges: Object.values(edgesRef.current),
+                    targetNode: effectiveNodesRef.current[em.targetId],
+                  })
+                ? [em.targetId]
+                : [];
           for (const tid of targets) {
             notifiedIds.add(tid);
             const key = `${tid}\u0000${em.event}`;

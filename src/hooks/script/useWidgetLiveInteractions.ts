@@ -17,12 +17,11 @@ export function useWidgetLiveInteractions(
 ) {
   const {
     SELF_CID,
-    baseRef,
     edgesRef,
     effectiveNodesRef,
     overlayRef,
+    persistCurrentBlueprint,
     pushHistory,
-    renderedScriptsRef,
     roomStatusRef,
     setBase,
     setChunkSyncTick,
@@ -33,17 +32,18 @@ export function useWidgetLiveInteractions(
   const livePropagateTimersRef = useRef<Record<string, number>>({});
   const pendingLivePropagateRef = useRef<Record<string, () => void>>({});
 
-  // 节点自身保存运行时状态（随节点记录同步/持久化）
-  const persistNodeState = useCallback(
-    (nodeId: string, state: Record<string, unknown>) => {
-      const patches = { [nodeId]: { state } };
-      if (roomStatusRef.current === 'connected') {
-        setBase((prev) => applyNodePatchesToBase(prev, patches, SELF_CID));
-      } else {
-        setOverlay((prev) => applyNodePatchesToOverlay(prev, patches, false));
-      }
+  // 节点运行结果只写入本地叠加层的 runtimeVars，不覆写后端权威的 defaultVars（本地运行值由「保存到后端」按钮统一发布）
+  const persistNodeVars = useCallback(
+    (nodeId: string, vars: Record<string, unknown>) => {
+      setOverlay((prev) => ({
+        ...prev,
+        runtimeVars: {
+          ...prev.runtimeVars,
+          [nodeId]: { ...(prev.runtimeVars[nodeId] ?? {}), ...vars },
+        },
+      }));
     },
-    [SELF_CID, roomStatusRef, setBase, setOverlay]
+    [setOverlay]
   );
 
   const propagateLiveVars = useCallback(
@@ -69,7 +69,7 @@ export function useWidgetLiveInteractions(
 
         if (Object.keys(plan.mergedTargetVars).length > 0) {
           for (const [tid, vars] of Object.entries(plan.mergedTargetVars)) {
-            persistNodeState(tid, vars);
+            persistNodeVars(tid, vars);
           }
           setOverlay((prev) => ({
             ...prev,
@@ -128,7 +128,7 @@ export function useWidgetLiveInteractions(
         pendingLivePropagateRef.current[nodeId] = runNow;
       }
     },
-    [executeUnifiedWidgetScript, persistNodeState]
+    [executeUnifiedWidgetScript, persistNodeVars]
   );
 
   const setVarsLive = useCallback(
@@ -137,7 +137,7 @@ export function useWidgetLiveInteractions(
       if (keys.length === 0) return;
       const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
       const nextVars = { ...prevVars, ...patch };
-      persistNodeState(nodeId, nextVars);
+      persistNodeVars(nodeId, nextVars);
       setOverlay((prev) => ({
         ...prev,
         runtimeVars: {
@@ -147,7 +147,7 @@ export function useWidgetLiveInteractions(
       }));
       propagateLiveVars(nodeId, nextVars, keys, false);
     },
-    [persistNodeState, propagateLiveVars]
+    [persistNodeVars, propagateLiveVars]
   );
 
   const commitVars = useCallback(
@@ -161,7 +161,7 @@ export function useWidgetLiveInteractions(
       const baseVars = overlayRef.current.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {};
       const nextVars = keys.length > 0 ? { ...baseVars, ...patch } : baseVars;
       if (keys.length > 0) {
-        persistNodeState(nodeId, nextVars);
+        persistNodeVars(nodeId, nextVars);
         setOverlay((prev) => ({
           ...prev,
           runtimeVars: {
@@ -190,7 +190,7 @@ export function useWidgetLiveInteractions(
         }
       }
     },
-    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory, persistNodeState]
+    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory, persistNodeVars]
   );
 
   const handleScriptInputSubmit = useCallback(
@@ -239,42 +239,18 @@ export function useWidgetLiveInteractions(
   const handleRunScriptRefresh = useCallback(
     (nodeId: string) => {
       void executeUnifiedWidgetScript(nodeId, { kind: 'render' });
-      setStatusLog('已重新执行控件统一脚本并刷新 UI');
+      setStatusLog('已刷新控件组件');
     },
     [executeUnifiedWidgetScript]
   );
 
-  const handleResetNodeLocal = useCallback((nodeId: string) => {
-    setOverlay((prev) => {
-      const nextRuntime = { ...prev.runtimeVars };
-      const nextPatches = { ...prev.nodePatches };
-      delete nextRuntime[nodeId];
-      delete nextPatches[nodeId];
-      return { ...prev, runtimeVars: nextRuntime, nodePatches: nextPatches };
-    });
-    renderedScriptsRef.current.delete(nodeId);
-    setChunkSyncTick((t) => t + 1);
-    const baseNode = baseRef.current.nodes[nodeId];
-    const downstreamIds = getReactiveTargetNodeIds(
-      edgesRef.current,
-      nodeId
-    ).filter((dstId) => Boolean(effectiveNodesRef.current[dstId]?.script));
-    if (baseNode && downstreamIds.length > 0) {
-      void Promise.all(
-        downstreamIds.map((dstId) =>
-          executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
-            [nodeId]: {
-              title: baseNode.title,
-              label: baseNode.title,
-              body: baseNode.body,
-              vars: { ...baseNode.defaultVars },
-            },
-          })
-        )
-      );
-    }
-    setStatusLog('已将该节点重置为后端权威默认值');
-  }, [executeUnifiedWidgetScript]);
+  // 将当前画布状态（含本地叠加层）推送并发布到后端权威蓝图；不再只在本地清空/回退
+  const handleResetNodeLocal = useCallback(
+    (nodeId: string) => {
+      persistCurrentBlueprint(nodeId);
+    },
+    [persistCurrentBlueprint]
+  );
 
   return {
     setVarsLive,
