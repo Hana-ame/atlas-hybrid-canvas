@@ -4,8 +4,8 @@ import App from './App';
 import './index.css';
 import { installMockApi } from './core/net/mockApi';
 import { initAuthSession } from './core/net/apiClient';
-import { installFlowThrottle } from './core/graph/flowThrottle';
-import { ensureCordisRuntimeBootstrapped } from './plugins/cordisBootstrap';
+import { installFlowThrottle } from './canvas-engine/spatial/flowThrottle';
+import { ensureCordisRuntimeBootstrapped } from './card-engine/plugins/cordisBootstrap';
 import { CanvasErrorBoundary } from './components/CanvasErrorBoundary';
 
 // 统一在入口挂载 /api/* 拦截器，开发态与生产态走同一条路径：

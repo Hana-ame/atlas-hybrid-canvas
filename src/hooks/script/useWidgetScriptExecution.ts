@@ -1,11 +1,10 @@
 import { isSafeImageUrl } from '../../core/media/mediaHelper';
-import { preserveManualContentBlocks } from '../../core/editor/contentFlowOps';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { buildEdgeRuntimeSnapshots, buildPeerWidgetSnapshots, computeSemanticPropagation } from '../../core/graph/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { isNodeOutputPinned, markTaskNodesStale, planReactivePropagation } from '../../core/graph/reactiveGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
-import { isBoxIntersecting } from '../../core/graph/viewportCulling';
+import { isBoxIntersecting } from '../../canvas-engine/spatial/viewportCulling';
 import type {
   EdgeSnapshot,
   PeerWidgetSnapshot,
@@ -112,9 +111,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       const peers = buildPeerSnapshots(effectiveNodesRef.current, peerOverrides);
       const edgesSnap = buildEdgeSnapshots(activeEdges);
       const selfEntity = peers[nodeId];
-      const inputVars = overrideVars
-        ? { ...(entity.effectiveVars ?? {}), ...overrideVars }
-        : (entity.effectiveVars ?? {});
+      const inputVars = overrideVars ?? entity.effectiveVars;
       const fnPath = inputVars.fnPath ?? entity.effectiveVars?.fnPath;
       const res = await runUnifiedScript({
         code: entity.script,
@@ -153,15 +150,6 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         );
       }
 
-      // 脚本节点重算动态内容时，保留检查器手工添加的组件块（如手动加的多行输入），避免输入触发脚本重跑后组件消失
-      const updatedVars =
-        res.updatedVars && Array.isArray(res.updatedVars.contents)
-          ? {
-              ...res.updatedVars,
-              contents: preserveManualContentBlocks(entity.defaultVars?.contents, res.updatedVars.contents),
-            }
-          : res.updatedVars;
-
       // 1) 更新自身 runtimeVars、画板背景注释覆盖与边通道寄存器（edgeRuntime）
       setOverlay((prev) => {
         const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
@@ -192,7 +180,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
           ...prev,
           runtimeVars: {
             ...prev.runtimeVars,
-            [nodeId]: updatedVars,
+            [nodeId]: res.updatedVars,
           },
           annotationOverrides: nextAnnOverrides,
           edgeRuntime: nextEdgeRuntime,
@@ -340,7 +328,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         });
       }
 
-      const touchedLayout = ['x', 'y', 'pos', 'width', 'height'].some((k) => k in updatedVars);
+      const touchedLayout = ['x', 'y', 'pos', 'width', 'height'].some((k) => k in res.updatedVars);
       if (res.annotationOps.length > 0 || res.widgetOps.length > 0 || touchedLayout) {
         setChunkSyncTick((t) => t + 1);
       }
@@ -382,7 +370,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
 
       const nextPeerOverrides: Record<string, Partial<PeerWidgetSnapshot>> = {
         ...(peerOverrides ?? {}),
-        [nodeId]: { ...(peerOverrides?.[nodeId] ?? {}), vars: updatedVars },
+        [nodeId]: { ...(peerOverrides?.[nodeId] ?? {}), vars: res.updatedVars },
       };
 
       // 3) 处理跨控件 emit / broadcast / emitDownstream 事件投递（扇出目标通过 Promise.all 并发同时驱动）
@@ -455,13 +443,13 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
 
       // 3.5) 语义端口数据驱动传播：出口同名变量 -> edge.name -> 下游入口同名变量（支持 Fan-Out / Fan-In 与多跳）
       const semanticDownstreamIds = new Set<string>();
-      const semProp = computeSemanticPropagation(nodeId, updatedVars, effectiveNodesRef.current, createdEdges);
+      const semProp = computeSemanticPropagation(nodeId, res.updatedVars, effectiveNodesRef.current, createdEdges);
       const changedEdgeNameIds = Object.keys(semProp.edgeNames).filter(
         (eid) => createdEdges[eid] && createdEdges[eid].name !== semProp.edgeNames[eid]
       );
       const changedTargetVars: Record<string, Record<string, unknown>> = {};
       for (const [tid, patch] of Object.entries(semProp.targetVarPatches)) {
-        const curVars = effectiveNodesRef.current[tid]?.effectiveVars ?? overlayRef.current.runtimeVars[tid] ?? {};
+        const curVars = overlayRef.current.runtimeVars[tid] ?? effectiveNodesRef.current[tid]?.effectiveVars ?? {};
         let diff = false;
         for (const [k, v] of Object.entries(patch)) {
           if (JSON.stringify(curVars[k]) !== JSON.stringify(v)) {

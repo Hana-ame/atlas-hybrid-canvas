@@ -11,11 +11,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { ReactFlow, SelectionMode, ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
 import { extractRoomPathFromBrowserLocation } from './core/sync/roomPath';
-import { AnnotationNode } from './canvas/AnnotationNode';
-import { DanglingPlugNode } from './canvas/DanglingPlugNode';
-import { ControllableEdge } from './canvas/ControllableEdge';
-import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
-import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
+import { AnnotationNode } from './canvas-engine/AnnotationNode';
+import { DanglingPlugNode } from './canvas-engine/DanglingPlugNode';
+import { ControllableEdge } from './canvas-engine/ControllableEdge';
+import { ChunkUnderlayCanvas } from './canvas-engine/ChunkUnderlayCanvas';
+import { WidgetNode, type WidgetNodeData } from './app/WidgetNode';
 import { useCanvasDragDrop } from './hooks/canvas/useCanvasDragDrop';
 import { useWidgetScriptExecution } from './hooks/script/useWidgetScriptExecution';
 import { useCanvasNodeOps } from './hooks/canvas/useCanvasNodeOps';
@@ -48,12 +48,12 @@ import { CanvasSideDrawers } from './components/CanvasSideDrawers';
 import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
 import { CanvasProjectionViews } from './components/CanvasProjectionViews';
 import { CanvasGhostDiffOverlay } from './components/CanvasGhostDiffOverlay';
-import { buildReactFlowEdges, computeNodeHoverHighlight, getNodeHoverRole } from './core/graph/rfEdgeBuilder';
+import { buildReactFlowEdges, computeNodeHoverHighlight, getNodeHoverRole } from './canvas-engine/spatial/rfEdgeBuilder';
 import { buildGhostOverlayEdges, buildGhostOverlayNodes } from './core/runtime/ghostDiffOverlayBuilder';
 import { createEmptyOverlay, resolveEffectiveAnnotations, resolveEffectiveNodes } from './core/sync/layeredStore';
 import { proxyHeaders } from './core/net/apiClient';
 import { defaultRoomWsUrl, hasBackend } from './core/runtime/runtimeConfig';
-import { bindCordisNodeActions } from './plugins/cordisBootstrap';
+import { bindCordisNodeActions } from './card-engine/plugins/cordisBootstrap';
 import { canvasStore, canvasStoreActions as storeAct, useCanvasStore } from './store/canvasStore';
 import { BLANK_WIDGET_TEMPLATE, createEmptyBlueprint } from './core/templates/templateCatalog';
 import type { BaseBlueprint, BlueprintEdge, BlueprintTemplate, LocalOverlayState } from './core/types';
@@ -98,10 +98,6 @@ function HybridCanvasWorkspace() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   // 「保存到后端」链路晚于画布上下文装配，先用 ref 解引用顺序循环
   const persistToBackendRef = useRef<(nodeId: string) => void>(() => {});
-  // 必须保持稳定引用，否则每次渲染都会让依赖它的回调/节点同步 effect 重跑，触发无限渲染循环
-  const persistCurrentBlueprint = useCallback((nodeId: string) => {
-    persistToBackendRef.current(nodeId);
-  }, []);
 
   // 单一真相源：直接订阅 canvasStore
   const roomName = useCanvasStore((s) => s.roomName);
@@ -221,7 +217,7 @@ function HybridCanvasWorkspace() {
     setBase, setBusyButtonKey: storeAct.setBusyButtonKey, setChunkSyncTick, setCustomTemplates,
     setInspectingNodeId: storeAct.setInspectingNodeId, setOverlay, setScriptLogsByNode: ui.setScriptLogsByNode,
     setStatusLog: storeAct.setStatusLog, setTemplateDrawerOpen: storeAct.setTemplateDrawerOpen,
-    persistCurrentBlueprint,
+    persistCurrentBlueprint: (nodeId: string) => persistToBackendRef.current(nodeId),
     textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef,
   };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);

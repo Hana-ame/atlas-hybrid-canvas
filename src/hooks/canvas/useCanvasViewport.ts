@@ -5,9 +5,10 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useReactFlow, useStore, useStoreApi } from '@xyflow/react';
-import { ChunkManager } from '../../core/graph/chunkManager';
-import { ChunkTileCache } from '../../core/graph/chunkTileCache';
-import { computeThreeRingBounds } from '../../core/graph/viewportCulling';
+import { ChunkManager } from '../../canvas-engine/spatial/chunkManager';
+import { setCanvasViewportZoom } from '../../core/runtime/viewportZoomStore';
+import { ChunkTileCache } from '../../canvas-engine/spatial/chunkTileCache';
+import { computeThreeRingBounds } from '../../canvas-engine/spatial/viewportCulling';
 import type { CanvasAnnotation, EffectiveBlueprintNode, LODLevel } from '../../core/types';
 import { canvasStoreActions } from '../../store/canvasStore';
 
@@ -87,6 +88,7 @@ export function useCanvasViewport(p: UseCanvasViewportParams) {
   // 迟滞区间 LOD 监听
   useEffect(() => {
     const syncLod = (zoom: number) => {
+      setCanvasViewportZoom(zoom);
       setLod((prev) => {
         if (prev !== 'macro' && zoom < 0.32) return 'macro';
         if (prev === 'macro' && zoom > 0.38) return zoom < 0.72 ? 'meso' : 'micro';

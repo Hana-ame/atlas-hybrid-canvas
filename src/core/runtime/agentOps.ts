@@ -44,7 +44,7 @@ import {
 import { isSafeImageUrl } from '../net/blockUrlSafety';
 import { listRegisteredControlContractTypes, validateControlBlocks } from './controlContractRegistry';
 import { compileDeclarativeCardSpec, getDeclarativeCardPreset } from './declarativeCardSchema';
-import { sanitizeControlPoints } from '../graph/edgePath';
+import { sanitizeControlPoints } from '../graph/edgePrimitives';
 import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateSingleEdgePerPort, type RectBox } from './agentOpsSupport';
 
 export type {

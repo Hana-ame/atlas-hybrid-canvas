@@ -5,11 +5,11 @@
 
 import { useCallback, useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { applyNodeChanges, type Node, type NodeChange } from '@xyflow/react';
-import type { AnnotationNodeData } from '../../canvas/AnnotationNode';
-import type { DanglingPlugNodeData } from '../../canvas/DanglingPlugNode';
-import type { WidgetNodeData } from '../../canvas/WidgetNode';
-import type { ChunkManager } from '../../core/graph/chunkManager';
-import { isBoxIntersecting, type ThreeRingBounds } from '../../core/graph/viewportCulling';
+import type { AnnotationNodeData } from '../../canvas-engine/AnnotationNode';
+import type { DanglingPlugNodeData } from '../../canvas-engine/DanglingPlugNode';
+import type { WidgetNodeData } from '../../core/widgetNodeTypes';
+import type { ChunkManager } from '../../canvas-engine/spatial/chunkManager';
+import { isBoxIntersecting, type ThreeRingBounds } from '../../canvas-engine/spatial/viewportCulling';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import { projectCollapsedSubcanvases } from '../../core/graph/subcanvasProjection';
 import type {

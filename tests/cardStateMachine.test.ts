@@ -448,7 +448,7 @@ test('v147: 滑动并发槽位池消除队头阻塞、内置执行器（mailbox/
   const { registerBuiltinCardExecutors } = await import('../server/workflow/builtinExecutors');
   const { createMailboxStore } = await import('../server/storage/mailboxStore');
   const { handleMockCardWorkflowRequest, subscribeMockRoomBlueprint } = await import('../src/core/workflow/browserCardRunner');
-  const { shouldShowCardWorkflowBar, formatWorkflowStatusMeta, buildCardWorkflowEndpoint } = await import('../src/canvas/CardWorkflowBar');
+  const { shouldShowCardWorkflowBar, formatWorkflowStatusMeta, buildCardWorkflowEndpoint } = await import('../src/card-engine/CardWorkflowBar');
 
   // 1) 滑动槽位并发验证：slowA 已在 RUNNING（120ms）期间再触发 fastB（10ms），fastB 必须先于 slowA 完成
   const room = 'team/sliding-pool';

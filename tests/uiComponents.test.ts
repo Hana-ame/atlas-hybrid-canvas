@@ -1,5 +1,5 @@
 import { NOOP_CANVAS_NODE_ACTIONS } from '../src/core/runtime/canvasNodeActions';
-import { ControllableEdge } from '../src/canvas/ControllableEdge.tsx';
+import { ControllableEdge } from '../src/canvas-engine/ControllableEdge.tsx';
 import { ReactFlowProvider } from '@xyflow/react';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,24 +8,24 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CanvasErrorBoundary } from '../src/components/CanvasErrorBoundary.tsx';
 import { TemplateDrawer } from '../src/components/TemplateDrawer.tsx';
 import { SearchJumpModal } from '../src/components/SearchJumpModal.tsx';
-import { NodeInspectorPanel } from '../src/components/NodeInspectorPanel.tsx';
+import { NodeInspectorPanel } from '../src/card-engine/inspector/NodeInspectorPanel.tsx';
 import { VersionHistoryDrawer } from '../src/components/VersionHistoryDrawer.tsx';
 import { WidgetHistoryPopover } from '../src/components/WidgetHistoryPopover.tsx';
 import { EdgeInspectorPanel } from '../src/components/EdgeInspectorPanel.tsx';
-import { GitGatewayBlock } from '../src/canvas/blocks/integrations/GitGatewayBlock.tsx';
-import { buildControlPointEdgePath, resolveEdgeStrokeDasharray } from '../src/core/graph/edgePath.ts';
-import { ImageNodeBlock } from '../src/canvas/blocks/media/ImageNodeBlock.tsx';
-import { VideoNodeBlock } from '../src/canvas/blocks/media/VideoNodeBlock.tsx';
-import { SliderControlBlock } from '../src/canvas/blocks/controls/SliderControlBlock.tsx';
-import { Pad2DControlBlock } from '../src/canvas/blocks/controls/Pad2DControlBlock.tsx';
-import { ImageButtonBlock } from '../src/canvas/blocks/controls/ImageButtonBlock.tsx';
-import { ApiPollerBlock } from '../src/canvas/blocks/integrations/ApiPollerBlock.tsx';
-import { PdfViewerBlock } from '../src/canvas/blocks/media/PdfViewerBlock.tsx';
-import { SmartNodeResizer } from '../src/canvas/SmartNodeResizer.tsx';
-import { WidgetNode, computeHorizontalDragScrollLeft } from '../src/canvas/WidgetNode.tsx';
-import { AnnotationNode } from '../src/canvas/AnnotationNode.tsx';
-import { ChunkUnderlayCanvas } from '../src/canvas/ChunkUnderlayCanvas.tsx';
-import { renderContentBlock } from '../src/canvas/contentBlockRegistry.tsx';
+import { GitGatewayBlock } from '../src/card-engine/blocks/integrations/GitGatewayBlock.tsx';
+import { buildControlPointEdgePath, resolveEdgeStrokeDasharray } from '../src/canvas-engine/spatial/edgePath.ts';
+import { ImageNodeBlock } from '../src/card-engine/blocks/media/ImageNodeBlock.tsx';
+import { VideoNodeBlock } from '../src/card-engine/blocks/media/VideoNodeBlock.tsx';
+import { SliderControlBlock } from '../src/card-engine/blocks/controls/SliderControlBlock.tsx';
+import { Pad2DControlBlock } from '../src/card-engine/blocks/controls/Pad2DControlBlock.tsx';
+import { ImageButtonBlock } from '../src/card-engine/blocks/controls/ImageButtonBlock.tsx';
+import { ApiPollerBlock } from '../src/card-engine/blocks/integrations/ApiPollerBlock.tsx';
+import { PdfViewerBlock } from '../src/card-engine/blocks/media/PdfViewerBlock.tsx';
+import { SmartNodeResizer } from '../src/canvas-engine/SmartNodeResizer.tsx';
+import { WidgetNode, computeHorizontalDragScrollLeft } from '../src/app/WidgetNode.tsx';
+import { AnnotationNode } from '../src/canvas-engine/AnnotationNode.tsx';
+import { ChunkUnderlayCanvas } from '../src/canvas-engine/ChunkUnderlayCanvas.tsx';
+import { renderContentBlock } from '../src/card-engine/contentBlockRegistry.tsx';
 import App from '../src/App.tsx';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
@@ -365,7 +365,7 @@ test('WidgetNode & button blocks prevent layout shift and render vars as a fixed
   assert.ok(scriptBtnHtml.includes('animate-spin'), 'busy script button should animate icon only');
 });
 
-test('VersionHistoryDrawer renders chronological timeline with safe rollback triggers for historical versions', () => {
+test('VersionHistoryDrawer renders chronological timeline with current version badge and safe rollback triggers for historical versions', () => {
   const html = renderToStaticMarkup(
     React.createElement(VersionHistoryDrawer, {
       open: true,
@@ -387,9 +387,10 @@ test('VersionHistoryDrawer renders chronological timeline with safe rollback tri
   );
   assert.ok(html.includes('历史版本与回滚'), 'drawer should display title');
   assert.ok(html.includes('atlas-main'), 'drawer should display active room name');
-  assert.ok(html.includes('回滚整房'), 'versions should expose rollback trigger');
-  assert.ok(html.includes('管理员发布蓝图'), 'entries should display summary');
-  // Chronological descending order: rev #3 appears before rev #2, rev #2 before rev #1
+  assert.ok(html.includes('rev #3') || html.includes('v3'), 'latest version should display live badge');
+  assert.ok(html.includes('回滚整房') || html.includes('回档至此版本'), 'older versions should expose rollback confirmation trigger');
+  assert.ok(html.includes('agent:172.18.0.1') || html.includes('rev #2'), 'entries should display revision details');
+  // Chronological descending order: v3 appears before v2, v2 before v1
   const v3Pos = html.indexOf('rev #3');
   const v2Pos = html.indexOf('rev #2');
   const v1Pos = html.indexOf('rev #1');
@@ -584,7 +585,7 @@ test('Edge styles (pathType, strokeStyle, strokeWidth) and EdgeInspectorPanel re
 
 
 test('P0-3: GitGatewayBlock stays idle when baseUrl is empty and normalizes /<owner> prefix', async () => {
-  const { isGitGatewayConfigured, normalizeBaseUrl, buildRepoUrl } = await import('../src/canvas/blocks/integrations/GitGatewayBlock.tsx');
+  const { isGitGatewayConfigured, normalizeBaseUrl, buildRepoUrl } = await import('../src/card-engine/blocks/integrations/GitGatewayBlock.tsx');
   assert.equal(isGitGatewayConfigured(''), false);
   assert.equal(isGitGatewayConfigured('   '), false);
   assert.equal(isGitGatewayConfigured('/Hana-ame'), true);

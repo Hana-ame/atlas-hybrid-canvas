@@ -10,7 +10,7 @@ import {
   FLOW_TICK_INTERVAL_MS,
   calcFlowOffsetPx,
   installFlowThrottle,
-} from '../src/core/graph/flowThrottle.ts';
+} from '../src/canvas-engine/spatial/flowThrottle.ts';
 
 test('calcFlowOffsetPx steps negatively, stays finite and wraps at whole dash cycles', () => {
   assert.equal(calcFlowOffsetPx(0), 0);

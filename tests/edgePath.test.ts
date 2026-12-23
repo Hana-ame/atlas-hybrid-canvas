@@ -13,7 +13,7 @@ import {
   MAX_EDGE_CONTROL_POINTS,
   removeControlPoint,
   sanitizeControlPoints,
-} from '../src/core/graph/edgePath.ts';
+} from '../src/canvas-engine/spatial/edgePath.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('buildControlPointEdgePath() renders Bezier without controlPoints and smooth multi-segment spline with controlPoints', () => {

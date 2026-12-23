@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NodeInspectorPanel } from '../src/components/NodeInspectorPanel.tsx';
+import { NodeInspectorPanel } from '../src/card-engine/inspector/NodeInspectorPanel.tsx';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 function renderInspector(contents: unknown[]) {

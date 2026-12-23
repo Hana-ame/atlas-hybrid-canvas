@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ReactFlowProvider } from '@xyflow/react';
-import { ControllableEdge, computeEdgeHandles } from '../src/canvas/ControllableEdge.tsx';
+import { ControllableEdge, computeEdgeHandles } from '../src/canvas-engine/ControllableEdge.tsx';
 
 interface RenderOpts {
   label?: string;

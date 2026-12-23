@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReactFlowEdges, computeNodeHoverHighlight } from '../src/core/graph/rfEdgeBuilder.ts';
+import { buildReactFlowEdges, computeNodeHoverHighlight } from '../src/canvas-engine/spatial/rfEdgeBuilder.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import { USAGE_CHEATSHEET_SCRIPT } from '../src/core/templates/cheatsheetScript.ts';
 

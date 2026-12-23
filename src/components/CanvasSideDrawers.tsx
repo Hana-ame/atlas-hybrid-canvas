@@ -9,7 +9,7 @@ import { useCanvasActions, useCanvasUi } from './CanvasWorkspaceContext';
 import { useCanvasStore } from '../store/canvasStore';
 
 const NodeInspectorPanel = lazy(() =>
-  import('./NodeInspectorPanel').then((m) => ({ default: m.NodeInspectorPanel }))
+  import('../card-engine/inspector/NodeInspectorPanel').then((m) => ({ default: m.NodeInspectorPanel }))
 );
 const VersionHistoryDrawer = lazy(() =>
   import('./VersionHistoryDrawer').then((m) => ({ default: m.VersionHistoryDrawer }))

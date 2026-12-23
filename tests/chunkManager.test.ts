@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChunkManager } from '../src/core/graph/chunkManager.ts';
+import { ChunkManager } from '../src/canvas-engine/spatial/chunkManager.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 
 test('ChunkManager indexes nodes across 512x512 chunks and culls by viewport', () => {

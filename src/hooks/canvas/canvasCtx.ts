@@ -18,7 +18,7 @@ import type {
 } from '../../core/types';
 import type { RoomStatus } from '../../core/sync/roomClient';
 import type { EdgeSnapshot, PeerWidgetSnapshot, ScriptTriggerEvent } from '../../core/scriptSandbox';
-import type { computeThreeRingBounds } from '../../core/graph/viewportCulling';
+import type { computeThreeRingBounds } from '../../canvas-engine/spatial/viewportCulling';
 
 export type RFStore = ReturnType<typeof useStoreApi>;
 export type ThreeRingBounds = ReturnType<typeof computeThreeRingBounds>;

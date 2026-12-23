@@ -60,8 +60,8 @@ function layerOf(rel) {
   if (rel.startsWith('src/core/')) return 'core';
   if (rel.startsWith('src/store/')) return 'store';
   if (rel.startsWith('src/hooks/')) return 'hooks';
-  if (rel.startsWith('src/plugins/')) return 'plugins';
-  if (rel.startsWith('src/canvas/')) return 'canvas';
+  if (rel.startsWith('src/canvas-engine/')) return 'canvas-engine';
+  if (rel.startsWith('src/card-engine/')) return 'card-engine';
   if (rel.startsWith('src/components/')) return 'components';
   return 'app';
 }
@@ -108,16 +108,30 @@ let moduleCount = 0;
     const srcLayer = layerOf(rel);
     for (const target of allSet) {
       inAll.set(target, (inAll.get(target) ?? 0) + 1);
-      if (srcLayer === 'core' && layerOf(target) === 'server') {
+      const dstLayer = layerOf(target);
+      if (srcLayer === 'core' && dstLayer === 'server') {
         violations.push(`跨端依赖倒挂: ${rel} -> ${target} (src/core 严禁引用 server)`);
       }
+      // 三引擎单向隔离红线（含 import type）：canvas-engine 与 card-engine 零互引
+      if (srcLayer === 'canvas-engine' && dstLayer === 'card-engine') {
+        violations.push(`三引擎隔离违规: ${rel} -> ${target} (canvas-engine 严禁引用 card-engine)`);
+      }
+      if (srcLayer === 'card-engine' && dstLayer === 'canvas-engine') {
+        violations.push(`三引擎隔离违规: ${rel} -> ${target} (card-engine 严禁引用 canvas-engine)`);
+      }
+    }
+    if (srcLayer === 'card-engine' && /from\s+['"]@xyflow\/react['"]/.test(txt)) {
+      violations.push(`三引擎隔离违规: ${rel} (card-engine 严禁导入 @xyflow/react)`);
+    }
+    if (srcLayer === 'core' && /from\s+['"](?:react(?:-dom)?|@xyflow\/react)['"]/.test(txt)) {
+      violations.push(`三引擎隔离违规: ${rel} (core 严禁导入 react / @xyflow/react)`);
     }
     for (const target of rtSet) {
       const dstLayer = layerOf(target);
-      if (srcLayer === 'core' && ['hooks', 'canvas', 'components', 'plugins', 'server'].includes(dstLayer)) {
+      if (srcLayer === 'core' && ['hooks', 'canvas-engine', 'card-engine', 'components', 'app', 'server'].includes(dstLayer)) {
         violations.push(`运行时逆向分层: ${rel} -> ${target} (${srcLayer} -> ${dstLayer})`);
       }
-      if (srcLayer === 'hooks' && ['canvas', 'components'].includes(dstLayer)) {
+      if (srcLayer === 'hooks' && ['card-engine', 'components', 'app'].includes(dstLayer)) {
         violations.push(`运行时逆向分层: ${rel} -> ${target} (${srcLayer} -> ${dstLayer})`);
       }
     }
@@ -168,16 +182,24 @@ if (fs.existsSync(path.join(REPO_ROOT, 'src/canvas/blocks/registry'))) {
   violations.push('禁止复活已退役的 src/canvas/blocks/registry/ 壳目录');
 }
 for (const rel of [
-  'src/plugins/controls/basicControls.tsx',
-  'src/plugins/controls/interactiveControls.tsx',
-  'src/plugins/controls/mediaControls.tsx',
-  'src/plugins/controls/integrationControls.tsx',
+  'src/core/cordis/cordisPlugin.ts',
+  'src/core/graph/edgePrimitives.ts',
+  'src/core/widgetNodeTypes.ts',
+  'src/canvas-engine/CanvasNodeShell.tsx',
+  'src/canvas-engine/spatial/chunkManager.ts',
+  'src/canvas-engine/spatial/edgePath.ts',
+  'src/card-engine/CardSurface.tsx',
+  'src/card-engine/CardWorkflowBar.tsx',
+  'src/card-engine/plugins/controls/basicControls.tsx',
+  'src/card-engine/plugins/controls/interactiveControls.tsx',
+  'src/card-engine/plugins/controls/mediaControls.tsx',
+  'src/card-engine/plugins/controls/integrationControls.tsx',
+  'src/app/WidgetNode.tsx',
   'src/core/runtime/controlContractRegistry.ts',
   'src/core/workflow/cardStateMachine.ts',
   'server/workflow/cardHeadlessRunner.ts',
   'server/routes/cardWorkflowRoutes.ts',
   'server/workflow/builtinExecutors.ts',
-  'src/canvas/CardWorkflowBar.tsx',
 ]) {
   if (!fs.existsSync(path.join(REPO_ROOT, rel))) {
     violations.push(`缺少新架构核心文件: ${rel}`);
@@ -194,10 +216,10 @@ for (const f of srcFiles) {
 }
 
 // 3. WidgetNode 遗留 entity.buttons 必须经 renderContentBlock({ type: 'button' }) 收口到 Cordis 控件，禁止直接手写 <button>
-if (fs.existsSync(path.join(REPO_ROOT, 'src/canvas/WidgetNode.tsx'))) {
-  const widgetSrc = readRel('src/canvas/WidgetNode.tsx');
+if (fs.existsSync(path.join(REPO_ROOT, 'src/card-engine/CardSurface.tsx'))) {
+  const widgetSrc = readRel('src/card-engine/CardSurface.tsx');
   if (widgetSrc.includes('entity.buttons.map') && !/entity\.buttons\.map\([\s\S]{0,120}renderContentBlock\s*\(\s*\{[\s\S]{0,80}type:\s*'button'/.test(widgetSrc)) {
-    violations.push("src/canvas/WidgetNode.tsx: entity.buttons 必须经 renderContentBlock({ type: 'button' }) 收口到 Cordis 控件");
+    violations.push("src/card-engine/CardSurface.tsx: entity.buttons 必须经 renderContentBlock({ type: 'button' }) 收口到 Cordis 控件");
   }
 }
 

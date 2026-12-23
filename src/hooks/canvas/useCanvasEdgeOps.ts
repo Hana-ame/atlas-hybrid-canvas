@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { areControlPointsEqual, sanitizeControlPoints } from '../../core/graph/edgePath';
+import { areControlPointsEqual, sanitizeControlPoints } from '../../canvas-engine/spatial/edgePath';
 import { type BlueprintEdge, type EdgeControlPoint } from '../../core/types';
 import type { CanvasEdgeOpsCtx } from './canvasCtx';
 

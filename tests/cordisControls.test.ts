@@ -16,17 +16,17 @@ import {
   listRegisteredContentBlocks,
   renderContentBlock,
   subscribeContentBlocks,
-} from '../src/canvas/contentBlockRegistry';
+} from '../src/card-engine/contentBlockRegistry';
 import {
   bindCordisNodeActions,
   ensureCordisRuntimeBootstrapped,
   getCordisNodeActions,
   listMountedCordisControlPlugins,
   resetCordisRuntimeForTests,
-} from '../src/plugins/cordisBootstrap';
-import { defineCordisControlPlugin } from '../src/plugins/cordisControls';
+} from '../src/card-engine/plugins/cordisBootstrap';
+import { defineCordisControlPlugin } from '../src/card-engine/plugins/cordisControls';
 import { applyAgentOperations, getAgentToolSchema } from '../src/core/runtime/agentOps';
-import { resolveNodeActions, type ContentBlockRenderContext } from '../src/canvas/blocks/blockContext';
+import { resolveNodeActions, type ContentBlockRenderContext } from '../src/card-engine/blocks/blockContext';
 
 const EXPECTED_15_BLOCKS = [
   'api_poller',

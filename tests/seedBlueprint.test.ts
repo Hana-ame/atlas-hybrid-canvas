@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import { BUILTIN_TEMPLATES } from '../src/core/templates/widgetTemplates.ts';
-import { isBoxIntersecting } from '../src/core/graph/viewportCulling.ts';
-import { buildControlPointEdgePath, computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../src/core/graph/edgePath.ts';
+import { isBoxIntersecting } from '../src/canvas-engine/spatial/viewportCulling.ts';
+import { buildControlPointEdgePath, computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../src/canvas-engine/spatial/edgePath.ts';
 
 test('createSeedBlueprint() includes default examples for image, video, slider, pad2d, and image_button controls', () => {
   const bp = createSeedBlueprint();

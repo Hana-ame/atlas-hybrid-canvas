@@ -12,7 +12,7 @@ import { createDefaultRoomTransport } from '../../core/sync/roomTransport';
 import { loadBuiltinTemplatesAsync, loadSeedBlueprintAsync } from '../../core/templates/templateCatalog';
 import { loadCustomTemplates } from '../../core/templates/customTemplatesStore';
 import { subscribeMockRoomBlueprint } from '../../core/workflow/browserCardRunner';
-import { syncActiveRoomCordisAsync } from '../../plugins/cordisPlugin';
+import { syncActiveRoomCordisAsync } from '../../core/cordis/cordisPlugin';
 import { canvasStore, canvasStoreActions } from '../../store/canvasStore';
 import { useRoomUrlSync } from './useRoomUrlSync';
 import { useOverlaySync } from './useOverlaySync';

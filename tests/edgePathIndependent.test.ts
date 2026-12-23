@@ -23,7 +23,7 @@ import {
   MAX_EDGE_CONTROL_POINTS,
   removeControlPoint,
   sanitizeControlPoints,
-} from '../src/core/graph/edgePath.ts';
+} from '../src/canvas-engine/spatial/edgePath.ts';
 import { applyAgentOperations } from '../src/core/runtime/agentOps.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 

@@ -4,7 +4,7 @@ import {
   buildReactFlowEdges,
   computeNodeHoverHighlight,
   getNodeHoverRole,
-} from '../src/core/graph/rfEdgeBuilder';
+} from '../src/canvas-engine/spatial/rfEdgeBuilder';
 import type { BaseBlueprint, BlueprintEdge } from '../src/core/types';
 
 function makeEdge(id: string, source: string, target: string, extra: Partial<BlueprintEdge> = {}): BlueprintEdge {

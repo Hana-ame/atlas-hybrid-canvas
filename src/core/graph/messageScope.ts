@@ -12,7 +12,7 @@
  */
 
 import type { NodePortSpec } from '../types';
-import { DEFAULT_INPUT_PORTS } from './edgePath';
+import { DEFAULT_INPUT_PORTS } from './edgePrimitives';
 
 export interface MessageScopeEdge {
   source: string;

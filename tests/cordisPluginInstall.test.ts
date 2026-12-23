@@ -12,9 +12,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CanvasHost, type NativeCanvasPlugin } from '../src/core/runtime/canvasHost';
-import { cordisCanvasPlugin, type CordisPluginObject } from '../src/plugins/cordisPlugin';
+import { cordisCanvasPlugin, type CordisPluginObject } from '../src/core/cordis/cordisPlugin';
 import { applyAgentOperations } from '../src/core/runtime/agentOps';
-import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/canvas/blocks/integrations/EsmPluginBlock';
+import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/card-engine/blocks/integrations/EsmPluginBlock';
 
 test('Clean Canvas -> Native non-Cordis plugin -> Install Cordis -> Dynamically install & unload external dsh-pet (大肥鱼) via Cordis', () => {
   // 1. Fresh Canvas host starts completely clean (zero pre-installed plugins or pets)
@@ -344,8 +344,8 @@ test('RoomCordisManager isolates Cordis plugins per room (distinct plugins, serv
 
 test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且切房 LIFO 回收', async () => {
   const { CanvasHost } = await import('../src/core/runtime/canvasHost');
-  const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
-  const { BUILTIN_BLOCK_SPECS, registerBuiltinRoomPlugins } = await import('../src/plugins/builtinPlugins');
+  const { cordisCanvasPlugin } = await import('../src/core/cordis/cordisPlugin');
+  const { BUILTIN_BLOCK_SPECS, registerBuiltinRoomPlugins } = await import('../src/card-engine/plugins/builtinPlugins');
 
   const host = new CanvasHost();
   const mountedBlocks = new Map<string, unknown>();
@@ -396,7 +396,7 @@ test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且�
 
 test('Phase 5: registerAsyncPluginLoader + activateRoomAsync 支持异步懒加载并防快速切房竞态泄漏', async () => {
   const { CanvasHost } = await import('../src/core/runtime/canvasHost');
-  const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
+  const { cordisCanvasPlugin } = await import('../src/core/cordis/cordisPlugin');
 
   const host = new CanvasHost();
   const mounted = host.install(cordisCanvasPlugin);
@@ -446,8 +446,8 @@ test('Phase 5: registerAsyncPluginLoader + activateRoomAsync 支持异步懒加�
 
 test('Phase 9: registerBuiltinAsyncRoomPlugins 支持按房动态加载重型卡片并 LIFO 回收', async () => {
   const { CanvasHost } = await import('../src/core/runtime/canvasHost');
-  const { cordisCanvasPlugin } = await import('../src/plugins/cordisPlugin');
-  const { registerBuiltinAsyncRoomPlugins } = await import('../src/plugins/builtinPlugins');
+  const { cordisCanvasPlugin } = await import('../src/core/cordis/cordisPlugin');
+  const { registerBuiltinAsyncRoomPlugins } = await import('../src/card-engine/plugins/builtinPlugins');
 
   const host = new CanvasHost();
   const blocks = new Map<string, unknown>();
