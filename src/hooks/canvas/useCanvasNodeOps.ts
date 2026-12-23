@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
 import { pickLocalNodePatch } from '../../core/sync/layeredStore';
-import { nodeToCustomTemplate, saveCustomTemplates } from '../../core/templates/widgetTemplates';
+import { nodeToCustomTemplate, saveCustomTemplates } from '../../core/templates/customTemplatesStore';
 import {
   type BlueprintEdge,
   type BlueprintNode,

@@ -1,7 +1,6 @@
 /**
  * @file CanvasTopBar.tsx
- * @description 统一底部图标工具栏宿主（零 props，直接消费 CanvasUiContext + CanvasActionsContext）。
- * 原先顶栏全部操作已合并到底部悬浮胶囊工具栏，画布顶部不再遮挡内容。
+ * @description 统一底部图标工具栏宿主（零 props；v155 起直接经 `useCanvasStore` 细粒度订阅 UI/会话切片）。
  */
 import React from 'react';
 import { ConnectedFloatingToolbar } from './CanvasChrome';
@@ -10,20 +9,15 @@ import { useCanvasStore } from '../store/canvasStore';
 
 export const CanvasTopBar: React.FC = () => {
   const authCaps = useCanvasStore((s) => s.authCapabilities);
-  const {
-    templateDrawerOpen,
-    templateCount,
-    lod,
-    canUndo,
-    canRedo,
-    historyDrawerOpen,
-    roomStatus,
-    showMinimap,
-    annotationEditMode,
-    showDiagnostics,
-    isDark,
-    multiSelectMode,
-  } = useCanvasUi();
+  const templateDrawerOpen = useCanvasStore((s) => s.templateDrawerOpen);
+  const historyDrawerOpen = useCanvasStore((s) => s.historyDrawerOpen);
+  const rawRoomStatus = useCanvasStore((s) => s.roomStatus);
+  const showMinimap = useCanvasStore((s) => s.showMinimap);
+  const annotationEditMode = useCanvasStore((s) => s.annotationEditMode);
+  const showDiagnostics = useCanvasStore((s) => s.showDiagnostics);
+  const multiSelectMode = useCanvasStore((s) => s.multiSelectMode);
+
+  const { templateCount, lod, canUndo, canRedo, isDark } = useCanvasUi();
   const {
     onToggleTemplateDrawer,
     onCreateBlankWidget,
@@ -45,6 +39,7 @@ export const CanvasTopBar: React.FC = () => {
   } = useCanvasActions();
 
   const isReadOnlyGuest = authCaps.probed && !authCaps.canPublish;
+  const roomStatus = rawRoomStatus === 'offline' ? 'disconnected' : rawRoomStatus;
 
   return (
     <ConnectedFloatingToolbar

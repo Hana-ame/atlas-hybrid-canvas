@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { beats, computeRecordDiff, mergeRecordFieldsLWW } from '../../core/sync/crdt';
 import { CollaborativeRoomClient, mergeRemoteBlueprintCRDT, type RoomStatus } from '../../core/sync/roomClient';
+import { detectOfflineReconnectConflicts, resolveOfflineReconcilePlan, type OfflineReconcileChoice } from '../../core/sync/offlineDraftReconciler';
 import type { BaseBlueprint, LocalOverlayState } from '../../core/types';
 import type { ScriptConsoleEntry } from '../../core/types';
 import { canvasStore } from '../../store/canvasStore';
@@ -55,6 +56,7 @@ export function useRoomCollaboration({
   const prevSyncedBaseRef = useRef<BaseBlueprint | null>(null);
   const maxSyncedMetaRef = useRef<Map<string, { id: string; rev: number; cid: string }>>(new Map());
   const manualDisconnectRef = useRef(false);
+  const wasDisconnectedRef = useRef(false);
   const connectedRoomKeyRef = useRef('');
 
   const ensureRoomClient = useCallback(() => {
@@ -62,6 +64,9 @@ export function useRoomCollaboration({
       roomClientRef.current = new CollaborativeRoomClient(
         selfCid,
         (st, info) => {
+          if (st === 'disconnected' || st === 'error') {
+            wasDisconnectedRef.current = true;
+          }
           setRoomStatus(st);
           if (info) setStatusLog(info);
         },
@@ -85,6 +90,21 @@ export function useRoomCollaboration({
           };
 
           if (msg.t === 'state' && msg.blueprint) {
+            if (wasDisconnectedRef.current && prevSyncedBaseRef.current) {
+              wasDisconnectedRef.current = false;
+              const conflictPlan = detectOfflineReconnectConflicts({
+                roomName: roomNameRef.current || roomName,
+                lastSyncedBase: prevSyncedBaseRef.current,
+                localDraftBase: baseRef.current,
+                remoteBlueprint: msg.blueprint,
+                identity: { actor: selfCid },
+              });
+              if (conflictPlan) {
+                canvasStore.setState({ offlineConflictPlan: conflictPlan });
+                setStatusLog(`重连检测到 ${conflictPlan.conflicts.length} 处离线草稿冲突，请在弹窗确认处理方式`);
+                return;
+              }
+            }
             if (msg.replace) {
               maxSyncedMetaRef.current.clear();
               renderedScriptsRef.current.clear();
@@ -379,6 +399,59 @@ export function useRoomCollaboration({
       }
     );
   }, [roomStatus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onReconcile = (ev: Event) => {
+      const choice = (ev as CustomEvent<{ choice?: OfflineReconcileChoice }>).detail?.choice;
+      const plan = canvasStore.getState().offlineConflictPlan;
+      if (!choice || !plan) return;
+      canvasStore.setState({ offlineConflictPlan: null });
+      const resolved = resolveOfflineReconcilePlan(plan, choice, { actor: selfCid });
+      if (choice === 'save_as_clone' && resolved.cloneRoomTarget) {
+        const srcEncoded = encodeURIComponent(plan.roomName);
+        const dstEncoded = encodeURIComponent(resolved.cloneRoomTarget);
+        void fetch(`/api/rooms/${srcEncoded}/clone`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targetRoom: resolved.cloneRoomTarget }),
+        })
+          .then(() =>
+            fetch(`/api/rooms/${dstEncoded}/blueprint/publish`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ blueprint: resolved.blueprint, summary: '离线草稿另存为副本房间' }),
+            })
+          )
+          .then(() => {
+            setStatusLog(`离线草稿已另存为副本房间：${resolved.cloneRoomTarget}`);
+          })
+          .catch(() => {
+            setStatusLog(`副本房间保存失败，当前已恢复远端状态`);
+          });
+        prevSyncedBaseRef.current = plan.remoteBlueprint;
+        setBase(plan.remoteBlueprint);
+        setChunkSyncTick((t) => t + 1);
+        return;
+      }
+      prevSyncedBaseRef.current = resolved.blueprint;
+      setBase(resolved.blueprint);
+      setChunkSyncTick((t) => t + 1);
+      if (choice === 'apply_overwrite') {
+        setStatusLog(
+          resolved.skippedRevokedIds.length > 0
+            ? `已覆盖提交离线草稿（自动跳过 ${resolved.skippedRevokedIds.length} 张无写权限卡片）`
+            : '已覆盖提交离线草稿'
+        );
+      } else {
+        setStatusLog('已放弃离线草稿并采纳远端最新状态');
+      }
+    };
+    window.addEventListener('atlas:offline-reconcile', onReconcile);
+    return () => window.removeEventListener('atlas:offline-reconcile', onReconcile);
+  }, [selfCid, setBase, setChunkSyncTick, setStatusLog]);
 
   return { roomClientRef, handleConnectRoom, handleDisconnectRoom };
 }

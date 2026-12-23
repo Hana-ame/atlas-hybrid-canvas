@@ -258,6 +258,77 @@ export function createUnifiedRoomBlueprintStore(
         entry: entry ?? undefined,
       };
     },
+    async rollbackNodeToVersion(
+      nodeId: string,
+      version: number,
+      opts?: { fields?: string[]; actor?: string }
+    ) {
+      const target = await engine.getHistoryEntry(norm, version);
+      if (!target) {
+        return { ok: false, revision: await this.readRevision(), blueprint: null, error: `未找到历史版本 v${version}` };
+      }
+      const targetBp = target.blueprint as { nodes?: Record<string, Record<string, unknown>> } | null;
+      const historicalNode = targetBp?.nodes?.[nodeId];
+      if (!historicalNode || typeof historicalNode !== 'object') {
+        return {
+          ok: false,
+          revision: await this.readRevision(),
+          blueprint: null,
+          error: `历史版本 v${version} 中不存在卡片 ${nodeId}`,
+        };
+      }
+      const currentRec = await engine.getRoom(norm);
+      const currentBp = (currentRec?.blueprint ?? { version: 1, nodes: {}, annotations: {}, edges: {} }) as {
+        version?: number;
+        nodes?: Record<string, Record<string, unknown>>;
+        annotations?: Record<string, unknown>;
+        edges?: Record<string, unknown>;
+      };
+      const existingNode = currentBp.nodes?.[nodeId];
+      const allowedFields = Array.isArray(opts?.fields) && opts.fields.length > 0
+        ? new Set(opts.fields.map((f) => String(f).trim()).filter(Boolean))
+        : null;
+      let restoredNode: Record<string, unknown>;
+      if (allowedFields && existingNode) {
+        restoredNode = { ...existingNode };
+        for (const field of allowedFields) {
+          if (field === 'id') continue;
+          if (field in historicalNode) {
+            restoredNode[field] = historicalNode[field];
+          } else {
+            delete restoredNode[field];
+          }
+        }
+        restoredNode.rev = Number(existingNode.rev ?? 1) + 1;
+      } else {
+        restoredNode = {
+          ...historicalNode,
+          rev: Math.max(Number(existingNode?.rev ?? 0), Number(historicalNode.rev ?? 0)) + 1,
+        };
+      }
+      const nextBp = {
+        ...currentBp,
+        nodes: {
+          ...(currentBp.nodes ?? {}),
+          [nodeId]: restoredNode,
+        },
+      };
+      const rec = await engine.putRoom(norm, nextBp);
+      const actor = opts?.actor || 'system';
+      const fieldDesc = allowedFields ? ` (${Array.from(allowedFields).join(',')})` : '';
+      const entry = await this.recordHistory('rollback', {
+        actor,
+        summary: `单卡片局部回退: ${nodeId}${fieldDesc} -> v${version}`,
+        blueprint: nextBp,
+      });
+      return {
+        ok: true,
+        revision: rec.revision,
+        blueprint: nextBp,
+        node: restoredNode,
+        entry: entry ?? undefined,
+      };
+    },
   };
 }
 
@@ -333,6 +404,10 @@ export function createUnifiedRoomBlueprintRegistry(
         async rollbackToVersion(version, actor) {
           await ensureMigrated();
           return base.rollbackToVersion(version, actor);
+        },
+        async rollbackNodeToVersion(nodeId, version, rOpts) {
+          await ensureMigrated();
+          return base.rollbackNodeToVersion!(nodeId, version, rOpts);
         },
       };
       cache.set(norm, wrapped);

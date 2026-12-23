@@ -449,6 +449,7 @@ async function startServer() {
     getRoomServer: () => roomServer,
     requireClientAuth,
     requireRoomReadAuth: gate.requireRoomReadAuth,
+    requireRoomWriteAuth: gate.requireRoomWriteAuth,
     applyRoomAuthHeaders: gate.applyRoomAuthHeaders,
     verifyAdminAuth,
     asyncHandler,
@@ -462,11 +463,15 @@ async function startServer() {
     getRealClientIp,
   });
   const mailboxStore = createMailboxStore(DATA_DIR);
+  const piUpstreamBaseUrl = (process.env.ATLAS_PI_UPSTREAM || '').trim();
+  const fnUpstreamBaseUrl = (process.env.ATLAS_FN_UPSTREAM || piUpstreamBaseUrl).trim();
   registerBuiltinCardExecutors({
     mailboxStore,
     allowedHosts,
     upstreamBaseUrl,
-    piUpstreamBaseUrl: (process.env.ATLAS_PI_UPSTREAM || '').trim(),
+    piUpstreamBaseUrl,
+    fnUpstreamBaseUrl,
+    fnExecKey: (process.env.ATLAS_FN_EXEC_KEY || '').trim() || undefined,
   });
   registerMailboxRoutes({
     app,

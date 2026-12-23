@@ -8,7 +8,7 @@ import { proxyHeaders } from '../../core/net/apiClient';
 import { applyOverlayToBase } from '../../core/sync/layeredStore';
 import { createDefaultRoomTransport } from '../../core/sync/roomTransport';
 import { hasBackend } from '../../core/runtime/runtimeConfig';
-import { spawnStressChunks } from '../../core/templates/seedBlueprint';
+import { loadSpawnStressChunksAsync } from '../../core/templates/templateCatalog';
 import type { BaseBlueprint, LocalOverlayState } from '../../core/types';
 
 export interface CanvasBackendSaveParams {
@@ -119,9 +119,11 @@ export function useCanvasBackendSave(params: CanvasBackendSaveParams) {
   ]);
 
   const handleSpawnStress = useCallback(() => {
-    setBase((prev) => spawnStressChunks(prev));
-    setStatusLog('已生成 360+ 跨区压测节点！缩远至 < 32% 可体验全景瓦片与清晰大字标题');
-    setTimeout(() => rf.fitView({ padding: 0.15, duration: 400 }), 80);
+    void loadSpawnStressChunksAsync().then((spawnStressChunks) => {
+      setBase((prev) => spawnStressChunks(prev));
+      setStatusLog('已生成 360+ 跨区压测节点！缩远至 < 32% 可体验全景瓦片与清晰大字标题');
+      setTimeout(() => rf.fitView({ padding: 0.15, duration: 400 }), 80);
+    });
   }, [rf, setBase, setStatusLog]);
 
   return { handleSaveToBackend, handleSpawnStress };

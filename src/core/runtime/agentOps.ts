@@ -32,6 +32,7 @@ import {
   type AgentOperation,
   type ConnectEdgeOp,
   type CreateAnnotationOp,
+  type CreateDeclarativeCardOp,
   type CreateFromTemplateOp,
   type CreateWidgetOp,
   type DeleteAnnotationOp,
@@ -42,6 +43,7 @@ import {
 } from '../boundarySchemas';
 import { isSafeImageUrl } from '../net/blockUrlSafety';
 import { listRegisteredControlContractTypes, validateControlBlocks } from './controlContractRegistry';
+import { compileDeclarativeCardSpec, getDeclarativeCardPreset } from './declarativeCardSchema';
 import { sanitizeControlPoints } from '../graph/edgePath';
 import { BUILTIN_TEMPLATES, findNonOverlappingPosition, validateSingleEdgePerPort, type RectBox } from './agentOpsSupport';
 
@@ -49,6 +51,7 @@ export type {
   AgentOperation,
   ConnectEdgeOp,
   CreateAnnotationOp,
+  CreateDeclarativeCardOp,
   CreateFromTemplateOp,
   CreateWidgetOp,
   DeleteAnnotationOp,
@@ -362,6 +365,50 @@ export function applyAgentOperations(
         break;
       }
 
+      case 'create_declarative_card': {
+        const preset = item.presetId ? getDeclarativeCardPreset(item.presetId) : undefined;
+        if (item.presetId && !preset) {
+          return { ok: false, error: `未找到声明式卡片预设：${item.presetId}`, failedIndex: i };
+        }
+        const mergedSpec = preset
+          ? { ...preset.spec, ...(item.spec || {}) }
+          : item.spec;
+        const compiled = compileDeclarativeCardSpec(mergedSpec, {
+          id: item.id,
+          x: item.x,
+          y: item.y,
+        });
+        if (!compiled.ok) {
+          return { ok: false, error: compiled.error, failedIndex: i };
+        }
+        const id = (item.id && item.id.trim()) || `decl-${Date.now().toString(36)}-${i}`;
+        if (next.nodes[id]) {
+          return { ok: false, error: `控件节点 ID 已存在：${id}`, failedIndex: i };
+        }
+        const width = compiled.node.width;
+        const height = compiled.node.height;
+        const pos =
+          typeof item.x === 'number' && Number.isFinite(item.x) && typeof item.y === 'number' && Number.isFinite(item.y)
+            ? { x: Math.round(item.x), y: Math.round(item.y) }
+            : findNonOverlappingPosition({ x: 160, y: 120, width, height }, collectBoxes(next));
+        const node: BlueprintNode = {
+          ...compiled.node,
+          id,
+          x: pos.x,
+          y: pos.y,
+          rev: 1,
+          cid: actor,
+        };
+        next.nodes[id] = node;
+        results.push({
+          index: i,
+          op: 'create_declarative_card',
+          id,
+          bounds: { x: node.x, y: node.y, width: node.width, height: node.height },
+        });
+        break;
+      }
+
       case 'create_widget': {
         if (typeof item.title !== 'string' || !item.title.trim()) {
           return { ok: false, error: 'create_widget 需要非空 title', failedIndex: i };
@@ -406,6 +453,9 @@ export function applyAgentOperations(
           script: typeof item.script === 'string' ? item.script : undefined,
           locked: Boolean(item.locked),
           ...(item.dataLocked !== undefined ? { dataLocked: Boolean(item.dataLocked) } : {}),
+          ...(item.computeMode === 'task' || item.computeMode === 'reactive' ? { computeMode: item.computeMode } : {}),
+          ...(typeof item.parentZoneId === 'string' && item.parentZoneId.trim() ? { parentZoneId: item.parentZoneId.trim() } : {}),
+          ...(item.pinnedOutputs && typeof item.pinnedOutputs === 'object' ? { pinnedOutputs: JSON.parse(JSON.stringify(item.pinnedOutputs)) } : {}),
           ...(item.singleEdgePerPort !== undefined ? { singleEdgePerPort: Boolean(item.singleEdgePerPort) } : {}),
           defaultVars,
           buttons: Array.isArray(item.buttons) ? item.buttons : undefined,
@@ -456,6 +506,9 @@ export function applyAgentOperations(
           script: item.script !== undefined ? item.script : target.script,
           locked: item.locked !== undefined ? Boolean(item.locked) : target.locked,
           dataLocked: item.dataLocked !== undefined ? Boolean(item.dataLocked) : target.dataLocked,
+          computeMode: item.computeMode === 'task' || item.computeMode === 'reactive' ? item.computeMode : target.computeMode,
+          parentZoneId: item.parentZoneId !== undefined ? (item.parentZoneId.trim() || undefined) : target.parentZoneId,
+          pinnedOutputs: item.pinnedOutputs !== undefined ? JSON.parse(JSON.stringify(item.pinnedOutputs)) : target.pinnedOutputs,
           singleEdgePerPort: item.singleEdgePerPort !== undefined ? Boolean(item.singleEdgePerPort) : target.singleEdgePerPort,
           defaultVars: nextVars,
           buttons: Array.isArray(item.buttons) ? item.buttons : target.buttons,
@@ -519,6 +572,7 @@ export function applyAgentOperations(
           imageUrl: kind === 'image' ? item.imageUrl : undefined,
           weight: item.weight === 'bold' ? 'bold' : 'normal',
           nonInteractive: item.nonInteractive !== false,
+          ...(item.collapsed !== undefined ? { collapsed: Boolean(item.collapsed) } : {}),
           rev: 1,
           cid: actor,
         };
@@ -553,6 +607,7 @@ export function applyAgentOperations(
           shape: item.shape !== undefined ? item.shape : target.shape,
           weight: item.weight !== undefined ? (item.weight === 'bold' ? 'bold' : 'normal') : target.weight,
           nonInteractive: item.nonInteractive !== undefined ? Boolean(item.nonInteractive) : target.nonInteractive,
+          ...(item.collapsed !== undefined ? { collapsed: Boolean(item.collapsed) } : target.collapsed !== undefined ? { collapsed: target.collapsed } : {}),
           rev: (target.rev || 0) + 1,
           cid: actor,
         };
@@ -723,6 +778,7 @@ export function getAgentToolSchema() {
                   type: 'string',
                   enum: [
                     'create_from_template',
+                    'create_declarative_card',
                     'create_widget',
                     'update_widget',
                     'delete_widget',
@@ -740,6 +796,9 @@ export function getAgentToolSchema() {
                 category: { type: 'string', description: '控件分类标签（默认 "Agent"，最长 40 字符）' },
                 locked: { type: 'boolean', description: 'UI 锁：true 时禁止拖拽/缩放/删除，内部交互仍可用' },
                 dataLocked: { type: 'boolean', description: '数据锁（Pin Data）：true 时冻结节点数据不被上游/轮询覆写' },
+                computeMode: { type: 'string', enum: ['reactive', 'task'], description: '计算模式：reactive 即时反应传播；task 显式任务模式（上游变动仅标 stale 不自动重跑）' },
+                parentZoneId: { type: 'string', description: '显式归属父容器分区 ID（绑定后即使拖动坐标也强制受该分区 ACL 约束；传空串解除绑定）' },
+                pinnedOutputs: { type: 'object', description: '端口输出快照字典：配置后阻断上游穿透覆写' },
                 singleEdgePerPort: {
                   type: 'boolean',
                   description: '控件单端口限连开关：默认 true（每端口最多连 1 条边）；显式设为 false 才允许单端口多连（扇出/扇入）',

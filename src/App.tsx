@@ -1,633 +1,273 @@
-import { useCanvasDragDrop } from './hooks/canvas/useCanvasDragDrop';
-import { useWidgetScriptExecution } from './hooks/script/useWidgetScriptExecution';
-import { useCanvasNodeOps } from './hooks/canvas/useCanvasNodeOps';
-import { useCanvasEdgeOps } from './hooks/canvas/useCanvasEdgeOps';
-import { useCanvasEdgeConnections } from './hooks/canvas/useCanvasEdgeConnections';
-import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasNodeOpsCtx } from './hooks/canvas/canvasCtx';
 /**
  * @file App.tsx
- * @description Atlas Hybrid Canvas 顶层工作台容器。
+ * @description Atlas Hybrid Canvas 顶层工作台容器（v155 Phase 3 瘦身版）。
  * 核心职责：
- * 1. 维护权威底座（BaseBlueprint）与个人叠加层（LocalOverlayState，IndexedDB 异步持久化）；
- * 2. 使用 React Flow v12 受控状态 + applyNodeChanges 保持节点 measured/dragging 稳定，根治拖动频闪；
- * 3. 通过粗粒度 viewportBucketKey 与迟滞 LOD（<32% / >38%）协调上层 DOM 与底层 Canvas 瓦片交接；
- * 4. 统一调度 Web Worker 控件脚本（vars.contents / widgets.create / emit / broadcast / canvas 改背景）；
- * 5. 提供左侧所见即所得拖放模板库、右侧属性脚本编辑器及带 X-Blueprint-Save-Key 鉴权的保存弹窗。
+ * 1. 组合底座（BaseBlueprint）与个人叠加层（LocalOverlayState）及 React Flow v12 受控节点/连线；
+ * 2. 所有房间会话与工作台 UI 开关态由 `canvasStore` 单一真相源托管，零 `useEffect` 影子拷贝；
+ * 3. 视口/LOD/瓦片（useCanvasViewport）、房间生命周期（useRoomLifecycle）与多选组合操作（useCanvasGroupOps）
+ *    均拆离至独立 hooks，顶层容器保持轻量清晰。
  */
 
-import { DEFAULT_ROOM_PATH, extractRoomPathFromBrowserLocation, normalizeRoomPath } from './core/sync/roomPath';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ReactFlow,
-  MiniMap,
-  Panel,
-  SelectionMode,
-  ReactFlowProvider,
-  applyNodeChanges,
-  useReactFlow,
-  useStore,
-  useStoreApi,
-  type Edge,
-  type Node,
-} from '@xyflow/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { ReactFlow, SelectionMode, ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
+import { extractRoomPathFromBrowserLocation } from './core/sync/roomPath';
 import { AnnotationNode } from './canvas/AnnotationNode';
 import { DanglingPlugNode } from './canvas/DanglingPlugNode';
 import { ControllableEdge } from './canvas/ControllableEdge';
 import { ChunkUnderlayCanvas } from './canvas/ChunkUnderlayCanvas';
 import { WidgetNode, type WidgetNodeData } from './canvas/WidgetNode';
+import { useCanvasDragDrop } from './hooks/canvas/useCanvasDragDrop';
+import { useWidgetScriptExecution } from './hooks/script/useWidgetScriptExecution';
+import { useCanvasNodeOps } from './hooks/canvas/useCanvasNodeOps';
+import { useCanvasEdgeOps } from './hooks/canvas/useCanvasEdgeOps';
+import { useCanvasEdgeConnections } from './hooks/canvas/useCanvasEdgeConnections';
+import { useCanvasGroupOps } from './hooks/canvas/useCanvasGroupOps';
+import { useCanvasViewport } from './hooks/canvas/useCanvasViewport';
 import { useCanvasShortcuts } from './hooks/canvas/useCanvasShortcuts';
 import { useCanvasToolbarState } from './hooks/canvas/useCanvasToolbarState';
 import { useCanvasUiState } from './hooks/canvas/useCanvasUiState';
+import { useCanvasRfNodesSync } from './hooks/canvas/useCanvasRfNodesSync';
+import { useWorkspaceBindings } from './hooks/canvas/useWorkspaceBindings';
+import { useTheme } from './hooks/canvas/useTheme';
 import { useRoomVersionHistory } from './hooks/room/useRoomVersionHistory';
 import { useRoomCollaboration } from './hooks/room/useRoomCollaboration';
+import { useRoomLifecycle } from './hooks/room/useRoomLifecycle';
+import { useCanvasBackendSave } from './hooks/room/useCanvasBackendSave';
 import { useBlueprintIO } from './hooks/script/useBlueprintIO';
-import { useTheme } from './hooks/canvas/useTheme';
+import { useBlueprintHistory } from './hooks/script/useBlueprintHistory';
+import { useTemplateInstantiation } from './hooks/script/useTemplateInstantiation';
+import type { CanvasEdgeConnectionsCtx, CanvasEdgeOpsCtx, CanvasHookCtx, CanvasNodeOpsCtx } from './hooks/canvas/canvasCtx';
 import type { RoomStatus } from './core/sync/roomClient';
 import { DiagnosticsPopover } from './components/CanvasDialogs';
 import { CanvasTopBar } from './components/CanvasTopBar';
 import { BackendModeBanner } from './components/BackendModeBanner';
 import { CanvasMultiSelectBar } from './components/CanvasMultiSelectBar';
-import { subscribeMockRoomBlueprint } from './core/workflow/browserCardRunner';
-import { AtlasMiniMapNode } from './components/AtlasMiniMapNode';
+import { CanvasMinimapPanel } from './components/CanvasMinimapPanel';
 import { CanvasWorkspaceProvider } from './components/CanvasWorkspaceContext';
 import { CanvasSideDrawers } from './components/CanvasSideDrawers';
 import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
+import { CanvasProjectionViews } from './components/CanvasProjectionViews';
+import { CanvasGhostDiffOverlay } from './components/CanvasGhostDiffOverlay';
 import { buildReactFlowEdges, computeNodeHoverHighlight, getNodeHoverRole } from './core/graph/rfEdgeBuilder';
-import { useCanvasBackendSave } from './hooks/room/useCanvasBackendSave';
-import { useCanvasRfNodesSync } from './hooks/canvas/useCanvasRfNodesSync';
-import { useWorkspaceBindings } from './hooks/canvas/useWorkspaceBindings';
-import { useTemplateInstantiation } from './hooks/script/useTemplateInstantiation';
-import { useRoomUrlSync } from './hooks/room/useRoomUrlSync';
-import { ChunkManager } from './core/graph/chunkManager';
-import { ChunkTileCache } from './core/graph/chunkTileCache';
-import { computeThreeRingBounds } from './core/graph/viewportCulling';
-import {
-  createEmptyOverlay,
-  flushLocalOverlaySave,
-  loadLocalOverlay,
-  resolveEffectiveAnnotations,
-  resolveEffectiveNodes,
-} from './core/sync/layeredStore';
-import { useBlueprintHistory } from './hooks/script/useBlueprintHistory';
-import { useOverlaySync } from './hooks/room/useOverlaySync';
-import { proxyHeaders, waitForAuthSessionReady } from './core/net/apiClient';
-import { defaultRoomWsUrl, getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from './core/runtime/runtimeConfig';
-import { syncActiveRoomCordisAsync } from './plugins/cordisPlugin';
+import { buildGhostOverlayEdges, buildGhostOverlayNodes } from './core/runtime/ghostDiffOverlayBuilder';
+import { createEmptyOverlay, resolveEffectiveAnnotations, resolveEffectiveNodes } from './core/sync/layeredStore';
+import { proxyHeaders } from './core/net/apiClient';
+import { defaultRoomWsUrl, hasBackend } from './core/runtime/runtimeConfig';
 import { bindCordisNodeActions } from './plugins/cordisBootstrap';
-import { canvasStore } from './store/canvasStore';
-import { createDefaultRoomTransport } from './core/sync/roomTransport';
-import { createSeedBlueprint } from './core/templates/seedBlueprint';
-import { BUILTIN_TEMPLATES, loadCustomTemplates } from './core/templates/widgetTemplates';
-import {
-  buildGroupTemplateFromSelection,
-  instantiateGroupTemplate,
-  loadGroupTemplates,
-  saveGroupTemplates,
-  type GroupTemplate,
-} from './core/templates/groupTemplates';
-import type {
-  BaseBlueprint,
-  BlueprintEdge,
-  BlueprintNode,
-  BlueprintTemplate,
-  LocalOverlayState,
-  LODLevel,
-} from './core/types';
+import { canvasStore, canvasStoreActions as storeAct, useCanvasStore } from './store/canvasStore';
+import { BLANK_WIDGET_TEMPLATE, createEmptyBlueprint } from './core/templates/templateCatalog';
+import type { BaseBlueprint, BlueprintEdge, BlueprintTemplate, LocalOverlayState } from './core/types';
 
-const nodeTypes = {
-  widget: WidgetNode,
-  annotation: AnnotationNode,
-  plug: DanglingPlugNode,
-};
-const edgeTypes = {
-  controllable: ControllableEdge,
-};
+const nodeTypes = { widget: WidgetNode, annotation: AnnotationNode, plug: DanglingPlugNode };
+const edgeTypes = { controllable: ControllableEdge };
 const SELF_CID = `client-${Math.random().toString(36).slice(2, 7)}`;
 
-// ZoomBadge, ConnectedFloatingToolbar, LOD_LABELS & toFiniteNum extracted to ./components/CanvasChrome
+// 浏览器首屏同步初始化当前 URL 对应房间路径到单一真相源 canvasStore
+if (typeof window !== 'undefined') {
+  const initialRoom = extractRoomPathFromBrowserLocation(
+    window.location.pathname,
+    import.meta.env.BASE_URL,
+    window.location.search
+  );
+  if (initialRoom !== canvasStore.getState().roomName) {
+    canvasStore.setState({ roomName: initialRoom });
+  }
+}
 
 function HybridCanvasWorkspace() {
-  const [base, setBase] = useState<BaseBlueprint>(() => createSeedBlueprint());
+  const [base, setBase] = useState<BaseBlueprint>(() => createEmptyBlueprint());
   const [overlay, setOverlay] = useState<LocalOverlayState>(() => createEmptyOverlay());
   const [customTemplates, setCustomTemplates] = useState<BlueprintTemplate[]>([]);
-  const [groupTemplates, setGroupTemplates] = useState<GroupTemplate[]>(() => loadGroupTemplates());
-  const [multiSelectMode, setMultiSelectMode] = useState(false);
-  const overlayHydratedRef = useRef(false);
-  const suppressNextContextMenuRef = useRef(false);
-  const rightPanMovedRef = useRef(false);
-
-  const {
-    annotationEditMode,
-    setAnnotationEditMode,
-    showMinimap,
-    setShowMinimap,
-    showDiagnostics,
-    setShowDiagnostics,
-    quickAddPos,
-    setQuickAddPos,
-    templateDrawerOpen,
-    setTemplateDrawerOpen,
-    inspectingNodeId,
-    setInspectingNodeId,
-    inspectingEdgeId,
-    setInspectingEdgeId,
-    busyButtonKey,
-    setBusyButtonKey,
-    saveModalOpen,
-    setSaveModalOpen,
-    historyDrawerOpen,
-    setHistoryDrawerOpen,
-    widgetHistoryNodeId,
-    setWidgetHistoryNodeId,
-  } = useCanvasToolbarState();
-  const textEditHistoryTimerRef = useRef<number | null>(null);
-  const {
-    showChunkGrid,
-    setShowChunkGrid,
-    saveKeyInput,
-    setSaveKeyInput,
-    saveKeyError,
-    setSaveKeyError,
-    rollbackError,
-    setRollbackError,
-    isSavingBase,
-    setIsSavingBase,
-    searchOpen,
-    setSearchOpen,
-    roomModalOpen,
-    setRoomModalOpen,
-    statusLog,
-    setStatusLog,
-    scriptLogsByNode,
-    setScriptLogsByNode,
-    appendNodeLogs,
-    handleClearScriptLogs,
-  } = useCanvasUiState();
-
-  useEffect(() => {
-    if (!multiSelectMode || typeof window === 'undefined') return;
-    let holdTimer: number | null = null;
-    let downX = 0;
-    let downY = 0;
-    let tracking = false;
-
-    const clearHold = () => {
-      if (holdTimer !== null) {
-        window.clearTimeout(holdTimer);
-        holdTimer = null;
-      }
-    };
-
-    const onPointerDown = (ev: PointerEvent) => {
-      if (ev.button !== 2) return;
-      tracking = true;
-      rightPanMovedRef.current = false;
-      downX = ev.clientX;
-      downY = ev.clientY;
-      clearHold();
-      holdTimer = window.setTimeout(() => {
-        holdTimer = null;
-        if (!rightPanMovedRef.current) {
-          suppressNextContextMenuRef.current = true;
-          setMultiSelectMode(false);
-          setStatusLog('已退出框选模式');
-        }
-      }, 380);
-    };
-
-    const onPointerMove = (ev: PointerEvent) => {
-      if (!tracking) return;
-      if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) {
-        rightPanMovedRef.current = true;
-        clearHold();
-      }
-    };
-
-    const onPointerEnd = () => {
-      tracking = false;
-      clearHold();
-    };
-
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('pointermove', onPointerMove, true);
-    window.addEventListener('pointerup', onPointerEnd, true);
-    window.addEventListener('pointercancel', onPointerEnd, true);
-    return () => {
-      clearHold();
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('pointermove', onPointerMove, true);
-      window.removeEventListener('pointerup', onPointerEnd, true);
-      window.removeEventListener('pointercancel', onPointerEnd, true);
-    };
-  }, [multiSelectMode, setStatusLog]);
-
-  // roomName 必须在任何依赖它的 hook（useRoomVersionHistory 等）之前声明
-  const [roomName, setRoomName] = useState<string>(() =>
-    typeof window !== 'undefined'
-      ? extractRoomPathFromBrowserLocation(window.location.pathname, import.meta.env.BASE_URL, window.location.search)
-      : DEFAULT_ROOM_PATH
-  );
-  const roomNameRef = useRef(roomName);
-  roomNameRef.current = roomName;
-  const [loadedRoomName, setLoadedRoomName] = useState<string | null>(null);
-  const {
-    roomHistory,
-    historyLoading,
-    widgetHistory,
-    widgetHistoryLoading,
-    loadRoomHistory,
-    loadWidgetHistory,
-  } = useRoomVersionHistory({ roomNameRef, getHeaders: proxyHeaders });
-
-  useEffect(() => {
-    if (historyDrawerOpen) void loadRoomHistory();
-  }, [historyDrawerOpen, loadRoomHistory]);
-
-  useEffect(() => {
-    if (widgetHistoryNodeId) void loadWidgetHistory(widgetHistoryNodeId);
-  }, [widgetHistoryNodeId, loadWidgetHistory]);
-
-  useEffect(() => {
-    if (inspectingNodeId) {
-      setHistoryDrawerOpen(false);
-      setWidgetHistoryNodeId(null);
-      setInspectingEdgeId(null);
-    }
-  }, [inspectingNodeId]);
-
-  const handleRollbackVersion = async (version: number): Promise<boolean> => {
-    const key = saveKeyInput.trim();
-    setIsSavingBase(true);
-    setRollbackError(null);
-    try {
-      const transport = createDefaultRoomTransport({
-        hasBackend: hasBackend(),
-        getHeaders: proxyHeaders,
-      });
-      const res = await transport.rollback(roomNameRef.current, version, key ? { saveKey: key } : undefined);
-      if (!res.ok || !res.blueprint) {
-        setRollbackError(res.error || `回档失败 (HTTP ${res.status})`);
-        return false;
-      }
-      renderedScriptsRef.current.clear();
-      setBase(res.blueprint as BaseBlueprint);
-      setChunkSyncTick((t) => t + 1);
-      setStatusLog(`已回档至版本 v${version}`);
-      void loadRoomHistory();
-      return true;
-    } catch (err) {
-      setRollbackError(err instanceof Error ? err.message : '回档请求失败');
-      return false;
-    } finally {
-      setIsSavingBase(false);
-    }
-  };
-
-  const handleOpenWidgetHistory = useCallback((nodeId: string) => {
-    setWidgetHistoryNodeId((prev) => (prev === nodeId ? null : nodeId));
-  }, []);
-
-  // 1) IndexedDB 恢复就绪标记（驱动 useOverlaySync 防抖与跨页签同步）
-  const [overlayHydrated, setOverlayHydrated] = useState(false);
-
-  // 2) 外部 JSON 导入 ref
-  const importInputRef = useRef<HTMLInputElement | null>(null);
-
-  // 3) 多人实时协同房间（WebSocket + CRDT）
+  const [builtinTemplates, setBuiltinTemplates] = useState<BlueprintTemplate[]>(() => [BLANK_WIDGET_TEMPLATE]);
   const [roomWsUrl, setRoomWsUrl] = useState(() => defaultRoomWsUrl());
-
-  useRoomUrlSync(roomName, setRoomName);
-  const [roomStatus, setRoomStatus] = useState<RoomStatus>('disconnected');
-  const roomStatusRef = useRef<RoomStatus>(roomStatus);
-  roomStatusRef.current = roomStatus;
-
-  const [renderVersion, setRenderVersion] = useState(0);
   const [chunkSyncTick, setChunkSyncTick] = useState(0);
-
-  // 关键修复：使用 React Flow 原生受控 nodes 状态 + applyNodeChanges，
-  // 彻底保留 React Flow v12 内部的 measured / dragging / selected 状态，消除拖动控件时高频消失再出现！
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
-  const rfNodesRef = useRef<Node[]>(rfNodes);
-  rfNodesRef.current = rfNodes;
-
-  const { preference: themePreference, resolvedTheme, isDark, toggleTheme, resetToSystem } = useTheme();
-  const [lod, setLod] = useState<LODLevel>('micro');
-  const rf = useReactFlow();
-  const rfStore = useStoreApi();
-
-  // 粗粒度视口桶 Key：按 256px 步进量化视口范围，平移每像素绝不触发 App 重渲染
-  const viewportBucketKey = useStore((s) => {
-    const [tx, ty, zoom] = s.transform;
-    const w = s.width || 1280;
-    const h = s.height || 800;
-    const step = 256;
-    const minX = Math.floor((-tx / zoom) / step) * step;
-    const maxX = Math.ceil(((w - tx) / zoom) / step) * step;
-    const minY = Math.floor((-ty / zoom) / step) * step;
-    const maxY = Math.ceil(((h - ty) / zoom) / step) * step;
-    return `${minX},${maxX},${minY},${maxY}`;
-  });
-  const prevViewportCenterRef = useRef<{ cx: number; cy: number } | null>(null);
-  const threeRingBounds = useMemo(() => {
-    const [minX, maxX, minY, maxY] = viewportBucketKey.split(',').map(Number);
-    const cx = (minX + maxX) * 0.5;
-    const cy = (minY + maxY) * 0.5;
-    let dirX = 0;
-    let dirY = 0;
-    if (prevViewportCenterRef.current) {
-      const dx = cx - prevViewportCenterRef.current.cx;
-      const dy = cy - prevViewportCenterRef.current.cy;
-      if (Math.abs(dx) >= 128) dirX = dx > 0 ? 1 : -1;
-      if (Math.abs(dy) >= 128) dirY = dy > 0 ? 1 : -1;
-    }
-    prevViewportCenterRef.current = { cx, cy };
-    return computeThreeRingBounds({ minX, minY, maxX, maxY }, 512, dirX, dirY);
-  }, [viewportBucketKey]);
-
-  const chunkManagerRef = useRef<ChunkManager | null>(null);
-  const tileCacheRef = useRef(new ChunkTileCache(160));
-  useEffect(() => {
-    tileCacheRef.current.clear();
-    setRenderVersion((v) => v + 1);
-  }, [isDark]);
-  const draggingNodeIdsRef = useRef<Set<string>>(new Set());
-
-  const allTemplates = useMemo(
-    () => [...customTemplates, ...BUILTIN_TEMPLATES],
-    [customTemplates]
-  );
-
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   const baseRef = useRef(base);
   baseRef.current = base;
   const overlayRef = useRef(overlay);
   overlayRef.current = overlay;
-
+  const rfNodesRef = useRef<Node[]>(rfNodes);
+  rfNodesRef.current = rfNodes;
+  const edgesRef = useRef(base.edges);
+  edgesRef.current = base.edges;
   const renderedScriptsRef = useRef<Set<string>>(new Set());
+  const draggingNodeIdsRef = useRef<Set<string>>(new Set());
+  const textEditHistoryTimerRef = useRef<number | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 单一真相源：直接订阅 canvasStore
+  const roomName = useCanvasStore((s) => s.roomName);
+  const rawRoomStatus = useCanvasStore((s) => s.roomStatus);
+  const roomStatus: RoomStatus = rawRoomStatus === 'offline' ? 'disconnected' : rawRoomStatus;
+  const multiSelectMode = useCanvasStore((s) => s.multiSelectMode);
+  const ghostDiff = useCanvasStore((s) => s.ghostDiff);
+  const roomNameRef = useRef(roomName);
+  roomNameRef.current = roomName;
+  const roomStatusRef = useRef<RoomStatus>(roomStatus);
+  roomStatusRef.current = roomStatus;
+
+  const tb = useCanvasToolbarState();
+  const ui = useCanvasUiState();
+  const { resolvedTheme, isDark, toggleTheme } = useTheme();
+  const allTemplates = useMemo(() => [...customTemplates, ...builtinTemplates], [customTemplates, builtinTemplates]);
+
+  const effectiveNodes = useMemo(() => resolveEffectiveNodes(base, overlay), [base, overlay]);
+  const effectiveAnnotations = useMemo(() => resolveEffectiveAnnotations(base, overlay), [base, overlay]);
+  const effectiveNodesRef = useRef(effectiveNodes);
+  effectiveNodesRef.current = effectiveNodes;
+  const effectiveAnnotationsRef = useRef(effectiveAnnotations);
+  effectiveAnnotationsRef.current = effectiveAnnotations;
+  const validateConnectionByWidgetsRef = useRef<
+    (source: string, target: string, fromPort: string, toPort: string, activeEdgeMap: Record<string, BlueprintEdge>) => Promise<{ ok: boolean; reason?: string }>
+  >(async () => ({ ok: true }));
+
+  const {
+    rf, rfStore, lod, renderVersion, viewportBucketKey, threeRingBounds, chunkManager, chunkManagerRef, tileCacheRef,
+  } = useCanvasViewport({
+    baseVersion: base.version,
+    effectiveNodes,
+    effectiveNodesRef,
+    effectiveAnnotations,
+    effectiveAnnotationsRef,
+    draggingNodeIdsRef,
+    annotationEditMode: tb.annotationEditMode,
+    chunkSyncTick,
+    isDark,
+  });
+
+  const {
+    roomHistory, historyLoading, widgetHistory, widgetHistoryLoading, loadRoomHistory, loadWidgetHistory,
+  } = useRoomVersionHistory({ roomNameRef, getHeaders: proxyHeaders });
+
+  useEffect(() => {
+    if (tb.historyDrawerOpen) void loadRoomHistory();
+  }, [tb.historyDrawerOpen, loadRoomHistory]);
+
+  useEffect(() => {
+    if (tb.widgetHistoryNodeId) void loadWidgetHistory(tb.widgetHistoryNodeId);
+  }, [tb.widgetHistoryNodeId, loadWidgetHistory]);
+
+  useEffect(() => {
+    if (tb.inspectingNodeId) {
+      storeAct.setHistoryDrawerOpen(false);
+      storeAct.setWidgetHistoryNodeId(null);
+      storeAct.setInspectingEdgeId(null);
+    }
+  }, [tb.inspectingNodeId]);
+
+  const handleOpenWidgetHistory = useCallback(
+    (nodeId: string) => storeAct.setWidgetHistoryNodeId((prev) => (prev === nodeId ? null : nodeId)),
+    []
+  );
+
+  const { loadedRoomName, overlayHydrated, handleRollbackVersion } = useRoomLifecycle({
+    roomName,
+    roomNameRef,
+    base,
+    baseRef,
+    overlay,
+    renderedScriptsRef,
+    saveKeyInput: ui.saveKeyInput,
+    setBase,
+    setOverlay,
+    setCustomTemplates,
+    setBuiltinTemplates,
+    setChunkSyncTick,
+    setIsSavingBase: ui.setIsSavingBase,
+    setRollbackError: ui.setRollbackError,
+    loadRoomHistory,
+  });
 
   const bumpChunkSyncTick = useCallback(() => {
     renderedScriptsRef.current.clear();
     setChunkSyncTick((t) => t + 1);
   }, []);
+
   const { pushHistory, handleUndo, handleRedo, historyMeta } = useBlueprintHistory(
-    baseRef,
-    overlayRef,
-    setBase,
-    setOverlay,
-    setStatusLog,
-    bumpChunkSyncTick
+    baseRef, overlayRef, setBase, setOverlay, storeAct.setStatusLog, bumpChunkSyncTick
   );
 
-  const deleteSelectedRef = useRef<() => void>(() => {});
-  const handleShortcutDelete = useCallback(() => deleteSelectedRef.current(), []);
-  const handleShortcutEscape = useCallback(() => {
-    setMultiSelectMode(false);
-    setEditingEdgeLabelId(null);
-    setQuickAddPos(null);
-  }, []);
-  const toggleSearchOpen = useCallback(() => setSearchOpen((v) => !v), []);
-  useCanvasShortcuts({
-    onToggleSearch: toggleSearchOpen,
-    onUndo: handleUndo,
-    onRedo: handleRedo,
-    onDeleteSelected: handleShortcutDelete,
-    onEscape: handleShortcutEscape,
-  });
-
-  // URL Hash 精确分区跳转（/#chunk=cx,cy&zoom=z）
-  useEffect(() => {
-    const hash = window.location.hash;
-    const m = hash.match(/chunk=(-?\d+),(-?\d+)(?:&zoom=(\d+(?:\.\d+)?))?/);
-    if (!m) return;
-    const cx = Number(m[1]);
-    const cy = Number(m[2]);
-    const zoom = m[3] ? Math.max(0.15, Math.min(2.2, Number(m[3]))) : 0.85;
-    const timer = window.setTimeout(() => {
-      rf.setCenter(cx * 512 + 256, cy * 512 + 256, { zoom, duration: 350 });
-      setStatusLog(`已按 URL 坐标定位到 Chunk (${cx}, ${cy})`);
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [rf]);
-
   const { handleCopyChunkLink, handleExportJSON, handleImportJSONFile } = useBlueprintIO({
-    selfCid: SELF_CID,
-    baseRef,
-    overlayRef,
-    rfStore,
-    pushHistory,
-    setBase,
-    setOverlay,
-    setStatusLog,
-    setChunkSyncTick,
-    setScriptLogsByNode,
-    renderedScriptsRef,
+    selfCid: SELF_CID, baseRef, overlayRef, rfStore, pushHistory, setBase, setOverlay,
+    setStatusLog: storeAct.setStatusLog, setChunkSyncTick, setScriptLogsByNode: ui.setScriptLogsByNode, renderedScriptsRef,
   });
 
   const { roomClientRef, handleConnectRoom, handleDisconnectRoom } = useRoomCollaboration({
-    selfCid: SELF_CID,
-    base,
-    baseRef,
-    roomWsUrl,
-    roomName,
-    roomNameRef,
+    selfCid: SELF_CID, base, baseRef, roomWsUrl, roomName, roomNameRef,
     autoConnect: hasBackend() && loadedRoomName === roomName,
     roomStatus,
-    setRoomStatus,
-    setRoomModalOpen,
-    setBase,
-    setOverlay,
-    setStatusLog,
-    setChunkSyncTick,
-    setScriptLogsByNode,
-    setInspectingNodeId,
-    renderedScriptsRef,
+    setRoomStatus: storeAct.setRoomStatus as Dispatch<SetStateAction<RoomStatus>>,
+    setRoomModalOpen: storeAct.setRoomModalOpen,
+    setBase, setOverlay, setStatusLog: storeAct.setStatusLog, setChunkSyncTick,
+    setScriptLogsByNode: ui.setScriptLogsByNode, setInspectingNodeId: storeAct.setInspectingNodeId, renderedScriptsRef,
   });
-
-  const effectiveNodes = useMemo(() => resolveEffectiveNodes(base, overlay), [base, overlay]);
-  const effectiveAnnotations = useMemo(
-    () => resolveEffectiveAnnotations(base, overlay),
-    [base, overlay]
-  );
-  const effectiveNodesRef = useRef(effectiveNodes);
-  const validateConnectionByWidgetsRef = useRef<
-    (source: string, target: string, fromPort: string, toPort: string, activeEdgeMap: Record<string, BlueprintEdge>) => Promise<{ ok: boolean; reason?: string }>
-  >(async () => ({ ok: true }));
-  const edgesRef = useRef(base.edges);
-  edgesRef.current = base.edges;
-  effectiveNodesRef.current = effectiveNodes;
-  const effectiveAnnotationsRef = useRef(effectiveAnnotations);
-  effectiveAnnotationsRef.current = effectiveAnnotations;
-
-  if (!chunkManagerRef.current) {
-    const cm = new ChunkManager(512);
-    cm.rebuild(effectiveNodes, effectiveAnnotations);
-    chunkManagerRef.current = cm;
-  }
-
-  // 迟滞区间 LOD 监听
-  useEffect(() => {
-    const syncLod = (zoom: number) => {
-      setLod((prev) => {
-        if (prev !== 'macro' && zoom < 0.32) return 'macro';
-        if (prev === 'macro' && zoom > 0.38) return zoom < 0.72 ? 'meso' : 'micro';
-        if (prev !== 'macro') return zoom < 0.72 ? 'meso' : 'micro';
-        return prev;
-      });
-    };
-    syncLod(rfStore.getState().transform[2]);
-    return rfStore.subscribe((state) => {
-      syncLod(state.transform[2]);
-    });
-  }, [rfStore]);
-
-  // 仅在底座更新、注释变更、切换 LOD、切换注释编辑态或拖拽松手时重建 Chunk 索引与瓦片缓存
-  const isFirstEffectRef = useRef(true);
-  useEffect(() => {
-    if (isFirstEffectRef.current) {
-      isFirstEffectRef.current = false;
-      return;
-    }
-    if (draggingNodeIdsRef.current.size > 0) return;
-    chunkManagerRef.current?.rebuild(effectiveNodesRef.current, effectiveAnnotationsRef.current);
-    setRenderVersion((v) => v + 1);
-  }, [base.version, effectiveAnnotations, lod, annotationEditMode, chunkSyncTick]);
-
-  // 仅在切换注释编辑模式时清空瓦片缓存，常规节点编辑由分块级签名精准失效
-  useEffect(() => {
-    tileCacheRef.current.clear();
-  }, [annotationEditMode]);
-
-  // 启动时恢复自定义模板，并随 roomName 隔离加载对应房间的本地叠加层
-  useEffect(() => {
-    let active = true;
-    void loadCustomTemplates().then((savedTpls) => {
-      if (active) setCustomTemplates(savedTpls);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    flushLocalOverlaySave();
-    overlayHydratedRef.current = false;
-    setOverlayHydrated(false);
-    void loadLocalOverlay(roomName).then((savedOverlay) => {
-      if (!active) return;
-      overlayHydratedRef.current = true;
-      setOverlayHydrated(true);
-      setOverlay(savedOverlay);
-      setChunkSyncTick((t) => t + 1);
-    });
-    return () => {
-      active = false;
-    };
-  }, [roomName]);
-
-  // 按当前房间路径加载独立蓝图（首次加载及切换房间 / 浏览器前进后退均自动重新拉取）
-  const initialRoomLoadRef = useRef(true);
-  useEffect(() => {
-    let active = true;
-    const isInitial = initialRoomLoadRef.current;
-    initialRoomLoadRef.current = false;
-    void (async () => {
-      await waitForAuthSessionReady();
-      if (!active) return;
-      if (hasBackend()) {
-        void refreshClientAuthCapabilities(roomName).then((caps) => {
-          canvasStore.setState({ roomName: normalizeRoomPath(roomName), authCapabilities: caps });
-          void syncActiveRoomCordisAsync(roomName, baseRef.current.cordisPlugins, { canRunPlugins: caps.canRunScripts }).then((names) => canvasStore.setState({ activePluginNames: names }));
-        });
-      }
-      try {
-        const transport = createDefaultRoomTransport({
-          hasBackend: hasBackend(),
-          getHeaders: proxyHeaders,
-        });
-        const loaded = await transport.loadBlueprint(roomName);
-        if (loaded.ok) {
-          if (!active) return;
-          const bp = loaded.blueprint as BaseBlueprint | null;
-          if (bp && bp.nodes) {
-            renderedScriptsRef.current.clear();
-            setBase(bp);
-            setChunkSyncTick((t) => t + 1);
-          } else if (!isInitial) {
-            renderedScriptsRef.current.clear();
-            setBase(createSeedBlueprint());
-            setChunkSyncTick((t) => t + 1);
-          }
-        }
-      } catch {
-        // 离线或无后端时保留当前/种子蓝图
-      } finally {
-        if (active) setLoadedRoomName(roomName);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [roomName]);
-
-  useEffect(() => {
-    const activeCaps = getClientAuthCapabilities();
-    canvasStore.setState({ roomName: normalizeRoomPath(roomName), authCapabilities: activeCaps });
-    void syncActiveRoomCordisAsync(roomName, base.cordisPlugins, { canRunPlugins: activeCaps.canRunScripts }).then((names) => canvasStore.setState({ activePluginNames: names }));
-  }, [roomName, base.cordisPlugins]);
-
-  // 浏览器静态 Mock 执行器写回卡片工作流状态时即时合并到当前画布，无需手动刷新
-  useEffect(() => {
-    const activeRoom = normalizeRoomPath(roomName);
-    return subscribeMockRoomBlueprint((updatedRoom, rawBp) => {
-      if (updatedRoom !== activeRoom || !rawBp || typeof rawBp !== 'object') return;
-      const incomingNodes = (rawBp as { nodes?: Record<string, BlueprintNode> }).nodes;
-      if (!incomingNodes || typeof incomingNodes !== 'object') return;
-      setBase((prev) => ({
-        ...prev,
-        nodes: { ...prev.nodes, ...incomingNodes },
-      }));
-      setChunkSyncTick((t) => t + 1);
-    });
-  }, [roomName]);
-
-  // 本地叠加层 300ms 防抖写盘 + beforeunload 刷盘 + BroadcastChannel 跨页签防回环同步
-  const handleRemoteOverlayApplied = useCallback(() => setChunkSyncTick((t) => t + 1), []);
-  useOverlaySync(overlay, overlayHydrated, setOverlay, setStatusLog, handleRemoteOverlayApplied, roomName);
 
   const instantiateTemplateAt = useTemplateInstantiation({
-    SELF_CID,
-    baseRef,
-    effectiveNodesRef,
-    effectiveAnnotationsRef,
-    pushHistory,
-    setBase,
-    setInspectingNodeId,
-    setChunkSyncTick,
-    setStatusLog,
+    SELF_CID, baseRef, effectiveNodesRef, effectiveAnnotationsRef, pushHistory, setBase,
+    setInspectingNodeId: storeAct.setInspectingNodeId, setChunkSyncTick, setStatusLog: storeAct.setStatusLog,
   });
 
-  const canvasCtx: CanvasHookCtx = { SELF_CID, allTemplates, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef };
+  const canvasCtx: CanvasHookCtx = {
+    SELF_CID, allTemplates, appendNodeLogs: ui.appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef,
+    instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef,
+    setBase, setBusyButtonKey: storeAct.setBusyButtonKey, setChunkSyncTick, setCustomTemplates,
+    setInspectingNodeId: storeAct.setInspectingNodeId, setOverlay, setScriptLogsByNode: ui.setScriptLogsByNode,
+    setStatusLog: storeAct.setStatusLog, setTemplateDrawerOpen: storeAct.setTemplateDrawerOpen,
+    textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef,
+  };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);
   const {
-    handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal,
-    // 脚本调度器与协同 patch 提交器在 hook 内部实现，节点操作 hook 与 App 自身都要用，这里统一取出后回灌 ctx
-    executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches,
+    handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh,
+    handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots,
+    commitInteractiveNodePatches,
   } = useWidgetScriptExecution(canvasCtx);
   useEffect(() => bindCordisNodeActions(nodeActions), [nodeActions]);
+
   const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript };
-  const { handlePatchNode, handleEditTitle, handleEditBody, handleRemoveDanglingPlug, handleOpenInspector, handleResizeNode, handleUpdateDefaultVar, handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleSaveAsTemplate, handleDeleteCustomTemplate, handleUpdateAnnotation, handleDeleteAnnotation } = useCanvasNodeOps(nodeOpsCtx);
+  const nodeOps = useCanvasNodeOps(nodeOpsCtx);
 
   const { onNodesChange } = useCanvasRfNodesSync({
     SELF_CID, lod, viewportBucketKey, renderVersion, threeRingBounds,
     chunkManagerRef, draggingNodeIdsRef, edgesRef, rfNodesRef, effectiveNodesRef,
-    effectiveNodes, effectiveAnnotations, annotationEditMode,
-    widgetHistoryNodeId, widgetHistory, widgetHistoryLoading, busyButtonKey,
+    effectiveNodes, effectiveAnnotations, annotationEditMode: tb.annotationEditMode,
+    widgetHistoryNodeId: tb.widgetHistoryNodeId, widgetHistory, widgetHistoryLoading, busyButtonKey: tb.busyButtonKey,
     setRfNodes, setBase, setChunkSyncTick, pushHistory, commitInteractiveNodePatches,
     handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleResetNodeLocal,
-    handleEditTitle, handleEditBody, handleResizeNode, handleOpenInspector,
-    handleDuplicateNode, handleDeleteNode, handleRemoveDanglingPlug, handleOpenWidgetHistory,
-    handleUpdateAnnotation, handleDeleteAnnotation,
+    handleEditTitle: nodeOps.handleEditTitle, handleEditBody: nodeOps.handleEditBody,
+    handleResizeNode: nodeOps.handleResizeNode, handleOpenInspector: nodeOps.handleOpenInspector,
+    handleDuplicateNode: nodeOps.handleDuplicateNode, handleDeleteNode: nodeOps.handleDeleteNode,
+    handleRemoveDanglingPlug: nodeOps.handleRemoveDanglingPlug, handleOpenWidgetHistory,
+    handleUpdateAnnotation: nodeOps.handleUpdateAnnotation, handleDeleteAnnotation: nodeOps.handleDeleteAnnotation,
+  });
+
+  const edgeCtx: CanvasEdgeOpsCtx = {
+    SELF_CID, baseRef, pushHistory, setBase,
+    setHistoryDrawerOpen: storeAct.setHistoryDrawerOpen, setInspectingEdgeId: storeAct.setInspectingEdgeId,
+    setInspectingNodeId: storeAct.setInspectingNodeId, setStatusLog: storeAct.setStatusLog,
+    setWidgetHistoryNodeId: storeAct.setWidgetHistoryNodeId,
+  };
+  const edgeOps = useCanvasEdgeOps(edgeCtx);
+
+  const groupOps = useCanvasGroupOps({
+    selfCid: SELF_CID, rf, rfNodes, rfNodesRef, baseRef, effectiveNodesRef,
+    selectedEdgeIds: edgeOps.selectedEdgeIds, setSelectedEdgeIds: edgeOps.setSelectedEdgeIds,
+    setBase, setRfNodes, setChunkSyncTick, pushHistory,
+  });
+
+  const handleShortcutEscape = useCallback(() => {
+    storeAct.setMultiSelectMode(false);
+    edgeOps.setEditingEdgeLabelId(null);
+    storeAct.setQuickAddPos(null);
+  }, [edgeOps.setEditingEdgeLabelId]);
+  const toggleSearchOpen = useCallback(() => storeAct.setSearchOpen((v) => !v), []);
+  useCanvasShortcuts({
+    onToggleSearch: toggleSearchOpen,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    onDeleteSelected: groupOps.deleteSelected,
+    onEscape: handleShortcutEscape,
   });
 
   const mountedWidgetIdSet = useMemo(() => {
@@ -638,464 +278,224 @@ function HybridCanvasWorkspace() {
     return s;
   }, [rfNodes]);
 
-  const selectedWidgetIds = useMemo(
-    () => rfNodes.filter((n) => n.selected && n.type === 'widget').map((n) => n.id),
-    [rfNodes]
-  );
-
-  const handleSaveGroupTemplate = useCallback(() => {
-    if (selectedWidgetIds.length === 0) return;
-    const defaultName = `组合模板 (${selectedWidgetIds.length} 组件)`;
-    const input = typeof window !== 'undefined' ? window.prompt('请输入大模板名称：', defaultName) : defaultName;
-    if (input === null) return;
-    const tpl = buildGroupTemplateFromSelection(input, selectedWidgetIds, effectiveNodesRef.current, baseRef.current.edges);
-    if (!tpl) {
-      setStatusLog('未能创建大模板：所选节点无效');
-      return;
-    }
-    setGroupTemplates((prev) => {
-      const next = [tpl, ...prev];
-      saveGroupTemplates(next);
-      return next;
-    });
-    setTemplateDrawerOpen(true);
-    setStatusLog(`已保存大模板「${tpl.name}」（${tpl.nodes.length} 组件 / ${tpl.edges.length} 连线）`);
-  }, [selectedWidgetIds, setStatusLog, setTemplateDrawerOpen]);
-
-  const handleInstantiateGroupTemplate = useCallback(
-    (tpl: GroupTemplate) => {
-      const center = rf.screenToFlowPosition({
-        x: typeof window !== 'undefined' ? window.innerWidth * 0.5 : 640,
-        y: typeof window !== 'undefined' ? window.innerHeight * 0.5 : 360,
-      });
-      const created = instantiateGroupTemplate(
-        tpl,
-        center.x - tpl.width * 0.5,
-        center.y - tpl.height * 0.5,
-        SELF_CID
-      );
-      if (created.nodes.length === 0) return;
-      pushHistory();
-      setBase((prev) => {
-        const nextNodes = { ...prev.nodes };
-        const nextEdges = { ...prev.edges };
-        for (const n of created.nodes) nextNodes[n.id] = n;
-        for (const e of created.edges) nextEdges[e.id] = e;
-        return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
-      });
-      setChunkSyncTick((t) => t + 1);
-      setStatusLog(`已插入大模板「${tpl.name}」（${created.nodes.length} 组件 / ${created.edges.length} 连线）`);
-    },
-    [pushHistory, rf, setBase, setChunkSyncTick, setStatusLog]
-  );
-
-  const handleDeleteGroupTemplate = useCallback(
-    (id: string) => {
-      setGroupTemplates((prev) => {
-        const next = prev.filter((g) => g.id !== id);
-        saveGroupTemplates(next);
-        return next;
-      });
-      setStatusLog('已删除组合大模板');
-    },
-    [setStatusLog]
-  );
-
-  const handleDuplicateSelectedGroup = useCallback(() => {
-    if (selectedWidgetIds.length === 0) return;
-    const tpl = buildGroupTemplateFromSelection('__dup__', selectedWidgetIds, effectiveNodesRef.current, baseRef.current.edges);
-    if (!tpl) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    for (const id of selectedWidgetIds) {
-      const node = effectiveNodesRef.current[id];
-      if (!node || node.danglingPlug) continue;
-      minX = Math.min(minX, node.x);
-      minY = Math.min(minY, node.y);
-    }
-    if (!Number.isFinite(minX) || !Number.isFinite(minY)) return;
-    const created = instantiateGroupTemplate(tpl, minX + 80, minY + 80, SELF_CID);
-    const createdIdSet = new Set(created.nodes.map((n) => n.id));
-    pushHistory();
-    setBase((prev) => {
-      const nextNodes = { ...prev.nodes };
-      const nextEdges = { ...prev.edges };
-      for (const n of created.nodes) nextNodes[n.id] = n;
-      for (const e of created.edges) nextEdges[e.id] = e;
-      return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
-    });
-    setRfNodes((prev) => prev.map((n) => ({ ...n, selected: createdIdSet.has(n.id) })));
-    setChunkSyncTick((t) => t + 1);
-    setStatusLog(`已整体复制 ${created.nodes.length} 个组件与 ${created.edges.length} 条内部连线`);
-  }, [pushHistory, selectedWidgetIds, setBase, setChunkSyncTick, setRfNodes, setStatusLog]);
-
-  const handleDeleteSelectedGroup = useCallback(() => {
-    if (selectedWidgetIds.length === 0) return;
-    const targetSet = new Set(selectedWidgetIds.filter((id) => !effectiveNodesRef.current[id]?.locked));
-    if (targetSet.size === 0) {
-      setStatusLog('所选组件均已锁定，请先解锁后再删除');
-      return;
-    }
-    pushHistory();
-    setBase((prev) => {
-      const nextNodes = { ...prev.nodes };
-      const nextEdges = { ...prev.edges };
-      for (const id of targetSet) delete nextNodes[id];
-      for (const [eid, e] of Object.entries(nextEdges)) {
-        if (targetSet.has(e.source) || targetSet.has(e.target)) delete nextEdges[eid];
-      }
-      return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
-    });
-    if (inspectingNodeId && targetSet.has(inspectingNodeId)) setInspectingNodeId(null);
-    setChunkSyncTick((t) => t + 1);
-    setStatusLog(`已整体删除 ${targetSet.size} 个组件及关联连线`);
-  }, [inspectingNodeId, pushHistory, selectedWidgetIds, setBase, setChunkSyncTick, setInspectingNodeId, setStatusLog]);
-
-  deleteSelectedRef.current = () => {
-    const selectedNodes = rfNodesRef.current.filter((n) => n.selected);
-    const widgetIds = selectedNodes
-      .filter((n) => n.type === 'widget' && !effectiveNodesRef.current[n.id]?.locked)
-      .map((n) => n.id);
-    const lockedWidgetCount = selectedNodes.filter(
-      (n) => n.type === 'widget' && effectiveNodesRef.current[n.id]?.locked
-    ).length;
-    const annIds = selectedNodes
-      .filter((n) => n.id.startsWith('ann-node:'))
-      .map((n) => n.id.slice('ann-node:'.length));
-    const edgeIds = Array.from(selectedEdgeIds).filter((eid) => Boolean(baseRef.current.edges[eid]));
-
-    if (widgetIds.length === 0 && annIds.length === 0 && edgeIds.length === 0) {
-      if (lockedWidgetCount > 0) setStatusLog('所选组件已锁定，请先解锁后再删除');
-      return;
-    }
-
-    const wSet = new Set(widgetIds);
-    const aSet = new Set(annIds);
-    const eSet = new Set(edgeIds);
-    pushHistory();
-    setBase((prev) => {
-      const nextNodes = { ...prev.nodes };
-      const nextAnns = { ...prev.annotations };
-      const nextEdges = { ...prev.edges };
-      for (const wid of wSet) delete nextNodes[wid];
-      for (const aid of aSet) delete nextAnns[aid];
-      for (const eid of eSet) delete nextEdges[eid];
-      for (const [eid, e] of Object.entries(nextEdges)) {
-        if (wSet.has(e.source) || wSet.has(e.target)) delete nextEdges[eid];
-      }
-      return {
-        ...prev,
-        version: prev.version + 1,
-        nodes: nextNodes,
-        annotations: nextAnns,
-        edges: nextEdges,
-      };
-    });
-    if (inspectingNodeId && wSet.has(inspectingNodeId)) setInspectingNodeId(null);
-    if (inspectingEdgeId && eSet.has(inspectingEdgeId)) setInspectingEdgeId(null);
-    if (eSet.size > 0) setSelectedEdgeIds(new Set());
-    setChunkSyncTick((t) => t + 1);
-    const parts: string[] = [];
-    if (wSet.size > 0) parts.push(`${wSet.size} 个组件`);
-    if (aSet.size > 0) parts.push(`${aSet.size} 个注释`);
-    if (eSet.size > 0) parts.push(`${eSet.size} 条连线`);
-    setStatusLog(`已删除 ${parts.join('、')}`);
-  };
-
-  const edgeCtx: CanvasEdgeOpsCtx = { SELF_CID, baseRef, pushHistory, setBase, setHistoryDrawerOpen, setInspectingEdgeId, setInspectingNodeId, setStatusLog, setWidgetHistoryNodeId };
-  const {
-    handleUpdateEdgeControlPoints, handleEditEdgeLabel, handleCommitEdgeLabel, handleCancelEditEdgeLabel,
-    handleOpenEdgeSettings, handleUpdateEdge, handleDeleteEdgeById,
-    selectedEdgeIds, setSelectedEdgeIds, editingEdgeLabelId, setEditingEdgeLabelId,
-  } = useCanvasEdgeOps(edgeCtx);
-
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const hoverHighlight = useMemo(
-    () => computeNodeHoverHighlight(hoveredNodeId, base.edges),
-    [hoveredNodeId, base.edges]
-  );
-
+  const hoverHighlight = useMemo(() => computeNodeHoverHighlight(hoveredNodeId, base.edges), [hoveredNodeId, base.edges]);
   const displayRfNodes: Node[] = useMemo(() => {
-    if (!hoverHighlight) return rfNodes;
-    return rfNodes.map((n) => {
-      if (n.type !== 'widget') return n;
-      return {
-        ...n,
-        data: {
-          ...(n.data as WidgetNodeData),
-          hoverHighlightRole: getNodeHoverRole(n.id, hoverHighlight),
-        },
-      };
-    });
-  }, [rfNodes, hoverHighlight]);
+    const baseList = !hoverHighlight
+      ? rfNodes
+      : rfNodes.map((n) =>
+          n.type !== 'widget'
+            ? n
+            : { ...n, data: { ...(n.data as WidgetNodeData), hoverHighlightRole: getNodeHoverRole(n.id, hoverHighlight) } }
+        );
+    if (!ghostDiff) return baseList;
+    return [...baseList, ...(buildGhostOverlayNodes(ghostDiff, effectiveNodes) as unknown as Node[])];
+  }, [rfNodes, hoverHighlight, ghostDiff, effectiveNodes]);
 
   const rfEdges: Edge[] = useMemo(
     () =>
       buildReactFlowEdges({
-        lod,
-        edges: base.edges,
-        nodes: base.nodes,
-        mountedWidgetIdSet,
-        selectedEdgeIds,
-        editingEdgeLabelId,
-        hoverHighlight,
-        edgeRuntimeMap: overlay.edgeRuntime,
-        onUpdateControlPoints: handleUpdateEdgeControlPoints,
-        onEditLabel: handleEditEdgeLabel,
-        onCommitLabel: handleCommitEdgeLabel,
-        onCancelEditLabel: handleCancelEditEdgeLabel,
-        onOpenSettings: handleOpenEdgeSettings,
+        lod, edges: base.edges, nodes: base.nodes, annotations: effectiveAnnotations, mountedWidgetIdSet,
+        selectedEdgeIds: edgeOps.selectedEdgeIds, editingEdgeLabelId: edgeOps.editingEdgeLabelId,
+        hoverHighlight, edgeRuntimeMap: overlay.edgeRuntime,
+        onUpdateControlPoints: edgeOps.handleUpdateEdgeControlPoints,
+        onEditLabel: edgeOps.handleEditEdgeLabel,
+        onCommitLabel: edgeOps.handleCommitEdgeLabel,
+        onCancelEditLabel: edgeOps.handleCancelEditEdgeLabel,
+        onOpenSettings: edgeOps.handleOpenEdgeSettings,
       }),
     [
-      lod,
-      base.edges,
-      base.nodes,
-      mountedWidgetIdSet,
-      selectedEdgeIds,
-      editingEdgeLabelId,
-      hoverHighlight,
-      overlay.edgeRuntime,
-      handleUpdateEdgeControlPoints,
-      handleEditEdgeLabel,
-      handleCommitEdgeLabel,
-      handleCancelEditEdgeLabel,
-      handleOpenEdgeSettings,
+      lod, base.edges, base.nodes, effectiveAnnotations, mountedWidgetIdSet, edgeOps.selectedEdgeIds, edgeOps.editingEdgeLabelId,
+      hoverHighlight, overlay.edgeRuntime, edgeOps.handleUpdateEdgeControlPoints, edgeOps.handleEditEdgeLabel,
+      edgeOps.handleCommitEdgeLabel, edgeOps.handleCancelEditEdgeLabel, edgeOps.handleOpenEdgeSettings,
     ]
+  );
+  const displayRfEdges: Edge[] = useMemo(
+    () => (ghostDiff ? [...rfEdges, ...(buildGhostOverlayEdges(ghostDiff) as unknown as Edge[])] : rfEdges),
+    [rfEdges, ghostDiff]
   );
 
   const edgeConnectionsCtx: CanvasEdgeConnectionsCtx = {
-    ...canvasCtx,
-    ...nodeOpsCtx,
-    buildEdgeSnapshots,
-    buildPeerSnapshots,
-    handleRemoveDanglingPlug,
-    setEditingEdgeLabelId,
-    setSelectedEdgeIds,
+    ...canvasCtx, ...nodeOpsCtx, buildEdgeSnapshots, buildPeerSnapshots,
+    handleRemoveDanglingPlug: nodeOps.handleRemoveDanglingPlug,
+    setEditingEdgeLabelId: edgeOps.setEditingEdgeLabelId,
+    setSelectedEdgeIds: edgeOps.setSelectedEdgeIds,
   };
-  const {
-    onConnect,
-    onReconnectStart,
-    onReconnect,
-    onReconnectEnd,
-    onEdgesChange,
-  } = useCanvasEdgeConnections(edgeConnectionsCtx);
-
+  const { onConnect, onReconnectStart, onReconnect, onReconnectEnd, onEdgesChange } = useCanvasEdgeConnections(edgeConnectionsCtx);
 
   const { handleSaveToBackend, handleSpawnStress } = useCanvasBackendSave({
-    SELF_CID,
-    base,
-    overlay,
-    saveKeyInput,
-    historyDrawerOpen,
-    roomNameRef,
-    rf,
-    setBase,
-    setOverlay,
-    setIsSavingBase,
-    setSaveKeyError,
-    setSaveModalOpen,
-    setChunkSyncTick,
-    setStatusLog,
-    loadRoomHistory,
+    SELF_CID, base, overlay, saveKeyInput: ui.saveKeyInput, historyDrawerOpen: tb.historyDrawerOpen,
+    roomNameRef, rf, setBase, setOverlay, setIsSavingBase: ui.setIsSavingBase,
+    setSaveKeyError: ui.setSaveKeyError, setSaveModalOpen: storeAct.setSaveModalOpen,
+    setChunkSyncTick, setStatusLog: storeAct.setStatusLog, loadRoomHistory,
   });
 
-  const inspectingNode = inspectingNodeId ? effectiveNodes[inspectingNodeId] ?? null : null;
-  const inspectingEdge = inspectingEdgeId && base.edges[inspectingEdgeId] ? base.edges[inspectingEdgeId] : null;
+  const inspectingNode = tb.inspectingNodeId ? effectiveNodes[tb.inspectingNodeId] ?? null : null;
+  const inspectingEdge = tb.inspectingEdgeId && base.edges[tb.inspectingEdgeId] ? base.edges[tb.inspectingEdgeId] : null;
   const inspectingEdgeSourceTitle = inspectingEdge ? base.nodes[inspectingEdge.source]?.title || inspectingEdge.source : '';
   const inspectingEdgeTargetTitle = inspectingEdge ? base.nodes[inspectingEdge.target]?.title || inspectingEdge.target : '';
 
-  useEffect(() => {
-    canvasStore.setState({
-      roomName: normalizeRoomPath(roomName),
-      roomStatus,
-      revision: base.version,
-      selectedNodeId: inspectingNodeId,
-      selectedEdgeId: inspectingEdgeId,
-    });
-  }, [roomName, roomStatus, base.version, inspectingNodeId, inspectingEdgeId]);
-
   const { workspaceUi, workspaceActions } = useWorkspaceBindings({
     ui: {
-      templateDrawerOpen, templateCount: allTemplates.length, lod, canUndo: historyMeta.canUndo,
-      canRedo: historyMeta.canRedo, historyDrawerOpen, roomStatus, allTemplates, inspectingNode,
-      scriptLogsByNode, roomName, roomHistory, historyLoading, isSavingBase, saveKeyInput,
-      saveKeyError, rollbackError, inspectingEdge, inspectingEdgeSourceTitle, inspectingEdgeTargetTitle,
-      statusLog, searchOpen, quickAddPos, roomModalOpen, roomWsUrl, saveModalOpen,
-      showMinimap, annotationEditMode, showDiagnostics, isDark,
-      multiSelectMode, groupTemplates,
+      templateCount: allTemplates.length, lod, canUndo: historyMeta.canUndo, canRedo: historyMeta.canRedo,
+      allTemplates, inspectingNode, scriptLogsByNode: ui.scriptLogsByNode, roomHistory, historyLoading,
+      isSavingBase: ui.isSavingBase, saveKeyInput: ui.saveKeyInput, saveKeyError: ui.saveKeyError,
+      rollbackError: ui.rollbackError, inspectingEdge, inspectingEdgeSourceTitle, inspectingEdgeTargetTitle,
+      isDark, roomWsUrl, groupTemplates: groupOps.groupTemplates,
     },
-    rf, effectiveNodesRef, effectiveAnnotationsRef, renderedScriptsRef, roomClientRef,
-    setTemplateDrawerOpen, setInspectingNodeId, setInspectingEdgeId, setSearchOpen, setRollbackError,
-    setHistoryDrawerOpen, setRoomModalOpen, setSaveKeyError, setSaveModalOpen, setSaveKeyInput,
-    setQuickAddPos, setChunkSyncTick, setStatusLog,
-    setRoomWsUrl, setRoomName, setShowMinimap, setAnnotationEditMode, setShowDiagnostics,
-    handleCreateTemplateCenter, handleUndo, handleRedo, handleDeleteCustomTemplate,
-    handleClearScriptLogs, handlePatchNode, handleRunScriptRefresh, handleUpdateDefaultVar,
-    handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
-    handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
+    rf, effectiveNodesRef, effectiveAnnotationsRef, roomClientRef,
+    setRollbackError: ui.setRollbackError, setSaveKeyError: ui.setSaveKeyError,
+    setSaveKeyInput: ui.setSaveKeyInput, setRoomWsUrl,
+    handleCreateTemplateCenter, handleUndo, handleRedo,
+    handleDeleteCustomTemplate: nodeOps.handleDeleteCustomTemplate,
+    handleClearScriptLogs: ui.handleClearScriptLogs,
+    handlePatchNode: nodeOps.handlePatchNode, handleRunScriptRefresh,
+    handleUpdateDefaultVar: nodeOps.handleUpdateDefaultVar, handleDeleteDefaultVar: nodeOps.handleDeleteDefaultVar,
+    handleDuplicateNode: nodeOps.handleDuplicateNode, handleDeleteNode: nodeOps.handleDeleteNode,
+    handleResetNodeLocal, handleSaveAsTemplate: nodeOps.handleSaveAsTemplate, handleRollbackVersion,
+    handleUpdateEdge: edgeOps.handleUpdateEdge, handleDeleteEdgeById: edgeOps.handleDeleteEdgeById,
     handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
-    setMultiSelectMode, handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
+    handleInstantiateGroupTemplate: groupOps.handleInstantiateGroupTemplate,
+    handleDeleteGroupTemplate: groupOps.handleDeleteGroupTemplate,
   });
 
   return (
     <CanvasWorkspaceProvider ui={workspaceUi} actions={workspaceActions}>
-    <div
-      className="relative h-full w-full overflow-hidden"
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-    >
-      <CanvasTopBar />
-      <BackendModeBanner />
+      <div className="relative h-full w-full overflow-hidden" onDragOver={handleDragOver} onDrop={handleDrop}>
+        <CanvasTopBar />
+        <BackendModeBanner />
 
-      {/* 工程诊断与高级运维浮层（已抽离至 CanvasDialogs.tsx） */}
-      <DiagnosticsPopover
-        open={showDiagnostics}
-        totalNodes={Object.keys(effectiveNodes).length}
-        domNodes={rfNodes.length}
-        tileCacheSize={tileCacheRef.current.size}
-        showChunkGrid={showChunkGrid}
-        onToggleChunkGrid={() => setShowChunkGrid((v) => !v)}
-        onCopyChunkLink={() => void handleCopyChunkLink()}
-        onExportJSON={handleExportJSON}
-        onTriggerImport={() => importInputRef.current?.click()}
-        onSpawnStress={handleSpawnStress}
-        onResetLocalOverlay={() => {
-          pushHistory();
-          renderedScriptsRef.current.clear();
-          setScriptLogsByNode({});
-          setOverlay(createEmptyOverlay());
-          setChunkSyncTick((t) => t + 1);
-          setStatusLog('已清空所有个人本地叠加层，恢复后端权威默认值');
-        }}
-        importInputRef={importInputRef}
-        onImportJSONFile={handleImportJSONFile}
-      />
+        <DiagnosticsPopover
+          open={tb.showDiagnostics}
+          totalNodes={Object.keys(effectiveNodes).length}
+          domNodes={rfNodes.length}
+          tileCacheSize={tileCacheRef.current.size}
+          showChunkGrid={ui.showChunkGrid}
+          onToggleChunkGrid={() => storeAct.setShowChunkGrid((v) => !v)}
+          onCopyChunkLink={() => void handleCopyChunkLink()}
+          onExportJSON={handleExportJSON}
+          onTriggerImport={() => importInputRef.current?.click()}
+          onSpawnStress={handleSpawnStress}
+          onResetLocalOverlay={() => {
+            pushHistory();
+            renderedScriptsRef.current.clear();
+            ui.setScriptLogsByNode({});
+            setOverlay(createEmptyOverlay());
+            setChunkSyncTick((t) => t + 1);
+            storeAct.setStatusLog('已清空所有个人本地叠加层，恢复后端权威默认值');
+          }}
+          importInputRef={importInputRef}
+          onImportJSONFile={handleImportJSONFile}
+        />
 
-      <CanvasSideDrawers />
+        <CanvasSideDrawers />
 
-      {/* 上层 React Flow + 底层同步 Canvas 瓦片层 */}
-      <ReactFlow
-        colorMode={resolvedTheme}
-        nodes={displayRfNodes}
-        edges={rfEdges}
-        onNodeMouseEnter={(_ev, node) => {
-          if (node.type === 'widget') setHoveredNodeId(node.id);
-        }}
-        onNodeMouseLeave={(_ev, node) => {
-          setHoveredNodeId((prev) => (prev === node.id ? null : prev));
-        }}
-        panOnDrag={multiSelectMode ? [1, 2] : true}
-        selectionOnDrag={multiSelectMode}
-        selectionMode={SelectionMode.Partial}
-        zoomOnPinch
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        edgesReconnectable
-        reconnectRadius={24}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onReconnectStart={onReconnectStart}
-        onReconnect={onReconnect}
-        onReconnectEnd={onReconnectEnd}
-        onEdgeContextMenu={(ev, edge) => {
-          ev.preventDefault();
-          const initial = baseRef.current.edges[edge.id];
-          if (!initial) return;
-          const nextBi = !initial.bidirectional;
-          pushHistory();
-          setBase((prev) => {
-            const cur = prev.edges[edge.id];
-            if (!cur) return prev;
-            return {
-              ...prev,
-              version: prev.version + 1,
-              edges: {
-                ...prev.edges,
-                [edge.id]: { ...cur, bidirectional: nextBi, rev: cur.rev + 1, cid: SELF_CID },
-              },
-            };
-          });
-          setStatusLog(nextBi ? '已切换为单线双向连线（<——>）' : '已切换为单向连线（——>）');
-        }}
-        onEdgeDoubleClick={(_ev, edge) => {
-          handleEditEdgeLabel(edge.id);
-        }}
-        onPaneClick={() => {
-          setInspectingNodeId(null);
-          setInspectingEdgeId(null);
-          setEditingEdgeLabelId(null);
-        }}
-        onPaneContextMenu={(ev) => {
-          ev.preventDefault();
-          if (suppressNextContextMenuRef.current) {
-            suppressNextContextMenuRef.current = false;
-            return;
-          }
-          if (multiSelectMode) {
-            if (!rightPanMovedRef.current) {
-              setMultiSelectMode(false);
-              setStatusLog('已退出框选模式');
+        <ReactFlow
+          colorMode={resolvedTheme}
+          nodes={displayRfNodes}
+          edges={displayRfEdges}
+          onNodeClick={(_ev, node) => { if (node.type === 'widget') storeAct.setSelectedNodeId(node.id); }}
+          onNodeMouseEnter={(_ev, node) => { if (node.type === 'widget') setHoveredNodeId(node.id); }}
+          onNodeMouseLeave={(_ev, node) => { setHoveredNodeId((prev) => (prev === node.id ? null : prev)); }}
+          panOnDrag={multiSelectMode ? [1, 2] : true}
+          selectionOnDrag={multiSelectMode}
+          selectionMode={SelectionMode.Partial}
+          zoomOnPinch
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          edgesReconnectable
+          reconnectRadius={24}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onReconnectStart={onReconnectStart}
+          onReconnect={onReconnect}
+          onReconnectEnd={onReconnectEnd}
+          onEdgeContextMenu={(ev, edge) => {
+            ev.preventDefault();
+            const initial = baseRef.current.edges[edge.id];
+            if (!initial) return;
+            const nextBi = !initial.bidirectional;
+            pushHistory();
+            setBase((prev) => {
+              const cur = prev.edges[edge.id];
+              if (!cur) return prev;
+              return {
+                ...prev,
+                version: prev.version + 1,
+                edges: { ...prev.edges, [edge.id]: { ...cur, bidirectional: nextBi, rev: cur.rev + 1, cid: SELF_CID } },
+              };
+            });
+            storeAct.setStatusLog(nextBi ? '已切换为单线双向连线（<——>）' : '已切换为单向连线（——>）');
+          }}
+          onEdgeDoubleClick={(_ev, edge) => edgeOps.handleEditEdgeLabel(edge.id)}
+          onPaneClick={() => {
+            storeAct.setInspectingNodeId(null);
+            storeAct.setInspectingEdgeId(null);
+            edgeOps.setEditingEdgeLabelId(null);
+          }}
+          onPaneContextMenu={(ev) => {
+            ev.preventDefault();
+            if (groupOps.suppressNextContextMenuRef.current) { groupOps.suppressNextContextMenuRef.current = false; return; }
+            if (multiSelectMode) {
+              if (!groupOps.rightPanMovedRef.current) {
+                storeAct.setMultiSelectMode(false);
+                storeAct.setStatusLog('已退出框选模式');
+              }
+              groupOps.rightPanMovedRef.current = false;
+              return;
             }
-            rightPanMovedRef.current = false;
-            return;
-          }
-          const pt = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
-          setQuickAddPos({ screenX: ev.clientX, screenY: ev.clientY, worldX: pt.x, worldY: pt.y });
-        }}
-        selectionKeyCode="Shift"
-        multiSelectionKeyCode="Shift"
-        deleteKeyCode={null}
-        minZoom={0.12}
-        maxZoom={2.5}
-        defaultViewport={{ x: 330, y: 340, zoom: 0.82 }}
-        style={{ background: 'transparent' }}
-      >
-        <ChunkUnderlayCanvas
-          chunkManager={chunkManagerRef.current}
-          tileCache={tileCacheRef.current}
+            const pt = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+            storeAct.setQuickAddPos({ screenX: ev.clientX, screenY: ev.clientY, worldX: pt.x, worldY: pt.y });
+          }}
+          selectionKeyCode="Shift"
+          multiSelectionKeyCode="Shift"
+          deleteKeyCode={null}
+          minZoom={0.12}
+          maxZoom={2.5}
+          defaultViewport={{ x: 330, y: 340, zoom: 0.82 }}
+          style={{ background: 'transparent' }}
+        >
+          <ChunkUnderlayCanvas
+            chunkManager={chunkManager}
+            tileCache={tileCacheRef.current}
+            nodes={effectiveNodes}
+            annotations={effectiveAnnotations}
+            edges={base.edges}
+            lod={lod}
+            showChunkGrid={ui.showChunkGrid}
+            annotationEditMode={tb.annotationEditMode}
+            renderVersion={renderVersion}
+            isDark={isDark}
+          />
+          <CanvasMinimapPanel isDark={isDark} />
+        </ReactFlow>
+
+        <CanvasMultiSelectBar
+          multiSelectMode={multiSelectMode}
+          selectedCount={groupOps.selectedWidgetIds.length}
+          onSaveGroupTemplate={groupOps.handleSaveGroupTemplate}
+          onDuplicateSelectedGroup={groupOps.handleDuplicateSelectedGroup}
+          onDeleteSelectedGroup={groupOps.handleDeleteSelectedGroup}
+          onExitMultiSelect={() => {
+            storeAct.setMultiSelectMode(false);
+            storeAct.setStatusLog('已退出框选模式');
+          }}
+        />
+
+        <CanvasGhostDiffOverlay />
+        <CanvasProjectionViews
           nodes={effectiveNodes}
           annotations={effectiveAnnotations}
-          edges={base.edges}
-          lod={lod}
-          showChunkGrid={showChunkGrid}
-          annotationEditMode={annotationEditMode}
-          renderVersion={renderVersion}
-          isDark={isDark}
+          onFocusNode={(nodeId) => {
+            const n = effectiveNodesRef.current[nodeId];
+            if (n) rf.setCenter(n.x + n.width / 2, n.y + n.height / 2, { zoom: 1, duration: 260 });
+            nodeOps.handleOpenInspector(nodeId);
+          }}
+          onPatchNode={nodeOps.handlePatchNode}
+          onToggleDataLock={handleToggleDataLock}
         />
-        {showMinimap && (
-          <Panel position="bottom-right">
-            <div className="atlas-minimap-shell">
-              <div className="atlas-minimap-header">
-                <span>小地图</span>
-                <span className="font-mono text-[10px] opacity-60">220×140</span>
-              </div>
-              <MiniMap
-                pannable
-                zoomable
-                nodeComponent={AtlasMiniMapNode}
-                nodeColor={(n) => (n.data as { entity?: { color?: string } })?.entity?.color || '#38bdf8'}
-                maskColor={isDark ? 'rgba(11, 13, 19, 0.72)' : 'rgba(241, 245, 249, 0.72)'}
-              />
-            </div>
-          </Panel>
-        )}
-      </ReactFlow>
-
-      <CanvasMultiSelectBar
-        multiSelectMode={multiSelectMode}
-        selectedCount={selectedWidgetIds.length}
-        onSaveGroupTemplate={handleSaveGroupTemplate}
-        onDuplicateSelectedGroup={handleDuplicateSelectedGroup}
-        onDeleteSelectedGroup={handleDeleteSelectedGroup}
-        onExitMultiSelect={() => {
-          setMultiSelectMode(false);
-          setStatusLog('已退出框选模式');
-        }}
-      />
-
-      <CanvasModalsOverlay />
-    </div>
+        <CanvasModalsOverlay />
+      </div>
     </CanvasWorkspaceProvider>
   );
 }

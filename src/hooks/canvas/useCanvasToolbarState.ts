@@ -1,53 +1,51 @@
 /**
  * @file useCanvasToolbarState.ts
- * @description Encapsulates toolbar, panel, inspector, and modal open/close UI state extracted from App.tsx.
+ * @description v155（Phase 3）：薄门面 Hook，直接代理 `canvasStore` 中的工具栏/抽屉/检查器单一真相源状态，
+ * 彻底消除与 `canvasStore` 重复的本地 `useState`。
  */
-import { useState } from 'react';
+import {
+  canvasStoreActions,
+  useCanvasStore,
+  type QuickAddPosition,
+} from '../../store/canvasStore';
 
-export interface QuickAddPosition {
-  screenX: number;
-  screenY: number;
-  worldX: number;
-  worldY: number;
-}
+export type { QuickAddPosition };
 
 export function useCanvasToolbarState() {
-  const [annotationEditMode, setAnnotationEditMode] = useState(false);
-  const [showMinimap, setShowMinimap] = useState(true);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [quickAddPos, setQuickAddPos] = useState<QuickAddPosition | null>(null);
-  const [templateDrawerOpen, setTemplateDrawerOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
-  );
-  const [inspectingNodeId, setInspectingNodeId] = useState<string | null>(null);
-  const [inspectingEdgeId, setInspectingEdgeId] = useState<string | null>(null);
-  const [busyButtonKey, setBusyButtonKey] = useState<string | null>(null);
-  const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
-  const [widgetHistoryNodeId, setWidgetHistoryNodeId] = useState<string | null>(null);
+  const annotationEditMode = useCanvasStore((s) => s.annotationEditMode);
+  const showMinimap = useCanvasStore((s) => s.showMinimap);
+  const showDiagnostics = useCanvasStore((s) => s.showDiagnostics);
+  const quickAddPos = useCanvasStore((s) => s.quickAddPos);
+  const templateDrawerOpen = useCanvasStore((s) => s.templateDrawerOpen);
+  const inspectingNodeId = useCanvasStore((s) => s.selectedNodeId);
+  const inspectingEdgeId = useCanvasStore((s) => s.selectedEdgeId);
+  const busyButtonKey = useCanvasStore((s) => s.busyButtonKey);
+  const saveModalOpen = useCanvasStore((s) => s.saveModalOpen);
+  const historyDrawerOpen = useCanvasStore((s) => s.historyDrawerOpen);
+  const widgetHistoryNodeId = useCanvasStore((s) => s.widgetHistoryNodeId);
 
   return {
     annotationEditMode,
-    setAnnotationEditMode,
+    setAnnotationEditMode: canvasStoreActions.setAnnotationEditMode,
     showMinimap,
-    setShowMinimap,
+    setShowMinimap: canvasStoreActions.setShowMinimap,
     showDiagnostics,
-    setShowDiagnostics,
+    setShowDiagnostics: canvasStoreActions.setShowDiagnostics,
     quickAddPos,
-    setQuickAddPos,
+    setQuickAddPos: canvasStoreActions.setQuickAddPos,
     templateDrawerOpen,
-    setTemplateDrawerOpen,
+    setTemplateDrawerOpen: canvasStoreActions.setTemplateDrawerOpen,
     inspectingNodeId,
-    setInspectingNodeId,
+    setInspectingNodeId: canvasStoreActions.setInspectingNodeId,
     inspectingEdgeId,
-    setInspectingEdgeId,
+    setInspectingEdgeId: canvasStoreActions.setInspectingEdgeId,
     busyButtonKey,
-    setBusyButtonKey,
+    setBusyButtonKey: canvasStoreActions.setBusyButtonKey,
     saveModalOpen,
-    setSaveModalOpen,
+    setSaveModalOpen: canvasStoreActions.setSaveModalOpen,
     historyDrawerOpen,
-    setHistoryDrawerOpen,
+    setHistoryDrawerOpen: canvasStoreActions.setHistoryDrawerOpen,
     widgetHistoryNodeId,
-    setWidgetHistoryNodeId,
+    setWidgetHistoryNodeId: canvasStoreActions.setWidgetHistoryNodeId,
   };
 }

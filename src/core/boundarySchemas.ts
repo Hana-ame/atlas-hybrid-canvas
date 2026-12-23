@@ -450,6 +450,9 @@ export interface CreateWidgetOp {
   script?: string;
   locked?: boolean;
   dataLocked?: boolean;
+  computeMode?: 'reactive' | 'task';
+  parentZoneId?: string;
+  pinnedOutputs?: Record<string, unknown>;
   singleEdgePerPort?: boolean;
   defaultVars?: Record<string, unknown>;
   /** 可选：直接传入结构化内容积木（自动写入 defaultVars.contents，无需手写脚本） */
@@ -473,6 +476,9 @@ export interface UpdateWidgetOp {
   script?: string;
   locked?: boolean;
   dataLocked?: boolean;
+  computeMode?: 'reactive' | 'task';
+  parentZoneId?: string;
+  pinnedOutputs?: Record<string, unknown>;
   singleEdgePerPort?: boolean;
   defaultVars?: Record<string, unknown>;
   /** 默认 true：浅合并 defaultVars；设为 false 则整体替换 */
@@ -506,6 +512,7 @@ export interface CreateAnnotationOp {
   weight?: 'normal' | 'bold';
   nonInteractive?: boolean;
   acl?: ZoneAclPolicy;
+  collapsed?: boolean;
 }
 
 export interface UpdateAnnotationOp {
@@ -525,6 +532,7 @@ export interface UpdateAnnotationOp {
   weight?: 'normal' | 'bold';
   nonInteractive?: boolean;
   acl?: ZoneAclPolicy;
+  collapsed?: boolean;
 }
 
 export interface DeleteAnnotationOp {
@@ -551,6 +559,15 @@ export interface ConnectEdgeOp {
   controlPoints?: Array<{ x: number; y: number }>;
 }
 
+export interface CreateDeclarativeCardOp {
+  op: 'create_declarative_card';
+  id?: string;
+  presetId?: string;
+  spec?: Record<string, unknown>;
+  x?: number;
+  y?: number;
+}
+
 export interface DeleteEdgeOp {
   op: 'delete_edge';
   id: string;
@@ -558,6 +575,7 @@ export interface DeleteEdgeOp {
 
 export type AgentOperation =
   | CreateFromTemplateOp
+  | CreateDeclarativeCardOp
   | CreateWidgetOp
   | UpdateWidgetOp
   | DeleteWidgetOp
@@ -680,6 +698,9 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
   }
 
   const defaultVars = isPlainRecord(raw.defaultVars) ? sanitizePlainRecord(raw.defaultVars) : undefined;
+  const pinnedOutputs = isPlainRecord(raw.pinnedOutputs) ? sanitizePlainRecord(raw.pinnedOutputs) : undefined;
+  const computeMode = raw.computeMode === 'task' || raw.computeMode === 'reactive' ? raw.computeMode : undefined;
+  const parentZoneId = typeof raw.parentZoneId === 'string' ? raw.parentZoneId.trim().slice(0, 128) : undefined;
   // blocks 保留结构数组，交由 agentOps.ts 内 validateBlocksSafety() 做逐积木 URL/协议安全审计
   const blocks = Array.isArray(raw.blocks) ? (raw.blocks as ContentFlowItem[]) : undefined;
 
@@ -707,6 +728,19 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
         },
       };
 
+    case 'create_declarative_card':
+      return {
+        ok: true,
+        op: {
+          op: 'create_declarative_card',
+          id: readOptionalString(raw, 'id'),
+          presetId: readOptionalString(raw, 'presetId'),
+          spec: isPlainRecord(raw.spec) ? raw.spec : undefined,
+          x: readOptionalNumber(raw, 'x'),
+          y: readOptionalNumber(raw, 'y'),
+        },
+      };
+
     case 'create_widget':
       return {
         ok: true,
@@ -724,6 +758,9 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           script: readOptionalString(raw, 'script'),
           locked: readOptionalBoolean(raw, 'locked'),
           dataLocked: readOptionalBoolean(raw, 'dataLocked'),
+          computeMode,
+          parentZoneId,
+          pinnedOutputs,
           singleEdgePerPort: readOptionalBoolean(raw, 'singleEdgePerPort'),
           defaultVars,
           blocks,
@@ -750,6 +787,9 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           script: readOptionalString(raw, 'script'),
           locked: readOptionalBoolean(raw, 'locked'),
           dataLocked: readOptionalBoolean(raw, 'dataLocked'),
+          computeMode,
+          parentZoneId,
+          pinnedOutputs,
           singleEdgePerPort: readOptionalBoolean(raw, 'singleEdgePerPort'),
           defaultVars,
           mergeVars: readOptionalBoolean(raw, 'mergeVars'),
@@ -790,6 +830,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           weight: readAnnotationWeight(raw.weight),
           nonInteractive: readOptionalBoolean(raw, 'nonInteractive'),
           acl: readOptionalZoneAcl(raw.acl),
+          collapsed: readOptionalBoolean(raw, 'collapsed'),
         },
       };
 
@@ -813,6 +854,7 @@ export function parseAgentOperation(raw: unknown, index = 0): ParseAgentOpResult
           weight: readAnnotationWeight(raw.weight),
           nonInteractive: readOptionalBoolean(raw, 'nonInteractive'),
           acl: readOptionalZoneAcl(raw.acl),
+          collapsed: readOptionalBoolean(raw, 'collapsed'),
         },
       };
 

@@ -298,6 +298,38 @@ export interface ContentCustomBlock {
 export type AnyContentBlock = ContentLeafBlock | ContentCustomBlock;
 export type ContentFlowItem = AnyContentBlock | AnyContentBlock[];
 
+export type NodeComputeMode = 'reactive' | 'task';
+export type WorkspaceProjectionView = 'canvas' | 'kanban' | 'table';
+
+export interface GhostDiffNodeSummary {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  changedFields?: string[];
+}
+
+export interface GhostDiffEdgeSummary {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+}
+
+export interface GhostDiffPayload {
+  baseRevision: number;
+  summary: string;
+  addedNodes: GhostDiffNodeSummary[];
+  updatedNodes: GhostDiffNodeSummary[];
+  removedNodeIds: string[];
+  addedEdges: GhostDiffEdgeSummary[];
+  removedEdgeIds: string[];
+  totalChanges: number;
+  pendingOps?: unknown[];
+}
+
 export interface BlueprintNode {
   id: string;
   x: number;
@@ -319,6 +351,14 @@ export interface BlueprintNode {
   defaultVars: Record<string, unknown>;
   /** Card-Native 状态机顶层 CRDT 字段（与 defaultVars 正交，避免 LWW 覆盖） */
   workflow?: Record<string, unknown>;
+  /** v158 统一反应式计算图模式：reactive 即时重算 / task 显式任务（上游变更仅标脏不自动重跑） */
+  computeMode?: NodeComputeMode;
+  /** v158 任务模式节点在上游变动后的已过期标记 */
+  stale?: boolean;
+  /** v158 端口输出快照（冻结锁统一模型：钉住输出端口值，上游变更不穿透） */
+  pinnedOutputs?: Record<string, unknown>;
+  /** v158 显式父容器分区 ID（优先于几何坐标判定 ACL 归属，防止拖走分区绕过权限） */
+  parentZoneId?: string;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];
@@ -358,8 +398,30 @@ export interface CanvasAnnotation {
   weight?: 'normal' | 'bold';
   nonInteractive: boolean;
   acl?: ZoneAclPolicy;
+  /** v161 单层子画布折叠态（最多 1 层：折叠后隐藏直属 parentZoneId 子卡片，跨层连线挂接到容器） */
+  collapsed?: boolean;
   rev: number;
   cid: string;
+}
+
+export type OfflineConflictReason = 'deleted_on_server' | 'permission_revoked' | 'concurrent_edit';
+
+export interface OfflineConflictItem {
+  nodeId: string;
+  title: string;
+  reason: OfflineConflictReason;
+  localRev: number;
+  remoteRev?: number;
+  detail: string;
+}
+
+export interface OfflineReconcilePlan {
+  roomName: string;
+  detectedAt: number;
+  conflicts: OfflineConflictItem[];
+  suggestedCloneRoom: string;
+  remoteBlueprint: BaseBlueprint;
+  localDraftBlueprint: BaseBlueprint;
 }
 
 export interface EdgeControlPoint {

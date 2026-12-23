@@ -2,10 +2,11 @@
  * @file server/workflow/builtinExecutors.ts
  * @description 服务端内置执行型控件的真实 `execute` 注册模块（纯 TS，零 React）。
  *
- * 为 `controlContractRegistry` 注册三大核心执行型控件：
+ * 为 `controlContractRegistry` 注册四大核心执行型控件：
  * - `api_poller`：经 `validateProxyTargetUrl` + `pinnedOutboundRequest`（完整 SSRF / DNS rebinding / 白名单 / 3xx / 体积限制防护）发起真实 HTTP 请求；
  * - `mailbox`：将上游 `upstreamOutputs` 与卡片内容投递到后端共享 `MailboxStore`；
- * - `pi_agent`：桥接 `v139` `pi-runner` 上游（或未配置上游时返回标准结构化派发摘要，绝不引用已退役的 `elyfn`）。
+ * - `pi_agent`：桥接 `v139` `pi-runner` 上游（或未配置上游时返回标准结构化派发摘要，绝不引用已退役的 `elyfn`）；
+ * - `fn`：复用 `pi-runner` 原生 `/fn/:folder/:name` 通用 JS 函数引擎执行并返回结果。
  */
 import {
   registerControlContract,
@@ -15,12 +16,15 @@ import {
 import type { MailboxStore } from '../storage/mailboxStore';
 import { validateProxyTargetUrl } from '../security/proxySecurity';
 import { pinnedOutboundRequest } from '../net/pinnedOutbound';
+import { invokePiRunnerFn, parseFnTarget } from './backendScriptExecutor';
 
 export interface BuiltinCardExecutorDeps {
   mailboxStore?: MailboxStore | null;
   allowedHosts: string[];
   upstreamBaseUrl?: string;
   piUpstreamBaseUrl?: string;
+  fnUpstreamBaseUrl?: string;
+  fnExecKey?: string;
   maxResponseBytes?: number;
   timeoutMs?: number;
 }
@@ -200,8 +204,51 @@ async function executePiAgent(
   };
 }
 
+async function executeFn(
+  ctx: ControlExecutionContext,
+  deps: BuiltinCardExecutorDeps
+): Promise<ControlExecutionResult> {
+  const rawFnPath = String(ctx.block.fnPath ?? ctx.block.endpoint ?? ctx.defaultVars.fnPath ?? '').trim();
+  const target = parseFnTarget(rawFnPath);
+  if (!target) {
+    return { ok: false, error: `fn 控件缺少合法的 fnPath（需为 folder/name）：${rawFnPath || '(空)'}` };
+  }
+  const fnBase = String(deps.fnUpstreamBaseUrl ?? deps.piUpstreamBaseUrl ?? '').trim();
+  if (!fnBase) {
+    return { ok: false, error: '未配置 ATLAS_FN_UPSTREAM / ATLAS_PI_UPSTREAM，无法调用 pi-runner /fn' };
+  }
+  const res = await invokePiRunnerFn(
+    {
+      upstreamBaseUrl: fnBase,
+      execKey: deps.fnExecKey || undefined,
+      timeoutMs: deps.timeoutMs ?? 15_000,
+    },
+    target,
+    {
+      room: ctx.roomName,
+      nodeId: ctx.nodeId,
+      title: ctx.title,
+      vars: ctx.defaultVars,
+      upstreamOutputs: ctx.upstreamOutputs,
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'pi-runner /fn 执行失败' };
+  }
+  return {
+    ok: true,
+    output: {
+      runner: 'pi-runner-fn',
+      endpoint: `/fn/${target.folder}/${target.name}`,
+      status: res.status,
+      result: res.data,
+      updatedVars: res.updatedVars,
+    },
+  };
+}
+
 /**
- * 在服务端启动时注册内置执行型控件（api_poller / mailbox / pi_agent），
+ * 在服务端启动时注册内置执行型控件（api_poller / mailbox / pi_agent / fn），
  * 返回统一的注销函数便于测试清理。
  */
 export function registerBuiltinCardExecutors(deps: BuiltinCardExecutorDeps): () => void {
@@ -214,6 +261,9 @@ export function registerBuiltinCardExecutors(deps: BuiltinCardExecutorDeps): () 
     }),
     registerControlContract('pi_agent', {
       execute: (ctx) => executePiAgent(ctx, deps),
+    }),
+    registerControlContract('fn', {
+      execute: (ctx) => executeFn(ctx, deps),
     }),
   ];
   return () => {

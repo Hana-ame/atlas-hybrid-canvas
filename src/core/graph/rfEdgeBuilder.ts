@@ -5,7 +5,8 @@
 import { MarkerType, type Edge } from '@xyflow/react';
 import { resolveEdgeStrokeDasharray } from './edgePath';
 import { filterVisibleEdges } from './viewportCulling';
-import type { BaseBlueprint, BlueprintEdge, LocalOverlayState } from '../types';
+import { projectCollapsedSubcanvases } from './subcanvasProjection';
+import type { BaseBlueprint, BlueprintEdge, CanvasAnnotation, LocalOverlayState } from '../types';
 
 export type NodeHoverHighlightRole = 'self' | 'upstream' | 'downstream' | 'both' | 'dimmed';
 
@@ -67,6 +68,7 @@ export interface BuildReactFlowEdgesParams {
   lod: string;
   edges: Record<string, BlueprintEdge>;
   nodes: BaseBlueprint['nodes'];
+  annotations?: Record<string, CanvasAnnotation>;
   mountedWidgetIdSet: Set<string>;
   selectedEdgeIds: Set<string>;
   editingEdgeLabelId: string | null;
@@ -84,6 +86,7 @@ export function buildReactFlowEdges(params: BuildReactFlowEdgesParams): Edge[] {
     lod,
     edges,
     nodes,
+    annotations,
     mountedWidgetIdSet,
     selectedEdgeIds,
     editingEdgeLabelId,
@@ -97,7 +100,10 @@ export function buildReactFlowEdges(params: BuildReactFlowEdgesParams): Edge[] {
   } = params;
 
   if (lod === 'macro') return [];
-  return filterVisibleEdges(edges, mountedWidgetIdSet).map((e) => {
+  const effectiveEdges = annotations
+    ? projectCollapsedSubcanvases(nodes, edges, annotations).projectedEdges
+    : edges;
+  return filterVisibleEdges(effectiveEdges, mountedWidgetIdSet).map((e) => {
     const rt = edgeRuntimeMap[e.id];
     const hasFlag = Boolean(rt?.flag);
     const effectiveLabel = e.dangling

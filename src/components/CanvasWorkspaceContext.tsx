@@ -1,12 +1,12 @@
 /**
  * @file CanvasWorkspaceContext.tsx
- * @description 按更新频率拆分的双层画布工作区 Context：
+ * @description 按更新频率拆分的双层画布工作区 Context（v155 瘦身版）：
  * - `CanvasActionsContext`：稳定动作回调（低频/零重渲染）
- * - `CanvasUiContext`：顶栏、抽屉、属性面板、弹窗等低频 UI 状态
+ * - `CanvasUiContext`：仅保留派生数据与表单/历史态（房间会话与面板开关态已于 v155 全部迁入 `canvasStore` 单一真相源，
+ *   子面板直接通过 `useCanvasStore(selector)` 细粒度订阅）
  * 高频画布数据（rfNodes / rfEdges / threeRingBounds）不进 Context，留在 ReactFlow 局部层避免全屏重渲染。
  */
 import React, { createContext, useContext } from 'react';
-import type { RoomStatus } from '../core/sync/roomClient';
 import type {
   BlueprintEdge,
   BlueprintTemplate,
@@ -19,17 +19,13 @@ import type { RoomHistoryEntryItem } from './VersionHistoryDrawer';
 import type { GroupTemplate } from '../core/templates/groupTemplates';
 
 export interface CanvasUiContextValue {
-  templateDrawerOpen: boolean;
   templateCount: number;
   lod: LODLevel;
   canUndo: boolean;
   canRedo: boolean;
-  historyDrawerOpen: boolean;
-  roomStatus: RoomStatus;
   allTemplates: BlueprintTemplate[];
   inspectingNode: EffectiveBlueprintNode | null;
   scriptLogsByNode: Record<string, ScriptConsoleEntry[]>;
-  roomName: string;
   roomHistory: RoomHistoryEntryItem[];
   historyLoading: boolean;
   isSavingBase: boolean;
@@ -39,17 +35,8 @@ export interface CanvasUiContextValue {
   inspectingEdge: BlueprintEdge | null;
   inspectingEdgeSourceTitle: string;
   inspectingEdgeTargetTitle: string;
-  statusLog: string;
-  searchOpen: boolean;
-  quickAddPos: { screenX: number; screenY: number } | null;
-  showMinimap: boolean;
-  annotationEditMode: boolean;
-  showDiagnostics: boolean;
   isDark: boolean;
-  roomModalOpen: boolean;
   roomWsUrl: string;
-  saveModalOpen: boolean;
-  multiSelectMode?: boolean;
   groupTemplates?: GroupTemplate[];
 }
 

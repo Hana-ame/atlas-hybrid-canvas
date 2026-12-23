@@ -28,7 +28,7 @@ async function runTemplateScript(
   trigger: Record<string, unknown> = { kind: 'render' }
 ): Promise<Record<string, any>> {
   const src = fs.readFileSync(new URL('../src/core/scriptSandbox.ts', import.meta.url), 'utf8');
-  const m = src.match(/const workerBootstrap = `([\s\S]*?)`;\r?\n\r?\n  return executeBootstrapInSandboxedIframe/);
+  const m = src.match(/export function buildWidgetScriptBootstrapCode\(\): string \{\r?\n  return `([\s\S]*?)`;\r?\n\}/);
   assert.ok(m);
   let posted: Record<string, any> | null = null;
   const mockSelf: any = { postMessage: (msg: any) => { posted = msg; } };

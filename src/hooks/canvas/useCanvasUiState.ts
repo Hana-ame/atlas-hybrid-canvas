@@ -1,21 +1,23 @@
 /**
  * @file useCanvasUiState.ts
- * @description 画布 UI 面板、弹窗与脚本日志状态容器（从 App.tsx 抽离，降低组合根单文件认知负荷）。
+ * @description 画布表单与脚本日志状态容器；共享面板/提示态（showChunkGrid / searchOpen / roomModalOpen / statusLog）
+ * 已于 v155 迁入 `canvasStore` 单一真相源。
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { ScriptConsoleEntry } from '../../core/types';
+import { canvasStoreActions, useCanvasStore } from '../../store/canvasStore';
 
 export function useCanvasUiState() {
-  const [showChunkGrid, setShowChunkGrid] = useState(true);
+  const showChunkGrid = useCanvasStore((s) => s.showChunkGrid);
+  const searchOpen = useCanvasStore((s) => s.searchOpen);
+  const roomModalOpen = useCanvasStore((s) => s.roomModalOpen);
+  const statusLog = useCanvasStore((s) => s.statusLog);
+
   const [saveKeyInput, setSaveKeyInput] = useState('');
   const [saveKeyError, setSaveKeyError] = useState<string | null>(null);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [isSavingBase, setIsSavingBase] = useState(false);
 
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [roomModalOpen, setRoomModalOpen] = useState(false);
-
-  const [statusLog, setStatusLog] = useState<string>('');
   const [scriptLogsByNode, setScriptLogsByNode] = useState<Record<string, ScriptConsoleEntry[]>>({});
 
   const appendNodeLogs = useCallback(
@@ -50,13 +52,13 @@ export function useCanvasUiState() {
 
   useEffect(() => {
     if (!statusLog) return;
-    const t = window.setTimeout(() => setStatusLog(''), 3500);
+    const t = window.setTimeout(() => canvasStoreActions.setStatusLog(''), 3500);
     return () => window.clearTimeout(t);
   }, [statusLog]);
 
   return {
     showChunkGrid,
-    setShowChunkGrid,
+    setShowChunkGrid: canvasStoreActions.setShowChunkGrid,
     saveKeyInput,
     setSaveKeyInput,
     saveKeyError,
@@ -66,11 +68,11 @@ export function useCanvasUiState() {
     isSavingBase,
     setIsSavingBase,
     searchOpen,
-    setSearchOpen,
+    setSearchOpen: canvasStoreActions.setSearchOpen,
     roomModalOpen,
-    setRoomModalOpen,
+    setRoomModalOpen: canvasStoreActions.setRoomModalOpen,
     statusLog,
-    setStatusLog,
+    setStatusLog: canvasStoreActions.setStatusLog,
     scriptLogsByNode,
     setScriptLogsByNode,
     appendNodeLogs,

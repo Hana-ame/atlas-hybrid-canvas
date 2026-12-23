@@ -273,6 +273,22 @@ function WidgetNodeInner({ data, selected }: NodeProps) {
               {entity.category}
             </span>
           )}
+          {entity.computeMode === 'task' && (
+            <span
+              className="shrink-0 select-none rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200"
+              title="显式任务节点：上游变动仅标记已过期，需手动触发运行"
+            >
+              任务
+            </span>
+          )}
+          {entity.stale && (
+            <span
+              className="shrink-0 select-none rounded bg-rose-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-700 dark:bg-rose-900/60 dark:text-rose-200"
+              title="上游数据已变动，请手动重新运行此任务节点"
+            >
+              已过期
+            </span>
+          )}
           {editingTitle ? (
             <input
               type="text"

@@ -167,6 +167,33 @@ vars.updatedAt = lib.now();`,
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">计算模式</label>
+              <select
+                value={node.computeMode ?? (node.workflow && Object.keys(node.workflow).length > 0 ? 'task' : 'reactive')}
+                onChange={(e) => {
+                  const nextMode = e.target.value === 'task' ? 'task' : 'reactive';
+                  onPatchNode(node.id, { computeMode: nextMode, stale: nextMode === 'reactive' ? false : node.stale });
+                }}
+                className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+              >
+                <option value="reactive">即时反应 (reactive)</option>
+                <option value="task">显式任务 (task)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">归属父分区 ID</label>
+              <input
+                type="text"
+                value={node.parentZoneId ?? ''}
+                onChange={(e) => onPatchNode(node.id, { parentZoneId: e.target.value.trim() || undefined })}
+                placeholder="绑定 ACL 分区 ID"
+                className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="mb-1 block font-semibold text-slate-700">正文内容</label>
             <textarea

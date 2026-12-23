@@ -1,10 +1,12 @@
 /**
  * @file CanvasSideDrawers.tsx
- * @description 模板库抽屉、节点属性/脚本面板、房间历史抽屉、连线属性面板及状态浮条（零 props，消费双层 Context）。
+ * @description 模板库抽屉、节点属性/脚本面板、房间历史抽屉、连线属性面板及状态浮条
+ * （零 props；v155 起直接经 `useCanvasStore` 细粒度订阅抽屉/房间/状态条切片）。
  */
 import React, { Suspense, lazy } from 'react';
 import { TemplateDrawer } from './TemplateDrawer';
 import { useCanvasActions, useCanvasUi } from './CanvasWorkspaceContext';
+import { useCanvasStore } from '../store/canvasStore';
 
 const NodeInspectorPanel = lazy(() =>
   import('./NodeInspectorPanel').then((m) => ({ default: m.NodeInspectorPanel }))
@@ -17,13 +19,15 @@ const EdgeInspectorPanel = lazy(() =>
 );
 
 export const CanvasSideDrawers: React.FC = () => {
+  const templateDrawerOpen = useCanvasStore((s) => s.templateDrawerOpen);
+  const historyDrawerOpen = useCanvasStore((s) => s.historyDrawerOpen);
+  const roomName = useCanvasStore((s) => s.roomName);
+  const statusLog = useCanvasStore((s) => s.statusLog);
+
   const {
-    templateDrawerOpen,
     allTemplates,
     inspectingNode,
     scriptLogsByNode,
-    historyDrawerOpen,
-    roomName,
     roomHistory,
     historyLoading,
     isSavingBase,
@@ -32,7 +36,6 @@ export const CanvasSideDrawers: React.FC = () => {
     inspectingEdge,
     inspectingEdgeSourceTitle,
     inspectingEdgeTargetTitle,
-    statusLog,
     groupTemplates,
   } = useCanvasUi();
   const {

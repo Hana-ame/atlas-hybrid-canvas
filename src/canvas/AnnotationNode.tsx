@@ -7,7 +7,7 @@
 
 import { memo, useEffect, useState } from 'react';
 import { isSafeImageUrl } from '../core/media/mediaHelper';
-import type { NodeProps } from '@xyflow/react';
+import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { SmartNodeResizer } from './SmartNodeResizer';
 import { Circle, ImagePlus, Square, Trash2 } from 'lucide-react';
 import { parseTaskLine, toggleTaskLine } from '../core/taskList';
@@ -15,6 +15,8 @@ import type { CanvasAnnotation } from '../core/types';
 
 export interface AnnotationNodeData extends Record<string, unknown> {
   annotation: CanvasAnnotation;
+  childCount?: number;
+  staleChildCount?: number;
   onUpdateAnnotation: (id: string, patch: Partial<CanvasAnnotation>) => void;
   onDeleteAnnotation: (id: string) => void;
 }
@@ -33,7 +35,7 @@ function hexToRgba(hex: string | undefined, opacity: number): string {
 }
 
 function AnnotationNodeInner({ data, selected }: NodeProps) {
-  const { annotation, onUpdateAnnotation, onDeleteAnnotation } = data as AnnotationNodeData;
+  const { annotation, childCount = 0, staleChildCount = 0, onUpdateAnnotation, onDeleteAnnotation } = data as AnnotationNodeData;
   const [editingText, setEditingText] = useState(false);
   const [editingImageUrl, setEditingImageUrl] = useState(false);
   const [imageUrlDraft, setImageUrlDraft] = useState(annotation.imageUrl || '');
@@ -122,6 +124,16 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
         <span className="font-mono text-slate-400" title="控件脚本可用此 ID 改变本背景">
           {annotation.id}
         </span>
+        {(childCount > 0 || annotation.collapsed) && (
+          <button
+            type="button"
+            onClick={() => onUpdateAnnotation(annotation.id, { collapsed: !annotation.collapsed })}
+            className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 hover:bg-indigo-100"
+            title="单层子画布折叠/展开"
+          >
+            {annotation.collapsed ? `展开 (${childCount})` : `折叠 (${childCount})`}
+          </button>
+        )}
 
         {!isImage && (
           <>
@@ -385,6 +397,29 @@ function AnnotationNodeInner({ data, selected }: NodeProps) {
             '双击输入文字…'
           )}
         </div>
+      )}
+      {annotation.collapsed && (
+        <>
+          <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-indigo-500" />
+          <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !bg-indigo-500" />
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="nodrag nopan absolute inset-x-2 bottom-2 z-20 flex items-center justify-between rounded-md border border-indigo-200 bg-white/95 px-2.5 py-1 text-[11px] text-slate-700 shadow-sm"
+          >
+            <span>
+              已折叠子画布 · <b>{childCount}</b> 张卡片
+              {staleChildCount > 0 ? `（${staleChildCount} 待重跑）` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => onUpdateAnnotation(annotation.id, { collapsed: false })}
+              className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-indigo-700"
+            >
+              展开
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

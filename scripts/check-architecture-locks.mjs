@@ -298,6 +298,32 @@ if (fs.existsSync(path.join(REPO_ROOT, 'src/core/net/mockApi.ts'))) {
   }
 }
 
+// 8. v155 Phase 3 前端单一真相源与 App.tsx 瘦身红线：App.tsx <= 550 行，禁止回退影子同步 useEffect
+if (fs.existsSync(path.join(REPO_ROOT, 'src/App.tsx'))) {
+  const appSrc = readRel('src/App.tsx');
+  const appLines = appSrc.split('\n').length;
+  if (appLines > 550) {
+    violations.push(`src/App.tsx: 违背 v155 Phase 3 瘦身红线，行数 (${appLines}) 超出 550 行上限`);
+  }
+  if (/selectedNodeId:\s*inspectingNodeId/.test(appSrc)) {
+    violations.push('src/App.tsx: 违背 v155 单一真相源红线，禁止通过 useEffect 将 inspectingNodeId 影子拷贝回 canvasStore');
+  }
+}
+
+// 9. v156 Phase 4 模板按需分包与 gate 模块化红线：App.tsx 禁静态导入重型模板/种子，server/gate/index.ts <= 250 行
+if (fs.existsSync(path.join(REPO_ROOT, 'src/App.tsx'))) {
+  const appSrc = readRel('src/App.tsx');
+  if (/from\s+['"]\.\/core\/templates\/(?:seedBlueprint|builtinTemplates|widgetTemplates)['"]/.test(appSrc)) {
+    violations.push('src/App.tsx: 违背 v156 Phase 4 分包红线，禁止静态导入重型 seedBlueprint / builtinTemplates / widgetTemplates（请使用 templateCatalog 按需加载）');
+  }
+}
+if (fs.existsSync(path.join(REPO_ROOT, 'server/gate/index.ts'))) {
+  const gateLines = readRel('server/gate/index.ts').split('\n').length;
+  if (gateLines > 250) {
+    violations.push(`server/gate/index.ts: 违背 v156 Phase 4 模块化红线，行数 (${gateLines}) 超出 250 行上限`);
+  }
+}
+
 if (violations.length > 0) {
   console.error('✗ Architecture lock check FAILED:');
   for (const v of violations) {

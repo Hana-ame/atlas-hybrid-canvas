@@ -86,6 +86,11 @@ export interface RoomBlueprintStore extends BlueprintStore {
     version: number,
     actor?: string
   ) => Promise<{ ok: boolean; revision: number; blueprint: unknown; entry?: RoomHistoryMeta; error?: string }>;
+  rollbackNodeToVersion?: (
+    nodeId: string,
+    version: number,
+    opts?: { fields?: string[]; actor?: string }
+  ) => Promise<{ ok: boolean; revision: number; blueprint: unknown; node?: unknown; entry?: RoomHistoryMeta; error?: string }>;
 }
 
 export interface RoomBlueprintStoreRegistry {

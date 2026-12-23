@@ -2,6 +2,7 @@ import { isSafeImageUrl } from '../../core/media/mediaHelper';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { buildEdgeRuntimeSnapshots, buildPeerWidgetSnapshots, computeSemanticPropagation } from '../../core/graph/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
+import { isNodeOutputPinned, markTaskNodesStale, planReactivePropagation } from '../../core/graph/reactiveGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
 import { isBoxIntersecting } from '../../core/graph/viewportCulling';
 import {
@@ -11,6 +12,7 @@ import {
   type ScriptTriggerEvent,
 } from '../../core/scriptSandbox';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
+import { runWidgetFnOnPiRunner } from '../../core/runtime/backendScriptClient';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import {
   type BlueprintEdge,
@@ -59,7 +61,14 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
       const entity = effectiveNodesRef.current[nodeId];
       if (!entity || !entity.script) return;
-      if (entity.dataLocked && (trigger.kind === 'render' || trigger.kind === 'message')) return;
+      if (isNodeOutputPinned(entity) && (trigger.kind === 'render' || trigger.kind === 'message')) return;
+      if (entity.stale && trigger.kind !== 'render') {
+        setBase((prev) => {
+          const cur = prev.nodes[nodeId];
+          if (!cur || !cur.stale) return prev;
+          return { ...prev, nodes: { ...prev.nodes, [nodeId]: { ...cur, stale: false } } };
+        });
+      }
       if (!getClientAuthCapabilities().canRunScripts) {
         if (trigger.kind !== 'render') {
           setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
@@ -72,12 +81,26 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       const edgesSnap = buildEdgeSnapshots(activeEdges);
       const selfEntity = peers[nodeId];
       const inputVars = overrideVars ?? entity.effectiveVars;
-      const res = await runInIsolatedWorker(entity.script, inputVars, {
-        selfEntity,
-        peers,
-        edges: edgesSnap,
-        trigger,
-      });
+      const fnPath = inputVars.fnPath ?? entity.effectiveVars?.fnPath;
+      const backendRes =
+        roomStatusRef.current === 'connected' && fnPath
+          ? await runWidgetFnOnPiRunner({
+              fnPath,
+              nodeId,
+              vars: inputVars,
+              peers,
+              edges: edgesSnap,
+              trigger,
+            })
+          : null;
+      const res =
+        backendRes ??
+        (await runInIsolatedWorker(entity.script, inputVars, {
+          selfEntity,
+          peers,
+          edges: edgesSnap,
+          trigger,
+        }));
 
       const triggerTag =
         trigger.kind === 'click'
@@ -425,7 +448,19 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         }));
       }
 
-      // 4) 下游联动刷新（含语义端口变更引发的多跳传播，depth < 6 防环路）
+      // 4) 下游联动刷新（接入 v158/v159 统一反应式计算图：task 节点仅标 stale 不自动重跑，pinned 节点阻断穿透，遇环中止）
+      const reactivePlan = planReactivePropagation(effectiveNodesRef.current, createdEdges, nodeId);
+      if (reactivePlan.cycleDetected) {
+        setStatusLog(`检测到节点 ${entity.title || nodeId} 下游存在环路，已自动中止反应式传播`);
+        return;
+      }
+      if (reactivePlan.staleNodeIds.length > 0) {
+        setBase((prev) => {
+          const nextNodes = markTaskNodesStale(prev.nodes, reactivePlan.staleNodeIds);
+          return nextNodes === prev.nodes ? prev : { ...prev, nodes: nextNodes };
+        });
+      }
+      const blockedSet = new Set<string>([...reactivePlan.staleNodeIds, ...reactivePlan.blockedByPinIds]);
       const reactiveCandidates = new Set<string>(semanticDownstreamIds);
       if (trigger.kind !== 'render' && res.edgeOps.length === 0) {
         for (const dstId of getReactiveTargetNodeIds(createdEdges, nodeId, notifiedIds)) {
@@ -433,7 +468,11 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         }
       }
       const downstreamIds = Array.from(reactiveCandidates).filter(
-        (dstId) => dstId !== nodeId && !notifiedIds.has(dstId) && Boolean(effectiveNodesRef.current[dstId]?.script)
+        (dstId) =>
+          dstId !== nodeId &&
+          !notifiedIds.has(dstId) &&
+          !blockedSet.has(dstId) &&
+          Boolean(effectiveNodesRef.current[dstId]?.script)
       );
       if (downstreamIds.length > 0 && depth < 6) {
         await Promise.all(

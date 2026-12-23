@@ -9,6 +9,7 @@ import type {
   summarizeBlueprintForAgent as summarizeBlueprintForAgentFn,
 } from '../../src/core/runtime/agentOps';
 import type { RoomServerHandle } from '../roomServer';
+import { computeBlueprintGhostDiff } from '../../src/core/runtime/ghostDiff';
 
 export interface AgentRoutesDeps {
   app: express.Express;
@@ -122,11 +123,13 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     const clientIp = getRealClientIp(req);
     const body = (req.body || {}) as {
       ops?: unknown;
+      commands?: unknown;
       actor?: unknown;
       summary?: unknown;
       expectedRevision?: unknown;
       dryRun?: unknown;
     };
+    const rawOps = body.ops !== undefined ? body.ops : body.commands;
     const normalizedRoom = normalizeRoomPath(roomPath);
     const isDryRun = body.dryRun === true;
 
@@ -149,13 +152,20 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
       }
 
       const actor = typeof body.actor === 'string' && body.actor.trim() ? body.actor.trim() : `agent:${clientIp}`;
-      const applied = applyAgentOperations(currentBlueprint, body.ops, { actor });
+      const applied = applyAgentOperations(currentBlueprint, rawOps, { actor });
       if (!applied.ok) {
         res.status(400).json({ ok: false, error: applied.error, failedIndex: applied.failedIndex });
         return;
       }
 
       if (isDryRun) {
+        const ghostDiff = computeBlueprintGhostDiff(
+          currentBlueprint as Parameters<typeof computeBlueprintGhostDiff>[0],
+          applied.blueprint,
+          currentRev,
+          applied.summary,
+          Array.isArray(rawOps) ? rawOps : undefined
+        );
         res.json({
           ok: true,
           dryRun: true,
@@ -164,6 +174,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
           results: applied.results,
           summary: applied.summary,
           preview: summarizeBlueprintForAgent(applied.blueprint),
+          ghostDiff,
         });
         return;
       }
@@ -196,6 +207,22 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
   }));
 
   app.post(/^\/api\/rooms\/(.+)\/ops$/, requireAgentAuth, asyncHandler(async (req, res) => {
+    const raw = (req.params as Record<string, string>)[0] || DEFAULT_ROOM_PATH;
+    const roomPath = safeDecodeRoomParam(raw);
+    if (!roomPath) {
+      res.status(400).json({ ok: false, error: '非法房间路径编码' });
+      return;
+    }
+    await handleAgentOpsRequest(roomPath, req, res);
+  }));
+
+  // v158 统一服务端定序命令入口（同时支持浏览器会话与 Agent 密钥，dryRun 返回 Ghost Diff）
+  app.post('/api/commands', requireSessionOrAgentKey, asyncHandler(async (req, res) => {
+    const requestedRoom = String(req.query.room || req.header('x-room-path') || DEFAULT_ROOM_PATH).trim();
+    await handleAgentOpsRequest(requestedRoom, req, res);
+  }));
+
+  app.post(/^\/api\/rooms\/(.+)\/commands$/, requireSessionOrAgentKey, asyncHandler(async (req, res) => {
     const raw = (req.params as Record<string, string>)[0] || DEFAULT_ROOM_PATH;
     const roomPath = safeDecodeRoomParam(raw);
     if (!roomPath) {

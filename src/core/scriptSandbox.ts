@@ -179,17 +179,11 @@ export function computeTopologicalOrder(
  * 一次性隔离 Web Worker 执行引擎：
  * 同时兼容单按钮短脚本与统一控件脚本（vars.contents / on / onSubmit / emit / broadcast / widgets / canvas）
  */
-export async function runInIsolatedWorker(
-  code: string,
-  initialVars: Record<string, unknown>,
-  options?: {
-    selfEntity?: PeerWidgetSnapshot;
-    peers?: Record<string, PeerWidgetSnapshot>;
-    edges?: EdgeSnapshot[];
-    trigger?: ScriptTriggerEvent;
-  }
-): Promise<SandboxExecutionResult> {
-  const workerBootstrap = `
+/**
+ * 构造控件脚本运行时引导代码（前后端共享协议：`vars`/`on`/`onChange`/`onSubmit`/`emit`/`widgets`/`edges`/`canvas`）。
+ */
+export function buildWidgetScriptBootstrapCode(): string {
+  return `
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const _post = self.postMessage.bind(self);
     self.onmessage = async (ev) => {
@@ -692,6 +686,19 @@ export async function runInIsolatedWorker(
       }
     };
   `;
+}
+
+export async function runInIsolatedWorker(
+  code: string,
+  initialVars: Record<string, unknown>,
+  options?: {
+    selfEntity?: PeerWidgetSnapshot;
+    peers?: Record<string, PeerWidgetSnapshot>;
+    edges?: EdgeSnapshot[];
+    trigger?: ScriptTriggerEvent;
+  }
+): Promise<SandboxExecutionResult> {
+  const workerBootstrap = buildWidgetScriptBootstrapCode();
 
   return executeBootstrapInSandboxedIframe(
     workerBootstrap,

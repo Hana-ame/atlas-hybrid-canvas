@@ -16,23 +16,20 @@ import {
 import { CanvasTopBar } from '../src/components/CanvasTopBar.tsx';
 import { CanvasSideDrawers } from '../src/components/CanvasSideDrawers.tsx';
 import { CanvasModalsOverlay } from '../src/components/CanvasModalsOverlay.tsx';
+import { canvasStore, useCanvasStore } from '../src/store/canvasStore.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function makeFixture(): { ui: CanvasUiContextValue; actions: CanvasActionsContextValue } {
   const noop = () => {};
   const ui: CanvasUiContextValue = {
-    templateDrawerOpen: true,
     templateCount: 3,
-    lod: 'full',
+    lod: 'micro',
     canUndo: true,
     canRedo: false,
-    historyDrawerOpen: false,
-    roomStatus: 'connected',
     allTemplates: [],
     inspectingNode: null,
     scriptLogsByNode: {},
-    roomName: 'demo-room',
     roomHistory: [],
     historyLoading: false,
     isSavingBase: false,
@@ -42,16 +39,8 @@ function makeFixture(): { ui: CanvasUiContextValue; actions: CanvasActionsContex
     inspectingEdge: null,
     inspectingEdgeSourceTitle: '',
     inspectingEdgeTargetTitle: '',
-    statusLog: 'ready',
-    searchOpen: true,
-    quickAddPos: null,
-    showMinimap: false,
-    annotationEditMode: false,
-    showDiagnostics: false,
     isDark: false,
-    roomModalOpen: false,
     roomWsUrl: 'ws://localhost:3100',
-    saveModalOpen: false,
   };
   const actions: CanvasActionsContextValue = {
     onToggleTemplateDrawer: noop,
@@ -126,17 +115,34 @@ test('useCanvasUi and useCanvasActions throw clear errors outside CanvasWorkspac
   );
 });
 
-test('CanvasWorkspaceProvider supplies ui & actions contexts and renders zero-props shell consumers', () => {
+test('CanvasWorkspaceProvider + canvasStore SSOT supply ui & actions and render zero-props shell consumers', () => {
   const { ui, actions } = makeFixture();
+  canvasStore.setState({
+    roomName: 'demo-room',
+    roomStatus: 'connected',
+    templateDrawerOpen: true,
+    historyDrawerOpen: false,
+    statusLog: 'ready',
+    searchOpen: true,
+    quickAddPos: null,
+    showMinimap: false,
+    annotationEditMode: false,
+    showDiagnostics: false,
+    roomModalOpen: false,
+    saveModalOpen: false,
+    multiSelectMode: false,
+  });
+
   let capturedRoom = '';
   let capturedActionRef: unknown = null;
 
   const Probe = () => {
-    const u = useCanvasUi();
+    const roomName = useCanvasStore((s) => s.roomName);
+    const statusLog = useCanvasStore((s) => s.statusLog);
     const a = useCanvasActions();
-    capturedRoom = u.roomName;
+    capturedRoom = roomName;
     capturedActionRef = a.onUndo;
-    return React.createElement('div', { 'data-room': u.roomName }, u.statusLog);
+    return React.createElement('div', { 'data-room': roomName }, statusLog);
   };
 
   const html = renderToStaticMarkup(
@@ -159,10 +165,6 @@ test('CanvasWorkspaceProvider supplies ui & actions contexts and renders zero-pr
   assert.ok(html.includes('demo-room'));
   assert.ok(html.includes('ready'));
 
-  // 回归：v0.132.0 把顶栏从 App.tsx 抽进 CanvasTopBar 时只搬了 props 没搬渲染语句，
-  // 浮动工具条（缩放 / 小地图 / 注释层 / 主题 / 工程诊断）整体从 DOM 里消失，
-  // 连带「导出 JSON」「导入 JSON」也进不去（它们挂在工程诊断浮层下）。
-  // 这里锁死"顶栏渲染即带上工具条"，避免再被重构顺手丢掉。
   assert.ok(
     html.includes('title="切换深/浅色主题"'),
     'CanvasTopBar must render the floating toolbar theme toggle'
@@ -171,9 +173,8 @@ test('CanvasWorkspaceProvider supplies ui & actions contexts and renders zero-pr
   assert.ok(html.includes('title="适配视图 (F / 0)"'), 'CanvasTopBar must render the fit-view button');
 });
 
-test('CanvasWorkspaceContext architectural invariants: leaf primitive, no high-freq canvas state, App.tsx <= 1200 lines', () => {
+test('CanvasWorkspaceContext architectural invariants: leaf primitive, no high-freq or SSOT fields, App.tsx <= 550 lines', () => {
   const ctxSrc = fs.readFileSync(path.join(ROOT, 'src/components/CanvasWorkspaceContext.tsx'), 'utf8');
-  // Zero runtime internal imports (only `import type` allowed for relative paths)
   const runtimeRelativeImports = ctxSrc
     .split('\n')
     .filter((line) => /^\s*import\s+(?!type\b).*from\s+['"]\./.test(line));
@@ -183,22 +184,39 @@ test('CanvasWorkspaceContext architectural invariants: leaf primitive, no high-f
     `CanvasWorkspaceContext must remain a zero-dep leaf primitive, found: ${runtimeRelativeImports.join('; ')}`
   );
 
-  // High-frequency ReactFlow canvas state must stay out of Context
-  for (const forbidden of ['rfNodes', 'rfEdges', 'threeRingBounds', 'effectiveNodes', 'effectiveAnnotations']) {
+  // High-frequency ReactFlow state & canvasStore SSOT fields must stay out of CanvasUiContextValue
+  for (const forbidden of [
+    'rfNodes',
+    'rfEdges',
+    'threeRingBounds',
+    'effectiveNodes',
+    'effectiveAnnotations',
+    'templateDrawerOpen',
+    'historyDrawerOpen',
+    'roomStatus',
+    'roomName',
+    'statusLog',
+    'searchOpen',
+    'multiSelectMode',
+  ]) {
     assert.ok(
       !ctxSrc.includes(`${forbidden}:`),
-      `High-frequency field "${forbidden}" must not be placed in CanvasWorkspaceContext`
+      `Field "${forbidden}" must not be duplicated in CanvasWorkspaceContext`
     );
   }
 
-  // App.tsx stays within router bloat soft cap (1200 lines) and mounts zero-props shell consumers
+  // App.tsx stays <= 550 lines after v155 Phase 3 slimdown and has zero shadow-copy useEffect
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
   const appLines = appSrc.split('\n').length;
-  assert.ok(appLines <= 1200, `src/App.tsx line count (${appLines}) exceeded 1200 soft cap`);
+  assert.ok(appLines <= 550, `src/App.tsx line count (${appLines}) exceeded v155 550-line cap`);
   assert.ok(appSrc.includes('CanvasWorkspaceProvider'));
+  assert.ok(
+    !/selectedNodeId:\s*inspectingNodeId/.test(appSrc),
+    'src/App.tsx must not mirror inspectingNodeId into canvasStore via useEffect'
+  );
 });
 
-test('CanvasModalsOverlay calls getSearchTargets lazily only when searchOpen is true', () => {
+test('CanvasModalsOverlay calls getSearchTargets lazily only when canvasStore.searchOpen is true', () => {
   let calls = 0;
   const { ui, actions } = makeFixture();
   const countedActions: CanvasActionsContextValue = {
@@ -209,21 +227,24 @@ test('CanvasModalsOverlay calls getSearchTargets lazily only when searchOpen is 
     },
   };
 
+  canvasStore.setState({ searchOpen: false, quickAddPos: null });
   renderToStaticMarkup(
     React.createElement(
       CanvasWorkspaceProvider,
-      { ui: { ...ui, searchOpen: false }, actions: countedActions },
+      { ui, actions: countedActions },
       React.createElement(CanvasModalsOverlay)
     )
   );
   assert.equal(calls, 0, 'getSearchTargets must not be called while search modal is closed');
 
+  canvasStore.setState({ searchOpen: true, quickAddPos: null });
   renderToStaticMarkup(
     React.createElement(
       CanvasWorkspaceProvider,
-      { ui: { ...ui, searchOpen: true }, actions: countedActions },
+      { ui, actions: countedActions },
       React.createElement(CanvasModalsOverlay)
     )
   );
   assert.equal(calls, 1, 'getSearchTargets should be invoked once when search modal opens');
+  canvasStore.setState({ searchOpen: false });
 });

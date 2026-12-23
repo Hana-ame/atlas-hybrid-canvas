@@ -42,7 +42,7 @@ flowchart LR
 - **统一底部纯图标悬浮栏**：[`CanvasFloatingToolbar.tsx`](../src/components/CanvasFloatingToolbar.tsx)（经 [`CanvasTopBar.tsx`](../src/components/CanvasTopBar.tsx) 宿主挂载）收口模板库、新建、框选、撤销/重做、定位、缩放/适配、小地图、注释层、主题、诊断、历史、协同与保存；状态提示置于顶部 `top-4`，避免遮挡底栏。
 - **框选与组合大模板**：[`groupTemplates.ts`](../src/core/templates/groupTemplates.ts) 支持左键拖框多选、整体拖动（单条历史提交）、整体复制、整体删除及保存为大模板（`localStorage: atlas-custom-group-templates-v1`）。
 - **固定尺寸小地图**：[`AtlasMiniMapNode.tsx`](../src/components/AtlasMiniMapNode.tsx) 在 `220×140` 固定小地图内按实际像素宽高居中渲染短标签，带 `<clipPath>` 裁切与对比度字色适配。
-- **自定义 JS 执行模式**：默认 `unrestricted` 主线程直接信任运行（可选 `worker` 原生 Web Worker），无零源 iframe 沙箱或信任弹窗；保留语法预检、DAG/单端口约束与原型污染键过滤（`isSafeVarKey`）。
+- **前后端执行边界（v160 正式决议）**：前端仅保留画布渲染、组件交互控制与状态显示；**所有通用 JS 与 `pi-agent` 控制统一在后端运行，其中通用 JS 直接复用 `pi-runner` 原生 `/fn` 能力（`PUT /fn/:folder/:file.js` + `POST /fn/:folder/:fn`）执行并返回结果**，禁止另造 `/run-script` 等特化接口；仅在无后端的 GitHub Pages（`gh-pages`）静态演示模式下保留一次浏览器 Web Worker 的 JS 执行回退（仅限于此）。
 - **零重渲染 Canvas 同步**：`ChunkUnderlayCanvas` 通过 `useStoreApi().subscribe()` 同步监听 `transform`；`App.tsx` 仅订阅量化后的 `viewportBucketKey`；每帧瓦片烘焙限制 `6` 块 / `6ms`。
 - **拖动防“消失重现”**：受控 `rfNodes` + `applyNodeChanges` 保留 React Flow v12 内部 `measured`；拖拽中不写入 `overlay` 或清空瓦片；松手（`dragging === false`）时按批次提交。
 

@@ -11,6 +11,7 @@ import type { WidgetNodeData } from '../../canvas/WidgetNode';
 import type { ChunkManager } from '../../core/graph/chunkManager';
 import { isBoxIntersecting, type ThreeRingBounds } from '../../core/graph/viewportCulling';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
+import { projectCollapsedSubcanvases } from '../../core/graph/subcanvasProjection';
 import type {
   CanvasAnnotation,
   BaseBlueprint,
@@ -125,26 +126,35 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       }
     }
 
+    const subcanvasProj = projectCollapsedSubcanvases(effectiveNodes, edgesRef.current, effectiveAnnotations);
+    for (const cid of subcanvasProj.collapsedZoneIds) {
+      visibleAnnIds.add(cid);
+    }
+
     setRfNodes((prev) => {
       const prevMap = new Map<string, Node>();
       for (const n of prev) prevMap.set(n.id, n);
       const next: Node[] = [];
 
-      if (annotationEditMode) {
+      if (annotationEditMode || subcanvasProj.collapsedZoneIds.size > 0) {
         for (const aid of visibleAnnIds) {
           const ann = effectiveAnnotations[aid];
           if (!ann) continue;
+          if (!annotationEditMode && !ann.collapsed) continue;
           const rfId = `ann-node:${ann.id}`;
           const existing = prevMap.get(rfId);
           const isDragging = existing?.dragging || draggingNodeIdsRef.current.has(rfId);
+          const zStat = subcanvasProj.zoneStats[ann.id];
           next.push({
             ...(existing ?? {}),
             id: rfId,
             type: 'annotation',
             position: isDragging && existing ? existing.position : { x: ann.x, y: ann.y },
-            zIndex: 0,
+            zIndex: ann.collapsed ? 8 : 0,
             data: {
               annotation: ann,
+              childCount: zStat?.childCount ?? 0,
+              staleChildCount: zStat?.staleCount ?? 0,
               onUpdateAnnotation: handleUpdateAnnotation,
               onDeleteAnnotation: handleDeleteAnnotation,
             } satisfies AnnotationNodeData,
@@ -153,6 +163,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       }
 
       for (const id of visibleIds) {
+        if (subcanvasProj.hiddenNodeIds.has(id)) continue;
         const entity = effectiveNodes[id];
         if (!entity) continue;
         const existing = prevMap.get(entity.id);

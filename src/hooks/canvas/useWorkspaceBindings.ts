@@ -1,11 +1,12 @@
 /**
- * @file src/hooks/useWorkspaceBindings.ts
- * @description 组装 CanvasWorkspaceContext 的 `workspaceUi` 与 `workspaceActions`，将大段胶水代码从 App.tsx 剥离。
+ * @file src/hooks/canvas/useWorkspaceBindings.ts
+ * @description 组装 CanvasWorkspaceContext 的 `workspaceUi` 与 `workspaceActions`（v155 瘦身版）：
+ * 所有 UI 面板开关与房间会话状态直接经 `canvasStoreActions` 写入 `canvasStore`，不再由 `App.tsx` 透传 20+ 个 setter。
  */
 
 import { useMemo, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { ReactFlowInstance } from '@xyflow/react';
-import { BUILTIN_TEMPLATES } from '../../core/templates/widgetTemplates';
+import { BLANK_WIDGET_TEMPLATE } from '../../core/templates/templateCatalog';
 import type {
   CanvasAnnotation,
   EffectiveBlueprintNode,
@@ -14,32 +15,18 @@ import type {
 import type { CanvasActionsContextValue, CanvasUiContextValue } from '../../components/CanvasWorkspaceContext';
 import type { CollaborativeRoomClient } from '../../core/sync/roomClient';
 import type { GroupTemplate } from '../../core/templates/groupTemplates';
+import { canvasStoreActions } from '../../store/canvasStore';
 
 export interface UseWorkspaceBindingsParams {
   ui: CanvasUiContextValue;
   rf: ReactFlowInstance;
   effectiveNodesRef: MutableRefObject<Record<string, EffectiveBlueprintNode>>;
   effectiveAnnotationsRef: MutableRefObject<Record<string, CanvasAnnotation>>;
-  renderedScriptsRef: MutableRefObject<Set<string>>;
   roomClientRef: MutableRefObject<CollaborativeRoomClient | null>;
-  setTemplateDrawerOpen: Dispatch<SetStateAction<boolean>>;
-  setInspectingNodeId: Dispatch<SetStateAction<string | null>>;
-  setInspectingEdgeId: Dispatch<SetStateAction<string | null>>;
-  setSearchOpen: Dispatch<SetStateAction<boolean>>;
   setRollbackError: Dispatch<SetStateAction<string | null>>;
-  setHistoryDrawerOpen: Dispatch<SetStateAction<boolean>>;
-  setRoomModalOpen: Dispatch<SetStateAction<boolean>>;
   setSaveKeyError: Dispatch<SetStateAction<string | null>>;
-  setSaveModalOpen: Dispatch<SetStateAction<boolean>>;
   setSaveKeyInput: Dispatch<SetStateAction<string>>;
-  setQuickAddPos: Dispatch<SetStateAction<{ screenX: number; screenY: number; worldX: number; worldY: number } | null>>;
-  setChunkSyncTick: Dispatch<SetStateAction<number>>;
-  setStatusLog: Dispatch<SetStateAction<string>>;
   setRoomWsUrl: Dispatch<SetStateAction<string>>;
-  setRoomName: Dispatch<SetStateAction<string>>;
-  setShowMinimap: Dispatch<SetStateAction<boolean>>;
-  setAnnotationEditMode: Dispatch<SetStateAction<boolean>>;
-  setShowDiagnostics: Dispatch<SetStateAction<boolean>>;
   handleCreateTemplateCenter: (tpl: BlueprintTemplate) => void;
   handleUndo: () => void;
   handleRedo: () => void;
@@ -61,7 +48,6 @@ export interface UseWorkspaceBindingsParams {
   handleSaveToBackend: () => Promise<void>;
   loadRoomHistory: () => Promise<void>;
   toggleTheme: () => 'light' | 'dark';
-  setMultiSelectMode?: Dispatch<SetStateAction<boolean>>;
   handleInstantiateGroupTemplate?: (tpl: GroupTemplate) => void;
   handleDeleteGroupTemplate?: (id: string) => void;
 }
@@ -72,26 +58,11 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     rf,
     effectiveNodesRef,
     effectiveAnnotationsRef,
-    renderedScriptsRef,
     roomClientRef,
-    setTemplateDrawerOpen,
-    setInspectingNodeId,
-    setInspectingEdgeId,
-    setSearchOpen,
     setRollbackError,
-    setHistoryDrawerOpen,
-    setRoomModalOpen,
     setSaveKeyError,
-    setSaveModalOpen,
     setSaveKeyInput,
-    setQuickAddPos,
-    setChunkSyncTick,
-    setStatusLog,
     setRoomWsUrl,
-    setRoomName,
-    setShowMinimap,
-    setAnnotationEditMode,
-    setShowDiagnostics,
     handleCreateTemplateCenter,
     handleUndo,
     handleRedo,
@@ -113,7 +84,6 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     handleSaveToBackend,
     loadRoomHistory,
     toggleTheme,
-    setMultiSelectMode,
     handleInstantiateGroupTemplate,
     handleDeleteGroupTemplate,
   } = p;
@@ -122,51 +92,53 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     () => ({ ...ui }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      ui.templateDrawerOpen, ui.allTemplates, ui.lod, ui.canUndo, ui.canRedo,
-      ui.historyDrawerOpen, ui.roomStatus, ui.inspectingNode, ui.scriptLogsByNode, ui.roomName,
-      ui.roomHistory, ui.historyLoading, ui.isSavingBase, ui.saveKeyInput, ui.saveKeyError,
-      ui.rollbackError, ui.inspectingEdge, ui.inspectingEdgeSourceTitle, ui.inspectingEdgeTargetTitle,
-      ui.statusLog, ui.searchOpen, ui.quickAddPos, ui.roomModalOpen,
-      ui.roomWsUrl, ui.saveModalOpen, ui.showMinimap, ui.annotationEditMode, ui.showDiagnostics, ui.isDark,
-      ui.multiSelectMode, ui.groupTemplates,
+      ui.templateCount, ui.allTemplates, ui.lod, ui.canUndo, ui.canRedo,
+      ui.inspectingNode, ui.scriptLogsByNode, ui.roomHistory, ui.historyLoading,
+      ui.isSavingBase, ui.saveKeyInput, ui.saveKeyError, ui.rollbackError,
+      ui.inspectingEdge, ui.inspectingEdgeSourceTitle, ui.inspectingEdgeTargetTitle,
+      ui.roomWsUrl, ui.isDark, ui.groupTemplates,
     ]
   );
 
   const workspaceActions: CanvasActionsContextValue = useMemo(
     () => ({
       onToggleTemplateDrawer: () =>
-        setTemplateDrawerOpen((v) => {
+        canvasStoreActions.setTemplateDrawerOpen((v) => {
           const next = !v;
-          if (next && typeof window !== 'undefined' && window.innerWidth < 768) setInspectingNodeId(null);
+          if (next && typeof window !== 'undefined' && window.innerWidth < 768) {
+            canvasStoreActions.setInspectingNodeId(null);
+          }
           return next;
         }),
       onCreateBlankWidget: () =>
-        handleCreateTemplateCenter(BUILTIN_TEMPLATES.find((t) => t.id === 'tpl-blank-widget') ?? BUILTIN_TEMPLATES[0]),
+        handleCreateTemplateCenter(BLANK_WIDGET_TEMPLATE),
       onUndo: handleUndo,
       onRedo: handleRedo,
-      onOpenSearch: () => setSearchOpen(true),
+      onOpenSearch: () => canvasStoreActions.setSearchOpen(true),
       onToggleHistoryDrawer: () => {
         setRollbackError(null);
-        setHistoryDrawerOpen((v) => {
+        canvasStoreActions.setHistoryDrawerOpen((v) => {
           const next = !v;
           if (next) {
-            setInspectingNodeId(null);
-            if (typeof window !== 'undefined' && window.innerWidth < 768) setTemplateDrawerOpen(false);
+            canvasStoreActions.setInspectingNodeId(null);
+            if (typeof window !== 'undefined' && window.innerWidth < 768) {
+              canvasStoreActions.setTemplateDrawerOpen(false);
+            }
           }
           return next;
         });
       },
       onOpenRoomsDirectory: () => {
-        setRoomName('rooms');
-        setStatusLog('已切换到房间目录 (/room/rooms)');
+        canvasStoreActions.setRoomName('rooms');
+        canvasStoreActions.setStatusLog('已切换到房间目录 (/room/rooms)');
       },
-      onOpenRoomModal: () => setRoomModalOpen(true),
-      onOpenSaveModal: () => { setSaveKeyError(null); setSaveModalOpen(true); },
-      onCloseTemplateDrawer: () => setTemplateDrawerOpen(false),
+      onOpenRoomModal: () => canvasStoreActions.setRoomModalOpen(true),
+      onOpenSaveModal: () => { setSaveKeyError(null); canvasStoreActions.setSaveModalOpen(true); },
+      onCloseTemplateDrawer: () => canvasStoreActions.setTemplateDrawerOpen(false),
       onCreateCenter: handleCreateTemplateCenter,
       onDeleteCustomTemplate: handleDeleteCustomTemplate,
       onClearScriptLogs: handleClearScriptLogs,
-      onCloseInspector: () => setInspectingNodeId(null),
+      onCloseInspector: () => canvasStoreActions.setInspectingNodeId(null),
       onPatchNode: handlePatchNode,
       onRunScriptRefresh: handleRunScriptRefresh,
       onUpdateDefaultVar: handleUpdateDefaultVar,
@@ -181,54 +153,67 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       },
       onRefreshHistory: () => void loadRoomHistory(),
       onRollbackVersion: handleRollbackVersion,
-      onCloseHistoryDrawer: () => setHistoryDrawerOpen(false),
+      onCloseHistoryDrawer: () => canvasStoreActions.setHistoryDrawerOpen(false),
       onUpdateEdge: handleUpdateEdge,
       onDeleteEdgeById: handleDeleteEdgeById,
-      onCloseEdgeInspector: () => setInspectingEdgeId(null),
+      onCloseEdgeInspector: () => canvasStoreActions.setInspectingEdgeId(null),
       onSelectQuickAdd: (tpl) => handleCreateTemplateCenter(tpl),
-      onCloseQuickAdd: () => setQuickAddPos(null),
-      onCloseSearch: () => setSearchOpen(false),
+      onCloseQuickAdd: () => canvasStoreActions.setQuickAddPos(null),
+      onCloseSearch: () => canvasStoreActions.setSearchOpen(false),
       onJumpToPoint: (wx, wy, z, selectId) => {
         rf.setCenter(wx, wy, { zoom: z ?? 0.95, duration: 350 });
-        if (selectId) setInspectingNodeId(selectId);
+        if (selectId) canvasStoreActions.setInspectingNodeId(selectId);
       },
       onChangeRoomWsUrl: setRoomWsUrl,
-      onChangeRoomName: setRoomName,
-      onDisconnectRoom: () => { if (handleDisconnectRoom) handleDisconnectRoom(); else roomClientRef.current?.disconnect(); setRoomModalOpen(false); },
-      onCloseRoomModal: () => setRoomModalOpen(false),
+      onChangeRoomName: canvasStoreActions.setRoomName,
+      onDisconnectRoom: () => {
+        if (handleDisconnectRoom) handleDisconnectRoom();
+        else roomClientRef.current?.disconnect();
+        canvasStoreActions.setRoomModalOpen(false);
+      },
+      onCloseRoomModal: () => canvasStoreActions.setRoomModalOpen(false),
       onConnectRoom: handleConnectRoom,
       onOpenHistoryFromSave: () => {
-        setSaveModalOpen(false); setInspectingNodeId(null); setRollbackError(null); setHistoryDrawerOpen(true);
-        if (typeof window !== 'undefined' && window.innerWidth < 768) setTemplateDrawerOpen(false);
+        canvasStoreActions.setSaveModalOpen(false);
+        canvasStoreActions.setInspectingNodeId(null);
+        setRollbackError(null);
+        canvasStoreActions.setHistoryDrawerOpen(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          canvasStoreActions.setTemplateDrawerOpen(false);
+        }
       },
-      onCloseSaveModal: () => setSaveModalOpen(false),
+      onCloseSaveModal: () => canvasStoreActions.setSaveModalOpen(false),
       onSaveToBackend: () => void handleSaveToBackend(),
       getSearchTargets: () => ({ nodes: effectiveNodesRef.current, annotations: effectiveAnnotationsRef.current }),
       onZoomIn: () => void rf.zoomIn({ duration: 180 }),
       onZoomOut: () => void rf.zoomOut({ duration: 180 }),
       onFitView: () => void rf.fitView({ padding: 0.16, duration: 240 }),
-      onToggleMinimap: () => setShowMinimap((v) => !v),
+      onToggleMinimap: () => canvasStoreActions.setShowMinimap((v) => !v),
       onToggleAnnotationMode: () => {
-        setAnnotationEditMode((v) => {
+        canvasStoreActions.setAnnotationEditMode((v) => {
           const next = !v;
-          setStatusLog(next ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释' : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片');
+          canvasStoreActions.setStatusLog(
+            next
+              ? '已解锁注释层：现在可以拖动、改字、调字号或删除背景注释'
+              : '已锁定注释层：背景注释恢复点击穿透并烘焙进底层瓦片'
+          );
           return next;
         });
       },
-      onToggleDiagnostics: () => setShowDiagnostics((v) => !v),
+      onToggleDiagnostics: () => canvasStoreActions.setShowDiagnostics((v) => !v),
       onToggleTheme: () => {
         const next = toggleTheme();
-        setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
+        canvasStoreActions.setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
       },
-      onToggleMultiSelectMode: setMultiSelectMode
-        ? () => {
-            setMultiSelectMode((v) => {
-              const next = !v;
-              setStatusLog(next ? '已进入框选模式：左键拖拽框选组件，中键/右键拖动画布' : '已退出框选模式');
-              return next;
-            });
-          }
-        : undefined,
+      onToggleMultiSelectMode: () => {
+        canvasStoreActions.setMultiSelectMode((v) => {
+          const next = !v;
+          canvasStoreActions.setStatusLog(
+            next ? '已进入框选模式：左键拖拽框选组件，中键/右键拖动画布' : '已退出框选模式'
+          );
+          return next;
+        });
+      },
       onInstantiateGroupTemplate: handleInstantiateGroupTemplate,
       onDeleteGroupTemplate: handleDeleteGroupTemplate,
     }),
@@ -239,7 +224,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
       handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
       handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
-      setMultiSelectMode, handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
+      handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
     ]
   );
 
