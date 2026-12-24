@@ -93,6 +93,7 @@ export interface CanvasActionsContextValue {
   onToggleMinimap: () => void;
   onToggleAnnotationMode: () => void;
   onToggleDiagnostics: () => void;
+  onToggleGhostDiffDemo?: () => void;
   onToggleTheme: () => void;
   onToggleMultiSelectMode?: () => void;
   onInstantiateGroupTemplate?: (tpl: GroupTemplate) => void;

@@ -277,6 +277,15 @@ export function useRoomCollaboration({
             setChunkSyncTick((t) => t + 1);
           }
 
+          if (msg.t === 'ghost_diff') {
+            const payload = msg.ghostDiff ?? null;
+            canvasStore.setState({
+              ghostDiff: payload,
+              ...(payload ? { statusLog: `收到智能体幽灵预览（${payload.totalChanges} 处变更）` } : {}),
+            });
+            return;
+          }
+
           if (msg.t === 'peer_focus') {
             const focusCid = msg.cid ? String(msg.cid) : '';
             if (!focusCid || focusCid === selfCid) return;

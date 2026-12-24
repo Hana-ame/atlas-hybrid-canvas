@@ -10,7 +10,7 @@ import { RoomWebRtcMesh, type RtcSignalMessage } from './webrtcMesh';
  * - 自 v143 起信任所有自定义 JS，远端脚本同步后直接生效。
  */
 import { mergeRecordFieldsLWW } from './crdt';
-import type { BaseBlueprint, BlueprintEdge, BlueprintNode, CanvasAnnotation } from '../types';
+import type { BaseBlueprint, BlueprintEdge, BlueprintNode, CanvasAnnotation, GhostDiffPayload } from '../types';
 
 export type RoomStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -28,6 +28,7 @@ export type RoomWireMessage =
   | { t: 'peers'; peers: string[] }
   | { t: 'focus_node'; nodeId: string | null }
   | { t: 'peer_focus'; cid: string; nodeId: string | null }
+  | { t: 'ghost_diff'; ghostDiff: GhostDiffPayload | null }
   | RtcSignalMessage;
 
 const MAX_OFFLINE_QUEUE = 200;

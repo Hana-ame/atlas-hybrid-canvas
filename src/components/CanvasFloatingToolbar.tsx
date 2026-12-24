@@ -13,6 +13,7 @@ import {
   Redo2,
   Save,
   Search,
+  Sparkles,
   Sun,
   Terminal,
   Undo2,
@@ -36,6 +37,7 @@ export interface CanvasFloatingToolbarProps {
   showMinimap: boolean;
   annotationEditMode: boolean;
   showDiagnostics: boolean;
+  ghostDiffActive?: boolean;
   isDark: boolean;
   onToggleTemplateDrawer: () => void;
   onCreateBlankWidget: () => void;
@@ -49,6 +51,7 @@ export interface CanvasFloatingToolbarProps {
   onToggleMinimap: () => void;
   onToggleAnnotationMode: () => void;
   onToggleDiagnostics: () => void;
+  onToggleGhostDiffDemo?: () => void;
   onToggleTheme: () => void;
   onToggleHistoryDrawer: () => void;
   onOpenRoomsDirectory?: () => void;
@@ -73,6 +76,7 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
   showMinimap,
   annotationEditMode,
   showDiagnostics,
+  ghostDiffActive,
   isDark,
   onToggleTemplateDrawer,
   onCreateBlankWidget,
@@ -86,6 +90,7 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
   onToggleMinimap,
   onToggleAnnotationMode,
   onToggleDiagnostics,
+  onToggleGhostDiffDemo,
   onToggleTheme,
   onToggleHistoryDrawer,
   onOpenRoomsDirectory,
@@ -234,6 +239,22 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
       >
         {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
       </button>
+      {onToggleGhostDiffDemo && (
+        <button
+          type="button"
+          onClick={onToggleGhostDiffDemo}
+          title={ghostDiffActive ? '关闭幽灵预览' : '测试幽灵预览 (Ghost Diff)'}
+          aria-label="幽灵预览"
+          aria-pressed={Boolean(ghostDiffActive)}
+          className={`rounded-full p-1.5 transition-colors ${
+            ghostDiffActive
+              ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+        </button>
+      )}
       <button
         type="button"
         onClick={onToggleDiagnostics}

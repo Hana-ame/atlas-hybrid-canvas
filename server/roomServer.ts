@@ -63,6 +63,7 @@ export interface RoomServerHandle {
   close: () => Promise<void>;
   stats: () => { rooms: number; members: number };
   syncPublishedBlueprint: (roomName: string, blueprint: unknown) => void;
+  broadcastGhostDiff: (roomName: string, ghostDiff: unknown) => void;
   flushRoomSnapshot: (roomName: string) => Promise<Record<string, unknown> | null>;
   getRoomSnapshot: (roomName: string) => Promise<Record<string, unknown> | null>;
   applySystemNodePatch: (roomName: string, node: VersionedRecord) => boolean;
@@ -814,6 +815,14 @@ export function attachRoomServer(
         broadcast(room, { t: 'upsert_node', node: merged });
       }
       return true;
+    },
+    broadcastGhostDiff(rawRoomName: string, ghostDiff: unknown) {
+      if (!rawRoomName || rawRoomName === '__rpc__') return;
+      const roomName = normalizeRoomPath(rawRoomName);
+      const room = rooms.get(roomName);
+      if (room) {
+        broadcast(room, { t: 'ghost_diff', ghostDiff: ghostDiff ?? null });
+      }
     },
     syncPublishedBlueprint(rawRoomName: string, blueprint: unknown) {
       if (!rawRoomName || rawRoomName === '__rpc__' || !isPlainRecord(blueprint)) return;

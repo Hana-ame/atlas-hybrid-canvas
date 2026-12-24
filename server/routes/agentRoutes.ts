@@ -166,6 +166,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
           applied.summary,
           Array.isArray(rawOps) ? rawOps : undefined
         );
+        getRoomServer()?.broadcastGhostDiff(normalizedRoom, ghostDiff);
         res.json({
           ok: true,
           dryRun: true,

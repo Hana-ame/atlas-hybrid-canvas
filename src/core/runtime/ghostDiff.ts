@@ -97,3 +97,81 @@ export function computeBlueprintGhostDiff(
     ...(pendingOps ? { pendingOps } : {}),
   };
 }
+
+/** 生成一份基于当前画布的本地演示用幽灵预览（用于画布直接测试与 GH Pages 离线体验） */
+export function buildDemoGhostDiff(base: BaseBlueprint, stamp = Date.now().toString(36)): GhostDiffPayload {
+  const existingNodes = Object.values(base.nodes || {});
+  const anchor = existingNodes[0];
+  const newId = `ghost-demo-${stamp}`;
+  const x = anchor ? Math.round(anchor.x + (anchor.width || 280) + 96) : 180;
+  const y = anchor ? Math.round(anchor.y) : 140;
+
+  const pendingOps: Array<Record<string, unknown>> = [
+    {
+      op: 'create_widget',
+      id: newId,
+      title: '智能体提议卡片（幽灵预览）',
+      category: 'AGENT',
+      color: '#6366F1',
+      x,
+      y,
+      width: 280,
+      height: 170,
+      body: '',
+      inputPorts: anchor ? [{ id: 'in-1', label: '入口 1' }] : [],
+      outputPorts: [],
+      defaultVars: {
+        contents: [
+          {
+            type: 'text',
+            name: 'summary_text',
+            text: '这是幽灵预览演示卡片：点击「接受落盘」即可正式写入画布，点「拒绝清除」则无痕取消。',
+            fontSize: 12,
+          },
+        ],
+      },
+    },
+  ];
+
+  const addedEdges: GhostDiffEdgeSummary[] = [];
+  if (anchor) {
+    const edgeId = `ghost-edge-${stamp}`;
+    pendingOps.push({
+      op: 'connect_edge',
+      id: edgeId,
+      source: anchor.id,
+      target: newId,
+      targetHandle: 'in-1',
+      label: '幽灵提议连线',
+    });
+    addedEdges.push({
+      id: edgeId,
+      source: anchor.id,
+      target: newId,
+      label: '幽灵提议连线',
+    });
+  }
+
+  return {
+    baseRevision: Number(base.version || 1),
+    summary: anchor
+      ? `提议在「${anchor.title}」右侧新增 1 张卡片并建立 1 条连线`
+      : '提议在画布上新增 1 张智能体演示卡片',
+    addedNodes: [
+      {
+        id: newId,
+        title: '智能体提议卡片（幽灵预览）',
+        x,
+        y,
+        width: 280,
+        height: 170,
+      },
+    ],
+    updatedNodes: [],
+    removedNodeIds: [],
+    addedEdges,
+    removedEdgeIds: [],
+    totalChanges: 1 + addedEdges.length,
+    pendingOps,
+  };
+}

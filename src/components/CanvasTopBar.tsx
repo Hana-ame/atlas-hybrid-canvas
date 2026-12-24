@@ -11,6 +11,7 @@ export const CanvasTopBar: React.FC = () => {
   const authCaps = useCanvasStore((s) => s.authCapabilities);
   const templateDrawerOpen = useCanvasStore((s) => s.templateDrawerOpen);
   const historyDrawerOpen = useCanvasStore((s) => s.historyDrawerOpen);
+  const ghostDiffActive = useCanvasStore((s) => Boolean(s.ghostDiff));
   const rawRoomStatus = useCanvasStore((s) => s.roomStatus);
   const showMinimap = useCanvasStore((s) => s.showMinimap);
   const annotationEditMode = useCanvasStore((s) => s.annotationEditMode);
@@ -35,6 +36,7 @@ export const CanvasTopBar: React.FC = () => {
     onToggleMinimap,
     onToggleAnnotationMode,
     onToggleDiagnostics,
+    onToggleGhostDiffDemo,
     onToggleTheme,
   } = useCanvasActions();
 
@@ -55,6 +57,7 @@ export const CanvasTopBar: React.FC = () => {
       showMinimap={showMinimap}
       annotationEditMode={annotationEditMode}
       showDiagnostics={showDiagnostics}
+      ghostDiffActive={ghostDiffActive}
       isDark={isDark}
       onToggleTemplateDrawer={onToggleTemplateDrawer}
       onCreateBlankWidget={onCreateBlankWidget}
@@ -68,6 +71,7 @@ export const CanvasTopBar: React.FC = () => {
       onToggleMinimap={onToggleMinimap}
       onToggleAnnotationMode={onToggleAnnotationMode}
       onToggleDiagnostics={onToggleDiagnostics}
+      onToggleGhostDiffDemo={onToggleGhostDiffDemo}
       onToggleTheme={onToggleTheme}
       onToggleHistoryDrawer={onToggleHistoryDrawer}
       onOpenRoomsDirectory={onOpenRoomsDirectory}

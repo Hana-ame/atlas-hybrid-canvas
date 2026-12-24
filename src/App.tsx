@@ -49,6 +49,8 @@ import { CanvasModalsOverlay } from './components/CanvasModalsOverlay';
 import { CanvasGhostDiffOverlay } from './components/CanvasGhostDiffOverlay';
 import { buildReactFlowEdges, computeNodeHoverHighlight, getNodeHoverRole } from './canvas-engine/spatial/rfEdgeBuilder';
 import { buildGhostOverlayEdges, buildGhostOverlayNodes } from './core/runtime/ghostDiffOverlayBuilder';
+import { buildDemoGhostDiff } from './core/runtime/ghostDiff';
+import { applyAgentOperations } from './core/runtime/agentOps';
 import { createEmptyOverlay, resolveEffectiveAnnotations, resolveEffectiveNodes } from './core/sync/layeredStore';
 import { proxyHeaders } from './core/net/apiClient';
 import { defaultRoomWsUrl, hasBackend } from './core/runtime/runtimeConfig';
@@ -338,6 +340,28 @@ function HybridCanvasWorkspace() {
   const inspectingEdgeSourceTitle = inspectingEdge ? base.nodes[inspectingEdge.source]?.title || inspectingEdge.source : '';
   const inspectingEdgeTargetTitle = inspectingEdge ? base.nodes[inspectingEdge.target]?.title || inspectingEdge.target : '';
 
+
+  const handleToggleGhostDiffDemo = useCallback(() => {
+    const cur = canvasStore.getState().ghostDiff;
+    if (cur) {
+      storeAct.setGhostDiff(null);
+      storeAct.setStatusLog('已关闭幽灵预览');
+      return;
+    }
+    const diff = buildDemoGhostDiff(baseRef.current);
+    storeAct.setGhostDiff(diff);
+    storeAct.setStatusLog(`已开启幽灵预览（${diff.totalChanges} 处变更，可点上方「接受落盘」或「拒绝清除」）`);
+  }, []);
+
+  const handleApplyGhostDiffLocalOps = useCallback((ops: unknown[]): boolean => {
+    const res = applyAgentOperations(baseRef.current, ops as never, { actor: SELF_CID });
+    if (!res.ok) return false;
+    pushHistory();
+    setBase(res.blueprint);
+    setChunkSyncTick((t) => t + 1);
+    return true;
+  }, [pushHistory]);
+
   const { workspaceUi, workspaceActions } = useWorkspaceBindings({
     ui: {
       templateCount: allTemplates.length, lod, canUndo: historyMeta.canUndo, canRedo: historyMeta.canRedo,
@@ -360,6 +384,7 @@ function HybridCanvasWorkspace() {
     handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
     handleInstantiateGroupTemplate: groupOps.handleInstantiateGroupTemplate,
     handleDeleteGroupTemplate: groupOps.handleDeleteGroupTemplate,
+    handleToggleGhostDiffDemo,
   });
 
   return (
@@ -489,7 +514,7 @@ function HybridCanvasWorkspace() {
           }}
         />
 
-        <CanvasGhostDiffOverlay />
+        <CanvasGhostDiffOverlay onApplyLocalOps={handleApplyGhostDiffLocalOps} />
         <CanvasModalsOverlay />
       </div>
     </CanvasWorkspaceProvider>

@@ -9,7 +9,11 @@ import { Check, Sparkles, X } from 'lucide-react';
 import { proxyHeaders } from '../core/net/apiClient';
 import { canvasStoreActions as storeAct, useCanvasStore } from '../store/canvasStore';
 
-export function CanvasGhostDiffOverlay() {
+export interface CanvasGhostDiffOverlayProps {
+  onApplyLocalOps?: (ops: unknown[]) => boolean;
+}
+
+export function CanvasGhostDiffOverlay({ onApplyLocalOps }: CanvasGhostDiffOverlayProps = {}) {
   const ghostDiff = useCanvasStore((s) => s.ghostDiff);
   const roomName = useCanvasStore((s) => s.roomName);
   const [committing, setCommitting] = useState(false);
@@ -51,12 +55,23 @@ export function CanvasGhostDiffOverlay() {
       });
       const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; error?: string; revision?: number };
       if (!resp.ok || !data.ok) {
+        // 无后端 / GH Pages 静态环境（404/405）时自动降级到本地落盘
+        if ((resp.status === 404 || resp.status === 405) && onApplyLocalOps?.(ghostDiff.pendingOps)) {
+          storeAct.setGhostDiff(null);
+          storeAct.setStatusLog('已在本地画布应用幽灵预览变更（纯前端/Pages 模式）');
+          return;
+        }
         setErrorMsg(data.error || `提交失败（HTTP ${resp.status}）`);
         return;
       }
       storeAct.setGhostDiff(null);
       storeAct.setStatusLog(`已接受智能体变更并落盘（revision=${data.revision ?? '最新'}）`);
     } catch (err) {
+      if (onApplyLocalOps?.(ghostDiff.pendingOps)) {
+        storeAct.setGhostDiff(null);
+        storeAct.setStatusLog('已在本地画布应用幽灵预览变更（离线模式）');
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : '网络请求异常');
     } finally {
       setCommitting(false);

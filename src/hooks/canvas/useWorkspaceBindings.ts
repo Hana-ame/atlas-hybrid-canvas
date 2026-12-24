@@ -51,6 +51,7 @@ export interface UseWorkspaceBindingsParams {
   toggleTheme: () => 'light' | 'dark';
   handleInstantiateGroupTemplate?: (tpl: GroupTemplate) => void;
   handleDeleteGroupTemplate?: (id: string) => void;
+  handleToggleGhostDiffDemo?: () => void;
 }
 
 export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
@@ -88,6 +89,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
     toggleTheme,
     handleInstantiateGroupTemplate,
     handleDeleteGroupTemplate,
+    handleToggleGhostDiffDemo,
   } = p;
 
   const workspaceUi: CanvasUiContextValue = useMemo(
@@ -204,6 +206,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
         });
       },
       onToggleDiagnostics: () => canvasStoreActions.setShowDiagnostics((v) => !v),
+      onToggleGhostDiffDemo: handleToggleGhostDiffDemo,
       onToggleTheme: () => {
         const next = toggleTheme();
         canvasStoreActions.setStatusLog(next === 'dark' ? '已切换为 Studio Dark 夜间模式' : '已切换为浅色模式');
@@ -227,7 +230,7 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
       handleDeleteDefaultVar, handleDuplicateNode, handleDeleteNode, handleResetNodeLocal,
       handleSaveAsTemplate, handleRollbackVersion, handleUpdateEdge, handleDeleteEdgeById,
       handleConnectRoom, handleDisconnectRoom, handleSaveToBackend, loadRoomHistory, toggleTheme,
-      handleInstantiateGroupTemplate, handleDeleteGroupTemplate,
+      handleInstantiateGroupTemplate, handleDeleteGroupTemplate, handleToggleGhostDiffDemo,
     ]
   );
 
