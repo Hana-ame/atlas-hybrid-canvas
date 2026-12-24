@@ -1,10 +1,9 @@
 import { isSafeImageUrl } from '../../core/media/mediaHelper';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { buildEdgeRuntimeSnapshots, buildPeerWidgetSnapshots, computeSemanticPropagation } from '../../core/graph/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { isNodeOutputPinned, markTaskNodesStale, planReactivePropagation } from '../../core/graph/reactiveGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
-import { isBoxIntersecting } from '../../canvas-engine/spatial/viewportCulling';
 import type {
   EdgeSnapshot,
   PeerWidgetSnapshot,
@@ -61,7 +60,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
   );
 
   // 控件脚本调度器：支持 render / click / submit / message，递归处理 widgets.create/connect/remove 与 emit/broadcast/emitDownstream，并自动刷新下游连线控件
-  const { handleRunButton } = useWidgetButtonRunner(ctx, executeUnifiedWidgetScriptRef, buildPeerSnapshots, buildEdgeSnapshots);
+  const { handleRunButton, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons } = useWidgetButtonRunner(ctx, executeUnifiedWidgetScriptRef, buildPeerSnapshots, buildEdgeSnapshots);
 
   const executeUnifiedWidgetScript = useCallback(
     async (
@@ -535,56 +534,25 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
   );
 
-  // 初始化所有带 script 的控件：严格等待 IndexedDB 恢复完成后再首次渲染，避免恢复覆盖冲掉首帧 vars.contents
-  useEffect(() => {
-    if (!overlayHydrated) return;
-    const preloadBox = threeRingBounds.domPreloadBounds;
-    for (const node of Object.values(effectiveNodes)) {
-      if (!node.script || Array.isArray(node.effectiveVars?.contents) || renderedScriptsRef.current.has(node.id)) {
-        continue;
-      }
-      const nodeBox = {
-        minX: node.x,
-        minY: node.y,
-        maxX: node.x + node.width,
-        maxY: node.y + node.height,
-      };
-      if (!isBoxIntersecting(nodeBox, preloadBox)) continue;
-      renderedScriptsRef.current.add(node.id);
-      void executeUnifiedWidgetScript(node.id, { kind: 'render' });
-    }
-  }, [overlayHydrated, effectiveNodes, threeRingBounds, executeUnifiedWidgetScript]);
-
   const handleRunScriptClick = useCallback(
     async (nodeId: string, buttonId: string) => {
-      // 统一组件声明里的按钮块可自带代码或指定的 /fn 内置函数：点击时同样走 POST /fn 的运行链路
+      // 唯一按钮执行路径：统一走 /fn
       const entity = effectiveNodesRef.current[nodeId];
       const block =
         findDeclaredButtonBlock(entity?.effectiveVars?.contents, buttonId) ??
         findDeclaredButtonBlock(entity?.defaultVars?.contents, buttonId);
-      const code = typeof block?.code === 'string' ? block.code : '';
       const fnPath = typeof block?.fnPath === 'string' ? block.fnPath.trim() : '';
-      if (entity && (code.trim() || fnPath)) {
-        const btn: WidgetButtonSpec = {
-          id: buttonId,
-          label: typeof block?.label === 'string' && block.label ? block.label : buttonId,
-          variant: block?.variant as WidgetButtonSpec['variant'],
-          actionType: 'script',
-          code,
-          fnPath: fnPath || undefined,
-        };
-        await handleRunButton(nodeId, btn);
-        return;
-      }
-      const key = `${nodeId}:script:${buttonId}`;
-      setBusyButtonKey(key);
-      try {
-        await executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId });
-      } finally {
-        setBusyButtonKey(null);
-      }
+      if (!entity || !fnPath) return;
+      const btn: WidgetButtonSpec = {
+        id: buttonId,
+        label: typeof block?.label === 'string' && block.label ? block.label : buttonId,
+        variant: block?.variant as WidgetButtonSpec['variant'],
+        actionType: 'script',
+        fnPath,
+      };
+      await handleRunButton(nodeId, btn);
     },
-    [executeUnifiedWidgetScript, handleRunButton]
+    [handleRunButton]
   );
 
   executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;
@@ -598,7 +566,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     handleToggleDataLock,
     handleRunScriptRefresh,
     handleResetNodeLocal,
-  } = useWidgetLiveInteractions(ctx, executeUnifiedWidgetScript);
+  } = useWidgetLiveInteractions(ctx, executeUnifiedWidgetScript, triggerDownstreamAutoRunButtons, triggerAutoRunButtonsForNode);
 
   const nodeActions = useMemo<CanvasNodeActions>(
     () => ({

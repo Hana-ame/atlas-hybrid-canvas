@@ -526,7 +526,7 @@ test('E2E Agent v88: preserves unflushed human WS edit, supports agent/state, dr
     headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': 'e2e-v88-agent-key' },
     body: JSON.stringify({
       dryRun: true,
-      ops: [{ op: 'create_from_template', templateId: 'tpl-slider-node', id: 'preview-slider' }],
+      ops: [{ op: 'create_from_template', templateId: 'tpl-blank-widget', id: 'preview-slider' }],
     }),
   });
   assert.equal(dryRes.status, 200);
@@ -555,7 +555,7 @@ test('E2E Agent v88: preserves unflushed human WS edit, supports agent/state, dr
         arguments: {
           room: 'team/live',
           expectedRevision: stateJson.revision,
-          ops: [{ op: 'create_from_template', templateId: 'tpl-slider-node', id: 'agent-slider-1', title: 'Agent 模板滑块' }],
+          ops: [{ op: 'create_from_template', templateId: 'tpl-blank-widget', id: 'agent-slider-1', title: 'Agent 模板滑块' }],
         },
       },
     },

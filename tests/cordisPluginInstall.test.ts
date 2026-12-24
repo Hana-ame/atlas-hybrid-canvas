@@ -362,30 +362,25 @@ test('Phase 5: registerBuiltinRoomPlugins 按房间隔离挂载内置卡片且�
   const { rooms } = mounted.exports;
 
   const disposeCatalog = registerBuiltinRoomPlugins(rooms, {
-    git_gateway: 'GitGatewayRenderer',
     pdf: 'PdfViewerRenderer',
     pi_agent: 'PiAgentRenderer',
-    api_poller: 'ApiPollerRenderer',
   });
 
   // 仅注册目录，不预挂载任何卡片
   assert.equal(mountedBlocks.size, 0);
   assert.equal(rooms.listCatalogPlugins().length, BUILTIN_BLOCK_SPECS.length);
 
-  // 房间 A 仅启用 git-gateway + pi-agent
+  // 房间 A 仅启用 pi-agent
   const scopeA = rooms.activateRoom('room/dev', [
-    { name: 'builtin:git-gateway', enabled: true },
     { name: 'builtin:pi-agent', enabled: true },
   ]);
   assert.ok(scopeA);
-  assert.equal(mountedBlocks.get('git_gateway'), 'GitGatewayRenderer');
   assert.equal(mountedBlocks.get('pi_agent'), 'PiAgentRenderer');
   assert.equal(mountedBlocks.has('pdf'), false);
 
-  // 切换到房间 B（仅启用 pdf-viewer）：房间 A 的 git_gateway 与 pi_agent 必须全部回收
+  // 切换到房间 B（仅启用 pdf-viewer）：房间 A 的 pi_agent 必须全部回收
   const scopeB = rooms.activateRoom('room/docs', [{ name: 'builtin:pdf-viewer', enabled: true }]);
   assert.ok(scopeB);
-  assert.equal(mountedBlocks.has('git_gateway'), false);
   assert.equal(mountedBlocks.has('pi_agent'), false);
   assert.equal(mountedBlocks.get('pdf'), 'PdfViewerRenderer');
 
@@ -463,9 +458,9 @@ test('Phase 9: registerBuiltinAsyncRoomPlugins 支持按房动态加载重型卡
   const { rooms } = mounted.exports;
 
   const disposeLoaders = registerBuiltinAsyncRoomPlugins(rooms, {
-    git_gateway: async () => {
-      loadedTypes.push('git_gateway');
-      return 'LazyGitGateway';
+    pi_agent: async () => {
+      loadedTypes.push('pi_agent');
+      return 'LazyPiAgent';
     },
     pdf: async () => {
       loadedTypes.push('pdf');
@@ -475,14 +470,14 @@ test('Phase 9: registerBuiltinAsyncRoomPlugins 支持按房动态加载重型卡
 
   // 未启用前不触发任何动态加载
   assert.deepEqual(loadedTypes, []);
-  await rooms.activateRoomAsync('room/git', [{ name: 'builtin:git-gateway' }]);
-  assert.deepEqual(loadedTypes, ['git_gateway']);
-  assert.equal(blocks.get('git_gateway'), 'LazyGitGateway');
+  await rooms.activateRoomAsync('room/agent', [{ name: 'builtin:pi-agent' }]);
+  assert.deepEqual(loadedTypes, ['pi_agent']);
+  assert.equal(blocks.get('pi_agent'), 'LazyPiAgent');
   assert.equal(blocks.has('pdf'), false);
 
   await rooms.activateRoomAsync('room/pdf', [{ name: 'builtin:pdf-viewer' }]);
-  assert.deepEqual(loadedTypes, ['git_gateway', 'pdf']);
-  assert.equal(blocks.has('git_gateway'), false);
+  assert.deepEqual(loadedTypes, ['pi_agent', 'pdf']);
+  assert.equal(blocks.has('pi_agent'), false);
   assert.equal(blocks.get('pdf'), 'LazyPdfViewer');
 
   disposeLoaders();

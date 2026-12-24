@@ -1,11 +1,12 @@
 import { SliderControlBlock } from '../../blocks/controls/SliderControlBlock';
 import { Pad2DControlBlock } from '../../blocks/controls/Pad2DControlBlock';
 import { ImageButtonBlock } from '../../blocks/controls/ImageButtonBlock';
+import { TimerControlBlock } from '../../blocks/controls/TimerControlBlock';
 import type { ContentLeafBlock } from '../../../core/types';
 import { parseVarBoolean, resolveNodeActions, type BlockRenderer } from '../../blocks/blockContext';
 
 export const CONTROL_BLOCK_RENDERERS: {
-  [K in 'slider' | 'pad2d' | 'image_button']: BlockRenderer<Extract<ContentLeafBlock, { type: K }>>;
+  [K in 'slider' | 'pad2d' | 'image_button' | 'timer']: BlockRenderer<Extract<ContentLeafBlock, { type: K }>>;
 } = {
   slider: (block, ctx) => {
     const { entity, idx, inRow } = ctx;
@@ -136,6 +137,50 @@ export const CONTROL_BLOCK_RENDERERS: {
             st === 'off' ? offKey : st === 'on' ? onKey : st === 'hover' ? hoverKey : clickKey;
           actions.setVarsLive(entity.id, { [targetKey]: nextUrl });
         }}
+      />
+    );
+  },
+
+  timer: (block, ctx) => {
+    const { entity, idx } = ctx;
+    const actions = resolveNodeActions(ctx);
+    const intervalKey = block.bindInterval || 'intervalSec';
+    const enabledKey = block.bindEnabled || 'timerEnabled';
+    const tickKey = block.bindTick || 'tick';
+    const nowKey = block.bindNow || 'now';
+    const rawSec = entity.effectiveVars?.[intervalKey];
+    const curSec =
+      rawSec !== undefined && Number.isFinite(Number(rawSec))
+        ? Number(rawSec)
+        : Number(block.intervalSec ?? 15);
+    const curEnabled =
+      entity.effectiveVars?.[enabledKey] !== undefined
+        ? parseVarBoolean(entity.effectiveVars[enabledKey])
+        : Boolean(block.enabled);
+    const curTick = Number(entity.effectiveVars?.[tickKey] ?? 0) || 0;
+    const curNow = String(entity.effectiveVars?.[nowKey] ?? '-');
+    return (
+      <TimerControlBlock
+        key={`timer-${block.id}-${idx}`}
+        label={block.label}
+        intervalSec={curSec}
+        enabled={curEnabled}
+        tick={curTick}
+        lastNow={curNow}
+        accentColor={block.accentColor || entity.color}
+        onToggle={(nextEnabled) =>
+          actions.commitVars(entity.id, { [enabledKey]: nextEnabled }, { propagation: 'render' })
+        }
+        onIntervalChange={(nextSec) =>
+          actions.commitVars(entity.id, { [intervalKey]: nextSec }, { propagation: 'render' })
+        }
+        onTick={(nextTick, isoNow) =>
+          actions.commitVars(
+            entity.id,
+            { [tickKey]: nextTick, [nowKey]: isoNow },
+            { propagation: 'live', triggerClickId: block.id }
+          )
+        }
       />
     );
   },

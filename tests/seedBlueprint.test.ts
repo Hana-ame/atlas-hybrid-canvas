@@ -18,11 +18,18 @@ test('createSeedBlueprint() includes default examples for image, video, slider, 
   for (const id of requiredIds) {
     assert.ok(bp.nodes[id], `Missing seed example node: ${id}`);
   }
-  assert.ok(bp.nodes['demo-image-node'].script?.includes("type: 'image'"));
-  assert.ok(bp.nodes['demo-video-node'].script?.includes("type: 'video'"));
-  assert.ok(bp.nodes['demo-slider-node'].script?.includes("type: 'slider'"));
-  assert.ok(bp.nodes['demo-pad2d-node'].script?.includes("type: 'pad2d'"));
-  assert.ok(bp.nodes['demo-image-button-node'].script?.includes("type: 'image_button'"));
+  const hasBlockType = (node: typeof bp.nodes[string], type: string) => {
+    const contents = Array.isArray(node.defaultVars?.contents) ? node.defaultVars.contents : [];
+    return (
+      contents.some((b) => typeof b === 'object' && b !== null && (b as { type?: string }).type === type) ||
+      Boolean(node.script?.includes(`type: '${type}'`))
+    );
+  };
+  assert.ok(hasBlockType(bp.nodes['demo-image-node'], 'image'));
+  assert.ok(hasBlockType(bp.nodes['demo-video-node'], 'video'));
+  assert.ok(hasBlockType(bp.nodes['demo-slider-node'], 'slider'));
+  assert.ok(hasBlockType(bp.nodes['demo-pad2d-node'], 'pad2d'));
+  assert.ok(hasBlockType(bp.nodes['demo-image-button-node'], 'image_button'));
 });
 
 test('createSeedBlueprint() has zero overlapping nodes and all edges reference existing nodes', () => {
@@ -139,7 +146,28 @@ test('createSeedBlueprint() and BUILTIN_TEMPLATES cover all ZONE H e.g. widgets'
   assert.ok(bp.annotations['ann-zone-examples'], 'Missing ZONE H annotation');
   assert.ok(bp.edges['edge-eg-fetch-pi'], 'Missing ZONE H elyfn->pi edge');
 
-  for (const tplId of ['tpl-usage-cheatsheet', 'tpl-reactive-onchange']) {
-    assert.ok(BUILTIN_TEMPLATES.some((t) => t.id === tplId), `Missing template: ${tplId}`);
+  const tplIds = BUILTIN_TEMPLATES.map((t) => t.id);
+  assert.equal(new Set(tplIds).size, tplIds.length, 'BUILTIN_TEMPLATES must not contain duplicate IDs');
+  for (const tplId of ['tpl-blank-widget', 'tpl-js-node', 'tpl-timer-trigger', 'tpl-image-node', 'tpl-video-node', 'tpl-pdf-reader', 'tpl-mailbox', 'tpl-ann-textbox']) {
+    assert.ok(tplIds.includes(tplId), `Missing orthogonal template: ${tplId}`);
+  }
+  for (const removedId of [
+    'tpl-fetch',
+    'tpl-git-gateway',
+    'tpl-button-node',
+    'tpl-input-node',
+    'tpl-textarea-node',
+    'tpl-slider-node',
+    'tpl-pad2d-node',
+    'tpl-image-button-node',
+    'tpl-rooms-list',
+    'tpl-var-morph',
+    'tpl-knowledge-card',
+    'tpl-usage-cheatsheet',
+    'tpl-reactive-onchange',
+    'tpl-ann-circle-text',
+    'tpl-pi-trigger-session',
+  ]) {
+    assert.ok(!tplIds.includes(removedId), `Overlapping template should be removed: ${removedId}`);
   }
 });

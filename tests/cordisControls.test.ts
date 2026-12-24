@@ -28,10 +28,8 @@ import { defineCordisControlPlugin } from '../src/card-engine/plugins/cordisCont
 import { applyAgentOperations, getAgentToolSchema } from '../src/core/runtime/agentOps';
 import { resolveNodeActions, type ContentBlockRenderContext } from '../src/card-engine/blocks/blockContext';
 
-const EXPECTED_15_BLOCKS = [
-  'api_poller',
+const EXPECTED_14_BLOCKS = [
   'button',
-  'git_gateway',
   'image',
   'image_button',
   'input',
@@ -43,6 +41,7 @@ const EXPECTED_15_BLOCKS = [
   'slider',
   'text',
   'textarea',
+  'timer',
   'video',
 ];
 
@@ -56,8 +55,8 @@ const dummyCtx = {
 
 test('Cordis 扶正：全部 15 种控件与 immersive 布局属性均通过 Cordis 挂载且无静态旁路', () => {
   const runtime = ensureCordisRuntimeBootstrapped();
-  assert.deepEqual(listRegisteredContentBlocks(), EXPECTED_15_BLOCKS);
-  assert.equal(listMountedCordisControlPlugins().length, 15);
+  assert.deepEqual(listRegisteredContentBlocks(), EXPECTED_14_BLOCKS);
+  assert.equal(listMountedCordisControlPlugins().length, 14);
 
   assert.equal(isImmersiveContentBlock('pdf'), true);
   assert.equal(isImmersiveContentBlock('image'), true);
@@ -71,7 +70,7 @@ test('Cordis 扶正：全部 15 种控件与 immersive 布局属性均通过 Cor
   assert.ok(catalog.includes('controls:media'));
   assert.ok(catalog.includes('controls:integrations'));
   assert.ok(catalog.includes('control:pi_agent'));
-  assert.ok(catalog.includes('control:git_gateway'));
+  assert.ok(catalog.includes('control:timer'));
 
   resetCordisRuntimeForTests();
   assert.deepEqual(listRegisteredContentBlocks(), []);
@@ -81,7 +80,7 @@ test('Cordis 扶正：全部 15 种控件与 immersive 布局属性均通过 Cor
   assert.equal(isImmersiveContentBlock('pdf'), false);
 
   ensureCordisRuntimeBootstrapped();
-  assert.deepEqual(listRegisteredContentBlocks(), EXPECTED_15_BLOCKS);
+  assert.deepEqual(listRegisteredContentBlocks(), EXPECTED_14_BLOCKS);
   assert.equal(isImmersiveContentBlock('pdf'), true);
 });
 

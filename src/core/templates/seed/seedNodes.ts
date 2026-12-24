@@ -4,6 +4,12 @@
  */
 import type { BlueprintNode } from '../../types';
 import { BUILTIN_TEMPLATES } from '../widgetTemplates';
+import {
+  REACTIVE_ONCHANGE_DEFAULT_VARS,
+  REACTIVE_ONCHANGE_SCRIPT,
+  USAGE_CHEATSHEET_DEFAULT_VARS,
+  USAGE_CHEATSHEET_SCRIPT,
+} from '../cheatsheetScript';
 
 function nodeFromBuiltinTemplate(
   templateId: string,
@@ -211,6 +217,7 @@ log('已切换 ZONE A 背景色块为', colors[idx]);`,
       body: '在近景下这是完整的 React DOM 节点；把滚轮缩远到 32% 以下，会自动无缝切给底层 512×512 离屏瓦片绘制。',
       category: 'LORE',
       color: '#0F766E',
+      inputPorts: [{ id: 'in-1', label: '输入' }],
       defaultVars: { chapters: 12, status: 'reviewing' },
       buttons: [
         {
@@ -235,6 +242,7 @@ vars.checkedAt = lib.now();`,
       body: '拖拽修改位置或文字只会写入你的个人本地补丁；点击顶栏「重置本地状态」可随时恢复后端默认蓝图。',
       category: 'OPS',
       color: '#B45309',
+      inputPorts: [{ id: 'in-1', label: '输入' }],
       defaultVars: { load: 0.42 },
       buttons: [
         {
@@ -308,18 +316,22 @@ on('push', async () => {
       color: '#DC2626',
       inputPorts: [{ id: 'in-1', label: '页码/URL入口' }],
       outputPorts: [{ id: 'out-1', label: '阅读状态输出' }],
-      defaultVars: { pdfUrl: '', pdfPage: 1, pdfUseProxy: false },
-      script: String.raw`const page = Math.max(1, Math.floor(Number(vars.pdfPage) || 1));
-vars.contents = [
-  {
-    type: 'pdf',
-    id: 'pdfView',
-    bindUrl: 'pdfUrl',
-    bindPage: 'pdfPage',
-    bindProxy: 'pdfUseProxy',
-    height: 300
-  }
-];`,
+      defaultVars: {
+        pdfUrl: '',
+        pdfPage: 1,
+        pdfUseProxy: false,
+        contents: [
+          {
+            type: 'pdf',
+            id: 'pdfView',
+            name: 'pdf_1',
+            bindUrl: 'pdfUrl',
+            bindPage: 'pdfPage',
+            bindProxy: 'pdfUseProxy',
+            height: 300,
+          },
+        ],
+      },
       rev: 1,
       cid: 'server-base',
     },
@@ -498,10 +510,17 @@ onValidateConnect((conn) => {
         imageUrl: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 220'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23EEF2FF'/%3E%3Cstop offset='100%25' stop-color='%23E0E7FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='360' height='220' fill='url(%23g)'/%3E%3Ccircle cx='118' cy='86' r='30' fill='%234F46E5' fill-opacity='0.22'/%3E%3Cpath d='M52 174 L142 104 L212 152 L262 118 L314 174 Z' fill='%234F46E5' fill-opacity='0.3'/%3E%3Ctext x='180' y='198' text-anchor='middle' font-family='sans-serif' font-size='13' fill='%23312E81'%3E悬停右上角：切铺满/等比 · 灯箱全屏 · 换图%3C/text%3E%3C/svg%3E",
         imageFit: 'contain',
         imageCaption: '纯外链图片（悬停右上角切铺满/灯箱/换外链）',
+        contents: [
+          {
+            type: 'image',
+            id: 'imgMain',
+            name: 'image_1',
+            bindUrl: 'imageUrl',
+            bindFit: 'imageFit',
+            bindCaption: 'imageCaption',
+          },
+        ],
       },
-      script: String.raw`vars.contents = [
-  { type: 'image', id: 'imgMain', bindUrl: 'imageUrl', bindFit: 'imageFit', bindCaption: 'imageCaption' }
-];`,
       rev: 1,
       cid: 'server-base',
     },
@@ -521,10 +540,17 @@ onValidateConnect((conn) => {
         videoUrl: '',
         videoLoop: false,
         videoMuted: false,
+        contents: [
+          {
+            type: 'video',
+            id: 'vidMain',
+            name: 'video_1',
+            bindUrl: 'videoUrl',
+            bindLoop: 'videoLoop',
+            bindMuted: 'videoMuted',
+          },
+        ],
       },
-      script: String.raw`vars.contents = [
-  { type: 'video', id: 'vidMain', bindUrl: 'videoUrl', bindLoop: 'videoLoop', bindMuted: 'videoMuted' }
-];`,
       rev: 1,
       cid: 'server-base',
     },
@@ -600,6 +626,19 @@ vars.contents = [
   { type: 'text', text: '向量：(' + px + ', ' + py + ')', align: 'center', fontSize: 12, bold: true }
 ];
 
+const emitPadEdge = (ev, pressed) => {
+  vars.padEvent = ev;
+  vars.padPressed = pressed;
+  const x = Number(vars.padX ?? 0);
+  const y = Number(vars.padY ?? 0);
+  const out = (vars.output || [])[0];
+  if (out) {
+    out.flag = pressed;
+    out.msg = { event: ev, x, y, pressed };
+  }
+};
+on('xyPad:press', () => emitPadEdge('press', true));
+on('xyPad:release', () => emitPadEdge('release', false));
 onChange(['padX', 'padY'], () => {
   vars.magnitude = Math.round(Math.hypot(Number(vars.padX ?? 0), Number(vars.padY ?? 0)) * 10) / 10;
 });`,
@@ -1267,11 +1306,23 @@ on('clearLog', () => {
       cid: 'server-base',
     },
     // ==================== ZONE H：全量控件用法 e.g. 百科与工程卡 ====================
-    'eg-all-in-one': nodeFromBuiltinTemplate('tpl-usage-cheatsheet', 'eg-all-in-one', 40, 865, {
+    'eg-all-in-one': {
+      id: 'eg-all-in-one',
+      x: 40,
+      y: 865,
       width: 470,
       height: 540,
       title: 'e.g. 全能控件用法百科（点页签切换）',
-    }),
+      body: '内置脚本涵盖 UI 控件、事件回调与画布 API 示例，点击卡片页签即可切换。',
+      category: '百科',
+      color: '#4F46E5',
+      inputPorts: [{ id: 'in-1', label: '输入' }],
+      outputPorts: [{ id: 'out-1', label: '输出' }],
+      defaultVars: { ...USAGE_CHEATSHEET_DEFAULT_VARS },
+      script: USAGE_CHEATSHEET_SCRIPT,
+      rev: 1,
+      cid: 'server-base',
+    },
     'eg-markdown-buttons': {
       id: 'eg-markdown-buttons',
       x: 40,
@@ -1312,21 +1363,38 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
       rev: 1,
       cid: 'server-base',
     },
-    'eg-reactive-onchange': nodeFromBuiltinTemplate('tpl-reactive-onchange', 'eg-reactive-onchange', 40, 1770, {
+    'eg-reactive-onchange': {
+      id: 'eg-reactive-onchange',
+      x: 40,
+      y: 1770,
       width: 435,
       height: 285,
       title: 'e.g. textarea + onChange + onValidateConnect + broadcast',
-    }),
-    'eg-git-gateway': nodeFromBuiltinTemplate('tpl-git-gateway', 'eg-git-gateway', 40, 2685, {
+      body: '演示 onChange 响应式联动、onValidateConnect 连线校验与 broadcast 广播。',
+      category: '脚本API',
+      color: '#7C3AED',
+      inputPorts: [{ id: 'in-1', label: '输入' }],
+      outputPorts: [{ id: 'out-1', label: '输出' }],
+      defaultVars: { ...REACTIVE_ONCHANGE_DEFAULT_VARS },
+      script: REACTIVE_ONCHANGE_SCRIPT,
+      rev: 1,
+      cid: 'server-base',
+    },
+    'eg-git-gateway': nodeFromBuiltinTemplate('tpl-js-node', 'eg-git-gateway', 40, 2685, {
       width: 435,
-      height: 380,
-      title: 'e.g. git-gateway 仓库看板（git_gateway）',
+      height: 360,
+      title: 'e.g. Fetch 执行卡 · GitProxy（/<owner>/<repo>/pulls）',
+      category: 'Git',
+      color: '#059669',
+      defaultVarsPatch: { fetchMethod: 'GET', fetchUrl: '/owner/repo/pulls', fetchBody: '' },
     }),
-    'eg-fetch-card': nodeFromBuiltinTemplate('tpl-fetch', 'eg-fetch-card', 40, 3090, {
+    'eg-fetch-card': nodeFromBuiltinTemplate('tpl-js-node', 'eg-fetch-card', 40, 3090, {
       width: 435,
-      height: 300,
-      title: 'e.g. Fetch HTTP 调用卡（/api/health）',
-      defaultVarsPatch: { fetchMethod: 'GET', fetchUrl: '/api/health', fetchBody: '', fetchPath: 'ok' },
+      height: 360,
+      title: 'e.g. Fetch 执行卡 · /fn 或 HTTP（/api/health）',
+      category: 'Fetch',
+      color: '#0284C7',
+      defaultVarsPatch: { fetchMethod: 'GET', fetchUrl: '/api/health', fetchBody: '' },
     }),
     'eg-pi-agent': nodeFromBuiltinTemplate('tpl-pi-agent', 'eg-pi-agent', 40, 3515, {
       width: 435,

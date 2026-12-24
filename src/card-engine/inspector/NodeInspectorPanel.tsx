@@ -511,7 +511,6 @@ export function NodeInspectorPanel({
               canMergeUp={resolvedSelectedPath[0] > 0}
               isLegacyBody={Boolean(bodyAsTextComponent)}
               suggestedName={selectedIndexed?.name}
-              inputPorts={node.inputPorts}
               onPatchBlock={handlePatchSelectedBlock}
               onDuplicate={handleDuplicateSelected}
               onRemove={() => handleRemoveBlock(resolvedSelectedPath)}

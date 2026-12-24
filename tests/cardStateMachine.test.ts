@@ -536,7 +536,7 @@ test('v147: 滑动并发槽位池消除队头阻塞、内置执行器（mailbox/
   // 3) CardWorkflowBar 纯逻辑与 browserCardRunner 静态模式实时订阅
   assert.equal(shouldShowCardWorkflowBar({ defaultVars: {}, effectiveVars: {} }), false);
   assert.equal(
-    shouldShowCardWorkflowBar({ defaultVars: {}, effectiveVars: { contents: [{ type: 'api_poller' }] } }),
+    shouldShowCardWorkflowBar({ defaultVars: {}, effectiveVars: { contents: [{ type: 'pi_agent' }] } }),
     true
   );
   assert.equal(

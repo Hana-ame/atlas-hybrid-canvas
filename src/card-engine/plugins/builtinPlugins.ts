@@ -24,13 +24,6 @@ export interface BuiltinBlockPluginSpec {
 
 export const BUILTIN_BLOCK_SPECS: readonly BuiltinBlockPluginSpec[] = [
   {
-    pluginName: 'builtin:git-gateway',
-    blockType: 'git_gateway',
-    displayName: 'Git Gateway',
-    category: 'devtools',
-    description: '只读 Git 仓库目录浏览、源码查看与文件代理卡片',
-  },
-  {
     pluginName: 'builtin:pdf-viewer',
     blockType: 'pdf',
     displayName: 'PDF Viewer',
@@ -44,13 +37,6 @@ export const BUILTIN_BLOCK_SPECS: readonly BuiltinBlockPluginSpec[] = [
     displayName: 'Pi Agent',
     category: 'agent',
     description: '可视化 AI Agent 对话、工具调用与画布编排卡片',
-  },
-  {
-    pluginName: 'builtin:api-poller',
-    blockType: 'api_poller',
-    displayName: 'API Poller',
-    category: 'data',
-    description: '定时轮询外部 JSON 接口并驱动画布节点变量的监控卡片',
   },
 ] as const;
 
@@ -123,10 +109,8 @@ export function registerBuiltinAsyncRoomPlugins(
   loaders?: Partial<Record<string, () => Promise<unknown>>>
 ): Disposer {
   const defaultLoaders: Record<string, () => Promise<unknown>> = {
-    git_gateway: async () => INTEGRATION_BLOCK_RENDERERS.git_gateway,
     pdf: async () => MEDIA_BLOCK_RENDERERS.pdf,
     pi_agent: async () => INTEGRATION_BLOCK_RENDERERS.pi_agent,
-    api_poller: async () => INTEGRATION_BLOCK_RENDERERS.api_poller,
   };
   const disposers: Disposer[] = [];
   for (const spec of BUILTIN_BLOCK_SPECS) {

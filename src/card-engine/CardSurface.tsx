@@ -8,10 +8,10 @@ import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy, History, Lock, Pin, PinOff, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { WidgetHistoryPopover } from '../components/WidgetHistoryPopover';
-import { CardWorkflowBar } from './CardWorkflowBar';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
 import { getContentBlockRegistryVersion, isImmersiveContentBlock, renderContentBlock, subscribeContentBlocks } from './contentBlockRegistry';
 import { getActiveCanvasNodeActions } from '../core/runtime/canvasNodeActions';
+import { getBuiltinBlockEditorMeta } from '../core/editor/blockEditorMeta';
 import type { AnyContentBlock, ContentFlowItem } from '../core/types';
 import type { WidgetNodeData } from '../core/widgetNodeTypes';
 
@@ -100,6 +100,49 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
       mediaActive,
       actions: nodeActions,
     });
+
+  const QUICK_ADD_TYPES = ['text', 'button', 'input', 'slider', 'pad2d'] as const;
+  const renderQuickAddStrip = (compact: boolean) => (
+    <div
+      className={`nodrag nopan flex flex-wrap items-center gap-1 ${
+        compact
+          ? 'mt-1 border-t border-dashed border-slate-200/80 pt-1.5 dark:border-slate-700/70'
+          : 'pt-1'
+      }`}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {QUICK_ADD_TYPES.map((bType) => {
+        const meta = getBuiltinBlockEditorMeta(bType);
+        if (!meta) return null;
+        return (
+          <button
+            key={`${compact ? 'sel' : 'empty'}-add-${bType}`}
+            type="button"
+            onClick={() => {
+              const actions = nodeActions ?? getActiveCanvasNodeActions();
+              const created = meta.createDefault(Date.now().toString(36).slice(-4));
+              const existing = Array.isArray(entity.effectiveVars?.contents)
+                ? (entity.effectiveVars.contents as ContentFlowItem[])
+                : [];
+              actions.commitVars(
+                entity.id,
+                { contents: [...existing, created as ContentFlowItem] },
+                { propagation: 'render' }
+              );
+            }}
+            className={`rounded border border-dashed border-slate-300 bg-slate-50/75 font-medium transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/60 ${
+              compact
+                ? 'px-1.5 py-0.5 text-[10px] text-slate-500 dark:text-slate-400'
+                : 'rounded-md px-2 py-0.5 text-[11px] text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            +{meta.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
 
   return (
     <>
@@ -330,103 +373,14 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
                     );
                   })}
                 </div>
+              ) : canZoneWrite && (!entity.buttons || entity.buttons.length === 0) ? (
+                renderQuickAddStrip(false)
               ) : null}
             </div>
-
-            {entity.buttons && entity.buttons.length > 0 && (
-              <div className="flex shrink-0 flex-wrap gap-1.5">
-                {entity.buttons.map((btn, btnIdx) =>
-                  renderContentBlock(
-                    {
-                      type: 'button',
-                      id: btn.id,
-                      label: btn.label,
-                      variant: btn.variant,
-                      icon: btn.actionType === 'proxy_http' ? 'globe' : 'play',
-                    },
-                    {
-                      entity,
-                      idx: btnIdx,
-                      inRow: false,
-                      busyButtonKey,
-                      mediaActive,
-                      actions: {
-                        ...(nodeActions ?? getActiveCanvasNodeActions()),
-                        triggerClick: (nodeId) => onRunButton(nodeId, btn),
-                      },
-                    }
-                  )
-                )}
-              </div>
-            )}
 
             </>
         )}
       </div>
-
-      {!hasScriptContents && (varEntries.length > 0 || (entity.buttons && entity.buttons.length > 0)) && (
-        <div
-          className={`nodrag nopan nowheel vars-scroll-row flex h-8 shrink-0 select-none items-center gap-1.5 overflow-x-auto overflow-y-hidden rounded-b-lg border-t border-slate-100 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-900/90 px-3 ${
-            varEntries.length > 0 ? (draggingVars ? 'cursor-grabbing' : 'cursor-grab') : ''
-          }`}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || varEntries.length === 0) return;
-            const el = e.currentTarget;
-            if (el.scrollWidth <= el.clientWidth) return;
-            const rect = el.getBoundingClientRect();
-            if (rect.height > 0 && e.clientY > rect.top + el.clientTop + el.clientHeight) return;
-            varsDragRef.current = {
-              pointerId: e.pointerId,
-              startX: e.clientX,
-              startScrollLeft: el.scrollLeft,
-            };
-            setDraggingVars(true);
-            try {
-              el.setPointerCapture?.(e.pointerId);
-            } catch {
-              // ignore environments without pointer capture
-            }
-          }}
-          onPointerMove={(e) => {
-            const drag = varsDragRef.current;
-            if (!drag || drag.pointerId !== e.pointerId) return;
-            e.currentTarget.scrollLeft = computeHorizontalDragScrollLeft(
-              drag.startScrollLeft,
-              drag.startX,
-              e.clientX
-            );
-          }}
-          onPointerUp={(e) => endVarsDrag(e.currentTarget, e.pointerId)}
-          onPointerCancel={(e) => endVarsDrag(e.currentTarget, e.pointerId)}
-          onLostPointerCapture={(e) => endVarsDrag(e.currentTarget, e.pointerId)}
-          onWheel={(e) => {
-            const el = e.currentTarget;
-            if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-              el.scrollLeft += e.deltaY;
-              e.preventDefault();
-            }
-          }}
-          title="按住左右拖动或滚轮查看变量 (vars)"
-        >
-          {varEntries.length > 0 ? (
-            varEntries.map(([k, v]) => (
-              <span
-                key={k}
-                className="shrink-0 select-none whitespace-nowrap rounded border border-slate-200/80 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                {k}={typeof v === 'object' ? JSON.stringify(v) : String(v)}
-              </span>
-            ))
-          ) : (
-            <span className="shrink-0 select-none whitespace-nowrap font-mono text-[10px] text-slate-400">
-              vars: 暂无
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Card-Native 顶层工作流状态条（静态卡片默认隐藏，受 Zone ACL canRun 约束） */}
-      <CardWorkflowBar entity={entity} canRun={canZoneRun} />
 
       {/* 控件级版本历史浮窗（常驻 History 按钮触发，锚定在卡片右侧） */}
       <WidgetHistoryPopover

@@ -65,6 +65,7 @@ export interface ContentTextBlock {
   type: 'text';
   /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
   name?: string;
+  /** 可选：绑定节点变量名，优先实时渲染 vars[bind] */
   text: string;
   align?: 'left' | 'center' | 'right';
   color?: string;
@@ -85,14 +86,10 @@ export interface ContentButtonBlock {
   height?: number;
   icon?: 'play' | 'globe';
   disabled?: boolean;
-  /** 点击后运行的代码：有后端时自动部署为 /fn/atlas-canvas/<hash> 并 POST /fn 执行（无后端时走浏览器沙箱） */
-  code?: string;
   /** 选择 pi-runner 自带的 /fn 函数（如 /fn/setup/check-pi-env）：设置后优先于 code，点击时直接 POST /fn 执行 */
   fnPath?: string;
-  /** 上游输入变化时自动运行（onChange） */
+  /** 输入变化时自动运行（onChange） */
   autoRunOnChange?: boolean;
-  /** 触发自动运行的指定输入端口 ID 列表（如 ['in-1', 'in-2']） */
-  autoRunPorts?: string[];
 }
 
 export interface ContentInputBlock {
@@ -134,24 +131,6 @@ export interface ContentPdfBlock {
   bindProxy?: string;
 }
 
-export interface ContentApiPollerBlock {
-  type: 'api_poller';
-  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
-  name?: string;
-  id: string;
-  url?: string;
-  method?: 'GET' | 'POST';
-  intervalSec?: number;
-  jsonPath?: string;
-  useProxy?: boolean;
-  enabled?: boolean;
-  bindUrl?: string;
-  bindMethod?: string;
-  bindInterval?: string;
-  bindJsonPath?: string;
-  bindProxy?: string;
-  bindEnabled?: string;
-}
 
 export interface ContentImageBlock {
   type: 'image';
@@ -245,20 +224,6 @@ export interface ContentImageButtonBlock {
   showStateBadge?: boolean;
 }
 
-export interface ContentGitGatewayBlock {
-  type: 'git_gateway';
-  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
-  name?: string;
-  id: string;
-  baseUrl?: string;
-  selectedRepo?: string;
-  activeTab?: 'prs' | 'todo';
-  autoRefreshSec?: number;
-  bindBaseUrl?: string;
-  bindSelectedRepo?: string;
-  bindTab?: string;
-  bindAutoRefresh?: string;
-}
 
 export interface ContentPiAgentBlock {
   type: 'pi_agent';
@@ -301,6 +266,21 @@ export interface ScriptConsoleEntry {
   message: string;
 }
 
+export interface ContentTimerBlock {
+  type: 'timer';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
+  id: string;
+  label?: string;
+  intervalSec?: number;
+  enabled?: boolean;
+  bindInterval?: string;
+  bindEnabled?: string;
+  bindTick?: string;
+  bindNow?: string;
+  accentColor?: string;
+}
+
 export interface ContentMailboxBlock {
   type: 'mailbox';
   /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
@@ -317,13 +297,12 @@ export type ContentLeafBlock =
   | ContentButtonBlock
   | ContentInputBlock
   | ContentPdfBlock
-  | ContentApiPollerBlock
   | ContentImageBlock
   | ContentVideoBlock
   | ContentSliderBlock
   | ContentPad2DBlock
   | ContentImageButtonBlock
-  | ContentGitGatewayBlock
+  | ContentTimerBlock
   | ContentPiAgentBlock
   | ContentPluginBlock
   | ContentMailboxBlock;

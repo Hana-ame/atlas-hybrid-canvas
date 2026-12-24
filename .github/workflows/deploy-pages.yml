@@ -98,9 +98,11 @@ jobs:
             echo "未找到 docs/ 目录，跳过"
           fi
 
-      # Pages 默认会跑 Jekyll，下划线开头的资源会被吞掉；.nojekyll 关掉它
-      - name: Add .nojekyll
-        run: touch dist/.nojekyll
+      # Pages 默认会跑 Jekyll，下划线开头的资源会被吞掉；.nojekyll 关掉它；同时拷贝 404.html 兜底子路径直访
+      - name: Add .nojekyll and 404.html SPA fallback
+        run: |
+          touch dist/.nojekyll
+          cp dist/index.html dist/404.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5

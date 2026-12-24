@@ -12,14 +12,12 @@ import { NodeInspectorPanel } from '../src/card-engine/inspector/NodeInspectorPa
 import { VersionHistoryDrawer } from '../src/components/VersionHistoryDrawer.tsx';
 import { WidgetHistoryPopover } from '../src/components/WidgetHistoryPopover.tsx';
 import { EdgeInspectorPanel } from '../src/components/EdgeInspectorPanel.tsx';
-import { GitGatewayBlock } from '../src/card-engine/blocks/integrations/GitGatewayBlock.tsx';
 import { buildControlPointEdgePath, resolveEdgeStrokeDasharray } from '../src/canvas-engine/spatial/edgePath.ts';
 import { ImageNodeBlock } from '../src/card-engine/blocks/media/ImageNodeBlock.tsx';
 import { VideoNodeBlock } from '../src/card-engine/blocks/media/VideoNodeBlock.tsx';
 import { SliderControlBlock } from '../src/card-engine/blocks/controls/SliderControlBlock.tsx';
 import { Pad2DControlBlock } from '../src/card-engine/blocks/controls/Pad2DControlBlock.tsx';
 import { ImageButtonBlock } from '../src/card-engine/blocks/controls/ImageButtonBlock.tsx';
-import { ApiPollerBlock } from '../src/card-engine/blocks/integrations/ApiPollerBlock.tsx';
 import { PdfViewerBlock } from '../src/card-engine/blocks/media/PdfViewerBlock.tsx';
 import { SmartNodeResizer } from '../src/canvas-engine/SmartNodeResizer.tsx';
 import { WidgetNode, computeHorizontalDragScrollLeft } from '../src/app/WidgetNode.tsx';
@@ -169,17 +167,6 @@ test('Canvas media/control blocks and contentBlockRegistry render valid controls
   );
   assert.ok(btnHtml.includes('Power'));
 
-  const pollerHtml = renderToStaticMarkup(
-    React.createElement(ApiPollerBlock, {
-      nodeId: 'n-poll',
-      url: 'https://api.github.com/zen',
-      intervalSec: 30,
-      active: false,
-      onBatchUpdateVars: () => {},
-    })
-  );
-  assert.ok(pollerHtml.length > 20);
-
   const pdfHtml = renderToStaticMarkup(React.createElement(ReactFlowProvider, null, React.createElement(PdfViewerBlock, {
       nodeId: 'n-pdf',
       url: 'https://example.com/doc.pdf',
@@ -283,18 +270,24 @@ test('ControllableEdge omits origin dot when bidirectional markerStart is presen
   assert.equal(html.includes('cx="100"'), false, 'should not draw origin dot on top of bidirectional markerStart arrow');
 });
 
-test('WidgetNode & button blocks prevent layout shift and render vars as a fixed-height horizontal scroll row', () => {
+test('WidgetNode & button blocks prevent layout shift via unified vars.contents golden path', () => {
   const seed = createSeedBlueprint();
   const baseNode = Object.values(seed.nodes)[0];
   const entity = {
     ...baseNode,
     id: 'node-btn-layout',
     title: 'Layout Stable Card',
-    buttons: [
-      { id: 'btn-sq', label: '算 5² (POST /demo/square)', actionType: 'proxy_http', proxyUrl: '/demo/square', variant: 'primary' },
-    ],
-    defaultVars: { lastHttpStatus: 200 },
-    effectiveVars: { lastHttpStatus: 200, lastHttpResponse: { square: 25 } },
+    buttons: [],
+    defaultVars: {
+      contents: [
+        { type: 'button', id: 'btn-sq', label: '执行 /fn', fnPath: '/fn/atlas-canvas/smoke', variant: 'primary' },
+      ],
+    },
+    effectiveVars: {
+      contents: [
+        { type: 'button', id: 'btn-sq', label: '执行 /fn', fnPath: '/fn/atlas-canvas/smoke', variant: 'primary' },
+      ],
+    },
     hasLocalOverride: false,
     hasRuntimeVars: true,
   } as any;
@@ -330,23 +323,10 @@ test('WidgetNode & button blocks prevent layout shift and render vars as a fixed
     );
 
   const html = renderWidget(entity, 'node-btn-layout:btn-sq');
-  assert.ok(html.includes('算 5² (POST /demo/square)'), 'busy button should retain original label width');
+  assert.ok(html.includes('执行 /fn'), 'busy button should retain original label width');
   assert.equal(html.includes('执行中…'), false, 'busy button should not replace label with shorter 执行中… text');
   assert.ok(html.includes('animate-spin'), 'busy button should display spinner icon while loading');
-  assert.ok(html.includes('vars-scroll-row') && html.includes('overflow-x-auto'), 'vars must render in a single-line horizontally scrollable row');
-  assert.ok(html.includes('cursor-grab') && html.includes('select-none'), 'vars bar should expose grab cursor and disable accidental text selection during drag');
-  assert.ok(html.includes('whitespace-nowrap'), 'var pills must stay on a single line without wrapping');
-  const btnIdx = html.indexOf('算 5² (POST /demo/square)');
-  const varsIdx = html.indexOf('vars-scroll-row');
-  assert.ok(btnIdx > -1 && varsIdx > -1 && btnIdx < varsIdx, 'buttons must stay above fixed bottom vars bar');
-
-  // Dragging left (-60px) scrolls right (+60px); dragging right (+40px) scrolls left (-40px), clamped at 0
-  assert.equal(computeHorizontalDragScrollLeft(0, 200, 140), 60);
-  assert.equal(computeHorizontalDragScrollLeft(60, 140, 180), 20);
-  assert.equal(computeHorizontalDragScrollLeft(10, 100, 150), 0);
-
-  const emptyVarsHtml = renderWidget({ ...entity, defaultVars: {}, effectiveVars: {}, hasRuntimeVars: false }, null);
-  assert.ok(emptyVarsHtml.includes('vars-scroll-row') && emptyVarsHtml.includes('vars: 暂无'), 'button widgets should reserve fixed single-line vars bar height even before first click');
+  assert.equal(html.includes('vars-scroll-row'), false, 'legacy bottom vars bar should be removed');
 
   const scriptBtnEl = renderContentBlock(
     { type: 'button', id: 'run-demo', label: 'Run Demo Task', variant: 'primary' } as any,
@@ -584,11 +564,3 @@ test('Edge styles (pathType, strokeStyle, strokeWidth) and EdgeInspectorPanel re
 });
 
 
-test('P0-3: GitGatewayBlock stays idle when baseUrl is empty and normalizes /<owner> prefix', async () => {
-  const { isGitGatewayConfigured, normalizeBaseUrl, buildRepoUrl } = await import('../src/card-engine/blocks/integrations/GitGatewayBlock.tsx');
-  assert.equal(isGitGatewayConfigured(''), false);
-  assert.equal(isGitGatewayConfigured('   '), false);
-  assert.equal(isGitGatewayConfigured('/Hana-ame'), true);
-  assert.equal(normalizeBaseUrl('/Hana-ame/'), '/Hana-ame');
-  assert.equal(buildRepoUrl('/Hana-ame', 'Hana-ame/atlas-workshop', 'prs'), '/Hana-ame/atlas-workshop/prs');
-});

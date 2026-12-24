@@ -86,14 +86,14 @@ test('applyAgentOperations() allows trusted custom scripts, rejects unsafe image
 
 test('applyAgentOperations() supports create_from_template (widget & annotation), structured blocks, and summarizeBlueprintForAgent()', () => {
   const templates = listAgentTemplates();
-  assert.ok(templates.length >= 20, 'should expose all built-in templates');
-  assert.ok(templates.some((t) => t.id === 'tpl-slider-node'));
+  assert.ok(templates.length >= 10, 'should expose all built-in orthogonal templates');
+  assert.ok(templates.some((t) => t.id === 'tpl-blank-widget'));
   assert.ok(templates.some((t) => t.id === 'tpl-ann-textbox'));
 
   const res = applyAgentOperations(null, [
     {
       op: 'create_from_template',
-      templateId: 'tpl-slider-node',
+      templateId: 'tpl-blank-widget',
       id: 'w-slider-1',
       title: '亮度调节',
       defaultVars: { brightness: 75 },

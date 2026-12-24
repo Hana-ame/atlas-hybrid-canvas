@@ -170,7 +170,7 @@ test('CanvasWorkspaceProvider + canvasStore SSOT supply ui & actions and render 
     html.includes('title="切换深/浅色主题"'),
     'CanvasTopBar must render the floating toolbar theme toggle'
   );
-  assert.ok(html.includes('工程诊断 ('), 'CanvasTopBar must render the diagnostics launcher');
+  assert.equal(html.includes('工程诊断 ('), false, 'CanvasTopBar should not expose debug diagnostics button');
   assert.ok(html.includes('title="适配视图 (F / 0)"'), 'CanvasTopBar must render the fit-view button');
 });
 

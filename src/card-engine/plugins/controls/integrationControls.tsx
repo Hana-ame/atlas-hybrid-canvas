@@ -1,14 +1,7 @@
 import { Suspense, lazy } from 'react';
-import { forceBackendProxy } from '../../../core/runtime/runtimeConfig';
 import type { ContentLeafBlock } from '../../../core/types';
 import { LazyFallback, parseVarBoolean, resolveNodeActions, type BlockRenderer } from '../../blocks/blockContext';
 
-const ApiPollerBlock = lazy(() =>
-  import('../../blocks/integrations/ApiPollerBlock').then((m) => ({ default: m.ApiPollerBlock }))
-);
-const GitGatewayBlock = lazy(() =>
-  import('../../blocks/integrations/GitGatewayBlock').then((m) => ({ default: m.GitGatewayBlock }))
-);
 const PiAgentBlock = lazy(() =>
   import('../../blocks/integrations/PiAgentBlock').then((m) => ({ default: m.PiAgentBlock }))
 );
@@ -20,79 +13,10 @@ const EsmPluginBlock = lazy(() =>
 );
 
 export const INTEGRATION_BLOCK_RENDERERS: {
-  [K in 'api_poller' | 'pi_agent' | 'git_gateway' | 'plugin' | 'mailbox']: BlockRenderer<
+  [K in 'pi_agent' | 'plugin' | 'mailbox']: BlockRenderer<
     Extract<ContentLeafBlock, { type: K }>
   >;
 } = {
-  api_poller: (block, ctx) => {
-    const { entity, idx, mediaActive } = ctx;
-    const actions = resolveNodeActions(ctx);
-    const urlKey = block.bindUrl || 'pollUrl';
-    const methodKey = block.bindMethod || 'pollMethod';
-    const intervalKey = block.bindInterval || 'pollIntervalSec';
-    const pathKey = block.bindJsonPath || 'pollJsonPath';
-    const proxyKey = block.bindProxy || 'pollUseProxy';
-    const enabledKey = block.bindEnabled || 'pollEnabled';
-
-    const curUrl =
-      entity.effectiveVars?.[urlKey] !== undefined
-        ? String(entity.effectiveVars[urlKey])
-        : String(block.url ?? '');
-    const curMethod =
-      String(entity.effectiveVars?.[methodKey] ?? block.method ?? 'GET').toUpperCase() === 'POST'
-        ? 'POST'
-        : 'GET';
-    const curInterval =
-      entity.effectiveVars?.[intervalKey] !== undefined
-        ? Number(entity.effectiveVars[intervalKey]) || 10
-        : Number(block.intervalSec) || 10;
-    const curPath =
-      entity.effectiveVars?.[pathKey] !== undefined
-        ? String(entity.effectiveVars[pathKey])
-        : String(block.jsonPath ?? '');
-    const curProxy =
-      entity.effectiveVars?.[proxyKey] !== undefined
-        ? parseVarBoolean(entity.effectiveVars[proxyKey])
-        : block.useProxy !== undefined
-          ? Boolean(block.useProxy)
-          : forceBackendProxy();
-    const curEnabled =
-      entity.effectiveVars?.[enabledKey] !== undefined
-        ? parseVarBoolean(entity.effectiveVars[enabledKey])
-        : Boolean(block.enabled);
-
-    return (
-      <Suspense key={`poller-${block.id}-${idx}`} fallback={LazyFallback}>
-        <ApiPollerBlock
-          url={curUrl}
-          method={curMethod}
-          intervalSec={curInterval}
-          jsonPath={curPath}
-          useProxy={curProxy}
-          enabled={curEnabled}
-          lastValue={entity.effectiveVars?.pollLastValue !== undefined ? String(entity.effectiveVars.pollLastValue) : ''}
-          lastStatus={entity.effectiveVars?.pollStatus !== undefined ? String(entity.effectiveVars.pollStatus) : ''}
-          lastUpdatedAt={
-            entity.effectiveVars?.pollUpdatedAt !== undefined ? String(entity.effectiveVars.pollUpdatedAt) : ''
-          }
-          mediaActive={mediaActive}
-          onChangeUrl={(nextUrl) => actions.setVarsLive(entity.id, { [urlKey]: nextUrl })}
-          onChangeMethod={(nextMethod) => actions.setVarsLive(entity.id, { [methodKey]: nextMethod })}
-          onChangeInterval={(nextSec) => actions.setVarsLive(entity.id, { [intervalKey]: String(nextSec) })}
-          onChangeJsonPath={(nextPath) => actions.setVarsLive(entity.id, { [pathKey]: nextPath })}
-          onChangeUseProxy={(nextProxy) => actions.setVarsLive(entity.id, { [proxyKey]: nextProxy ? 'true' : '' })}
-          onChangeEnabled={(nextEnabled) => actions.setVarsLive(entity.id, { [enabledKey]: nextEnabled ? 'true' : '' })}
-          onPollResult={({ value, status, updatedAt, error }) =>
-            actions.commitVars(
-              entity.id,
-              { pollLastValue: value, pollStatus: status, pollUpdatedAt: updatedAt, pollError: error },
-              { propagation: 'render', respectDataLock: true }
-            )
-          }
-        />
-      </Suspense>
-    );
-  },
   pi_agent: (block, ctx) => {
     const { entity, idx } = ctx;
     const actions = resolveNodeActions(ctx);
@@ -134,57 +58,14 @@ export const INTEGRATION_BLOCK_RENDERERS: {
     );
   },
 
-  git_gateway: (block, ctx) => {
-    const { entity, idx, mediaActive } = ctx;
-    const actions = resolveNodeActions(ctx);
-    const baseKey = block.bindBaseUrl || 'gitBaseUrl';
-    const repoKey = block.bindSelectedRepo || 'gitRepo';
-    const tabKey = block.bindTab || 'gitTab';
-    const refreshKey = block.bindAutoRefresh || 'gitAutoRefreshSec';
-    const curRefresh =
-      entity.effectiveVars?.[refreshKey] !== undefined
-        ? Number(entity.effectiveVars[refreshKey]) || 0
-        : Number(block.autoRefreshSec) || 0;
-    const curBase =
-      entity.effectiveVars?.[baseKey] !== undefined
-        ? String(entity.effectiveVars[baseKey])
-        : String(block.baseUrl ?? '');
-    const curRepo =
-      entity.effectiveVars?.[repoKey] !== undefined
-        ? String(entity.effectiveVars[repoKey])
-        : String(block.selectedRepo ?? '');
-    const rawTab =
-      entity.effectiveVars?.[tabKey] !== undefined
-        ? String(entity.effectiveVars[tabKey])
-        : String(block.activeTab ?? 'prs');
-    const curTab: 'prs' | 'todo' = rawTab === 'todo' ? 'todo' : 'prs';
-    return (
-      <Suspense key={`gitgw-${block.id}-${idx}`} fallback={LazyFallback}>
-        <GitGatewayBlock
-          baseUrl={curBase}
-          selectedRepo={curRepo}
-          activeTab={curTab}
-          autoRefreshSec={curRefresh}
-          mediaActive={mediaActive}
-          onChangeBaseUrl={(next) => actions.setVarsLive(entity.id, { [baseKey]: next })}
-          onChangeSelectedRepo={(next) => actions.setVarsLive(entity.id, { [repoKey]: next })}
-          onChangeActiveTab={(next) => actions.setVarsLive(entity.id, { [tabKey]: next })}
-          onChangeAutoRefreshSec={(nextSec) => actions.setVarsLive(entity.id, { [refreshKey]: String(nextSec) })}
-          onSyncState={(patch) =>
-            actions.commitVars(entity.id, patch, { propagation: 'render', respectDataLock: true })
-          }
-        />
-      </Suspense>
-    );
-  },
-
-  plugin: (block, { entity, idx }) => {
+  plugin: (block, ctx) => {
+    const { entity, idx } = ctx;
     const baseKey = block.bindBaseUrl || 'pluginBaseUrl';
     const entryKey = block.bindEntryUrl || 'pluginEntryUrl';
     const curBase =
       entity.effectiveVars?.[baseKey] !== undefined
         ? String(entity.effectiveVars[baseKey])
-        : String(block.baseUrl ?? '/pi/dsh/api');
+        : String(block.baseUrl ?? '');
     const curEntry =
       entity.effectiveVars?.[entryKey] !== undefined
         ? String(entity.effectiveVars[entryKey])
@@ -197,22 +78,27 @@ export const INTEGRATION_BLOCK_RENDERERS: {
           title={block.title}
           baseUrl={curBase}
           apiPath={block.apiPath}
-          entryUrl={curEntry || undefined}
+          entryUrl={curEntry}
           config={block.config}
         />
       </Suspense>
     );
   },
+
   mailbox: (block, ctx) => {
     const { entity, idx, mediaActive } = ctx;
     const actions = resolveNodeActions(ctx);
     const boxKey = block.bindBox || 'boxId';
     const inKey = block.bindIncoming || 'mailIn';
-    const outKey = block.bindOutput || 'out-1';
-    const curBox = String(entity.effectiveVars[boxKey] ?? 'default');
-    const curIncoming = String(entity.effectiveVars[inKey] ?? entity.effectiveVars['mail_in'] ?? entity.effectiveVars['in-1'] ?? '');
+    const outKey = block.bindOutput || 'mailsJson';
+    const curBox =
+      entity.effectiveVars?.[boxKey] !== undefined
+        ? String(entity.effectiveVars[boxKey])
+        : 'default';
+    const curIncoming =
+      entity.effectiveVars?.[inKey] !== undefined ? String(entity.effectiveVars[inKey]) : '';
     return (
-      <Suspense key={block.id || `mb-${idx}`} fallback={LazyFallback}>
+      <Suspense key={`mailbox-${block.id}-${idx}`} fallback={LazyFallback}>
         <MailboxBlock
           nodeId={entity.id}
           boxId={curBox}
@@ -223,7 +109,7 @@ export const INTEGRATION_BLOCK_RENDERERS: {
           onSyncMails={(mailsJson, summary, count) =>
             actions.commitVars(
               entity.id,
-              { [outKey]: mailsJson, mailsJson, mailCount: count, lastMailSummary: summary },
+              { [outKey]: mailsJson, mailCount: count, text: summary },
               { propagation: 'render', respectDataLock: true }
             )
           }

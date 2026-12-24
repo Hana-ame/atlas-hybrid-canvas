@@ -104,7 +104,7 @@ test('卡组编组/解组：多张卡片共享 groupId 共同拖动，保持各�
   assert.equal(ungrouped.nextNodes.c.groupId, undefined);
 });
 
-test('按钮级自动运行 onchange 按指定输入端口精准触发级联', () => {
+test('按钮级自动运行 onchange：只要输入有变化即触发级联（不区分端口过滤）', () => {
   const targetNode = {
     dataLocked: false,
     defaultVars: {
@@ -115,7 +115,6 @@ test('按钮级自动运行 onchange 按指定输入端口精准触发级联', (
           label: '同步到 fn',
           fnPath: '/fn/demo/sync',
           autoRunOnChange: true,
-          autoRunPorts: ['in-2'],
         },
         {
           type: 'button' as const,
@@ -135,11 +134,56 @@ test('按钮级自动运行 onchange 按指定输入端口精准触发级联', (
   };
 
   const onlyIn1 = findAutoRunButtonsForIncomingEdges(targetNode, [edges.e1]);
-  assert.equal(onlyIn1.length, 0);
+  assert.equal(onlyIn1.length, 1);
+  assert.equal(onlyIn1[0].id, 'btn-sync');
 
   const grouped = groupOutgoingEdgesByTarget(edges, 'timer');
   const matched = findAutoRunButtonsForIncomingEdges(targetNode, grouped.get('worker') ?? []);
   assert.equal(matched.length, 1);
   assert.equal(matched[0].id, 'btn-sync');
   assert.equal(matched[0].fnPath, '/fn/demo/sync');
+});
+
+test('按钮级自动运行 onchange 统一走 fnPath（不再支持内联 code 或独立脚本点击分支）', () => {
+  const node = {
+    defaultVars: {
+      contents: [
+        {
+          type: 'button',
+          id: 'btn_fn_only',
+          label: 'Fetch 执行',
+          fnPath: '/fn/atlas-canvas/smoke',
+          autoRunOnChange: true,
+        },
+        {
+          type: 'button',
+          id: 'btn_no_fn',
+          label: '无 fn 按钮',
+          autoRunOnChange: true,
+        },
+      ],
+    },
+    effectiveVars: {
+      contents: [
+        {
+          type: 'button',
+          id: 'btn_fn_only',
+          label: 'Fetch 执行',
+          fnPath: '/fn/atlas-canvas/smoke',
+          autoRunOnChange: true,
+        },
+        {
+          type: 'button',
+          id: 'btn_no_fn',
+          label: '无 fn 按钮',
+          autoRunOnChange: true,
+        },
+      ],
+    },
+  };
+  const edge = { id: 'e-trig', source: 'timer-card', target: 'fetch-card', sourceHandle: 'out-1', targetHandle: 'in-1' };
+  const matched = findAutoRunButtonsForIncomingEdges(node, [edge]);
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].id, 'btn_fn_only');
+  assert.equal(matched[0].fnPath, '/fn/atlas-canvas/smoke');
 });

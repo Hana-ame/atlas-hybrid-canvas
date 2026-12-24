@@ -239,35 +239,7 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
       >
         {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
       </button>
-      {onToggleGhostDiffDemo && (
-        <button
-          type="button"
-          onClick={onToggleGhostDiffDemo}
-          title={ghostDiffActive ? '关闭幽灵预览' : '测试幽灵预览 (Ghost Diff)'}
-          aria-label="幽灵预览"
-          aria-pressed={Boolean(ghostDiffActive)}
-          className={`rounded-full p-1.5 transition-colors ${
-            ghostDiffActive
-              ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onToggleDiagnostics}
-        title={`工程诊断 (${lod})`}
-        aria-label="工程诊断"
-        className={`rounded-full p-1.5 transition-colors ${
-          showDiagnostics
-            ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
-            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
-        }`}
-      >
-        <Terminal className="h-3.5 w-3.5" />
-      </button>
+
 
       <div className="mx-1 h-4 w-px shrink-0 bg-slate-200 dark:bg-white/10" />
 

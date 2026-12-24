@@ -92,7 +92,6 @@ function PiAgentBlockInner({
   const [stopRegex, setStopRegex] = useState('');
   const [maxDurationSec, setMaxDurationSec] = useState('');
   const [autoApproveUi, setAutoApproveUi] = useState(true);
-  const [autoRunOnUpstream, setAutoRunOnUpstream] = useState(false);
 
   const [inputs, setInputs] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
@@ -435,19 +434,6 @@ function PiAgentBlockInner({
     ]
   );
 
-  useEffect(() => {
-    if (upstreamInput === lastUpstreamRef.current) return;
-    lastUpstreamRef.current = upstreamInput;
-    if (!autoRunOnUpstream || !upstreamInput.trim() || running) return;
-    if (mode === 'admin' && (adminKey.trim() || effectiveNoAuth)) {
-      void handleAdminRun(upstreamInput);
-    } else if (mode === 'public') {
-      const nextInputs = { ...inputs, [ports[0]]: upstreamInput };
-      setInputs(nextInputs);
-      void handlePublicRun(nextInputs);
-    }
-  }, [adminKey, autoRunOnUpstream, effectiveNoAuth, handleAdminRun, handlePublicRun, inputs, mode, ports, running, upstreamInput]);
-
   const handleToggleMcp = useCallback(async () => {
     const key = adminKey.trim();
     if (!key && !effectiveNoAuth) {
@@ -644,14 +630,6 @@ function PiAgentBlockInner({
             >
               填入
             </button>
-            <label className="inline-flex cursor-pointer items-center gap-0.5">
-              <input
-                type="checkbox"
-                checked={autoRunOnUpstream}
-                onChange={(e) => setAutoRunOnUpstream(e.target.checked)}
-              />
-              自动
-            </label>
           </div>
         </div>
       )}

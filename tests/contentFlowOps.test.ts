@@ -88,8 +88,8 @@ test('contentFlowOps: applyFlowDrop and mergeButtonIntoTailRow reorder and merge
   assert.deepEqual(findPathByBlockKey(grid, key), [0, 0]);
 });
 
-test('blockEditorMeta: all 15 built-in blocks provide createDefault, fields, and summary', () => {
-  assert.equal(BUILTIN_BLOCK_EDITOR_METAS.length, 15);
+test('blockEditorMeta: all 14 built-in blocks provide createDefault, fields, and summary', () => {
+  assert.equal(BUILTIN_BLOCK_EDITOR_METAS.length, 14);
   for (const meta of BUILTIN_BLOCK_EDITOR_METAS) {
     assert.equal(getBuiltinBlockEditorMeta(meta.type), meta);
     const created = meta.createDefault('test1');

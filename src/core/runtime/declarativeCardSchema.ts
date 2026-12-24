@@ -31,7 +31,6 @@ export type DeclarativeFieldKind =
   | 'image'
   | 'video'
   | 'pdf'
-  | 'api_poller'
   | 'mailbox'
   | 'pi_agent'
   | 'row';
@@ -302,8 +301,7 @@ const DECLARATIVE_PRESETS: readonly DeclarativeCardPreset[] = [
       computeMode: 'task',
       outputs: [{ id: 'out-1', label: '响应数据' }],
       fields: [
-        { kind: 'api_poller', id: 'health', label: '健康探针', url: '/api/health', method: 'GET' },
-      ],
+        ],
     },
   },
 ];

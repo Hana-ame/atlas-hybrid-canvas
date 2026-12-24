@@ -300,6 +300,8 @@ function getPrimaryParamKey(type: string): string {
     case 'image':
     case 'video':
     case 'pdf':
+    case 'timer':
+      return 'intervalSec';
     case 'api_poller':
       return 'url';
     case 'image_button':

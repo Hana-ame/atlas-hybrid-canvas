@@ -26,7 +26,7 @@ export interface WorkflowStatusMeta {
   spinning?: boolean;
 }
 
-const EXECUTABLE_BLOCK_TYPES = new Set(['api_poller', 'pi_agent', 'mailbox']);
+const EXECUTABLE_BLOCK_TYPES = new Set(['pi_agent', 'mailbox']);
 
 /** 判断某张卡片是否应展示工作流状态条（静态普通便签/文本卡默认隐藏）。 */
 export function shouldShowCardWorkflowBar(entity: Pick<EffectiveBlueprintNode, 'workflow' | 'defaultVars' | 'effectiveVars'>): boolean {

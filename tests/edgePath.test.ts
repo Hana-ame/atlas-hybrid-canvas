@@ -233,8 +233,7 @@ test('resolveNodePortY() aligns macro multi-port Y with WidgetNode and ZONE F ca
 
 test('resolveNodePortY() falls back to center when default ports are 0 and distributes explicit ports evenly', () => {
   const seed = createSeedBlueprint();
-  const lore = seed.nodes['node-lore-north'];
-  assert.equal(lore.inputPorts, undefined, 'seed node-lore-north uses implicit default 0 ports');
+  const lore = { ...seed.nodes['node-lore-north'], inputPorts: undefined };
   assert.equal(resolveNodePortY(lore, 'in-1', 'input'), lore.y + lore.height * 0.5);
   const withPorts = {
     ...lore,

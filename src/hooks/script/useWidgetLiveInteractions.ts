@@ -5,7 +5,6 @@
 import { useCallback, useRef } from 'react';
 import type { CommitVarsOptions } from '../../core/runtime/canvasNodeActions';
 import { planLiveVarPropagation } from '../../core/graph/widgetScriptGraph';
-import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
 import type { LocalNodePatch } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
@@ -13,7 +12,9 @@ import type { ExecuteUnifiedWidgetScriptFn } from './useWidgetButtonRunner';
 
 export function useWidgetLiveInteractions(
   ctx: CanvasScriptExecutionCtx,
-  executeUnifiedWidgetScript: ExecuteUnifiedWidgetScriptFn
+  executeUnifiedWidgetScript: ExecuteUnifiedWidgetScriptFn,
+  triggerDownstreamAutoRunButtons?: (sourceNodeId: string, cascadeDepth?: number) => Promise<void>,
+  triggerAutoRunButtonsForNode?: (nodeId: string, cascadeDepth?: number) => Promise<void>
 ) {
   const {
     SELF_CID,
@@ -77,30 +78,8 @@ export function useWidgetLiveInteractions(
           }));
         }
 
-        const prevEntity = effectiveNodesRef.current[nodeId];
-        if (prevEntity?.script) {
-          void executeUnifiedWidgetScript(
-            nodeId,
-            { kind: 'varsChanged', prevVars: prevEntity.effectiveVars, changedKeys },
-            nextVars,
-            0,
-            undefined,
-            plan.activeEdges
-          );
-        }
-
-        for (const dstId of plan.downstreamNodeIds) {
-          if (effectiveNodesRef.current[dstId]?.script) {
-            void executeUnifiedWidgetScript(
-              dstId,
-              { kind: 'render' },
-              plan.mergedTargetVars[dstId],
-              1,
-              { [nodeId]: { vars: nextVars } },
-              plan.activeEdges
-            );
-          }
-        }
+        // 实时输入/拖动中仅同步变量与连线数据，不触发 /fn（在失焦/松手/提交的 commitVars 中触发）
+        void changedKeys;
       };
 
       if (immediate) {
@@ -128,7 +107,7 @@ export function useWidgetLiveInteractions(
         pendingLivePropagateRef.current[nodeId] = runNow;
       }
     },
-    [executeUnifiedWidgetScript, persistNodeVars]
+    [executeUnifiedWidgetScript, persistNodeVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
 
   const setVarsLive = useCallback(
@@ -173,31 +152,33 @@ export function useWidgetLiveInteractions(
           },
         }));
       }
-      if (opts?.triggerClickId && curEntity?.script) {
-        void executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId: opts.triggerClickId }, nextVars);
-      }
       const propagation = opts?.propagation ?? 'render';
+      const hasInputChange = keys.some((k) => k !== 'contents');
       if (propagation === 'live' && keys.length > 0) {
         propagateLiveVars(nodeId, nextVars, keys, true);
-      } else if (propagation === 'render' && keys.length > 0) {
-        const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
-          Boolean(effectiveNodesRef.current[dstId]?.script)
-        );
-        for (const dstId of downstreamIds) {
-          void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
-            [nodeId]: { vars: nextVars },
-          });
+      }
+      if (hasInputChange) {
+        if (triggerAutoRunButtonsForNode) {
+          void triggerAutoRunButtonsForNode(nodeId, 0);
+        }
+        if (triggerDownstreamAutoRunButtons) {
+          void triggerDownstreamAutoRunButtons(nodeId, 0);
         }
       }
     },
-    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory, persistNodeVars]
+    [executeUnifiedWidgetScript, propagateLiveVars, pushHistory, persistNodeVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
 
   const handleScriptInputSubmit = useCallback(
-    async (nodeId: string, inputId: string, value: string) => {
-      await executeUnifiedWidgetScript(nodeId, { kind: 'submit', inputId, value });
+    async (nodeId: string, _inputId: string, _value: string) => {
+      if (triggerAutoRunButtonsForNode) {
+        await triggerAutoRunButtonsForNode(nodeId, 0);
+      }
+      if (triggerDownstreamAutoRunButtons) {
+        await triggerDownstreamAutoRunButtons(nodeId, 0);
+      }
     },
-    [executeUnifiedWidgetScript]
+    [triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
 
   const commitInteractiveNodePatches = useCallback((patches: Record<string, LocalNodePatch>) => {

@@ -178,6 +178,16 @@ export const imageButtonControlPlugin = defineCordisControlPlugin({
   render: CONTROL_BLOCK_RENDERERS.image_button,
 });
 
+
+export const timerControlPlugin = defineCordisControlPlugin({
+  name: 'control:timer',
+  blockType: 'timer',
+  displayName: 'Timer Trigger',
+  category: 'interactive',
+  description: '定时触发器组件：按周期或手动触发，向相连下游发送 trigger 信号',
+  render: CONTROL_BLOCK_RENDERERS.timer,
+});
+
 export const interactiveControlsPackPlugin: CordisPluginObject = {
   name: 'controls:interactive',
   inject: ['canvas.registerContentBlock'],
@@ -185,6 +195,7 @@ export const interactiveControlsPackPlugin: CordisPluginObject = {
     ctx.plugin(sliderControlPlugin);
     ctx.plugin(pad2dControlPlugin);
     ctx.plugin(imageButtonControlPlugin);
+    ctx.plugin(timerControlPlugin);
   },
 };
 
@@ -234,15 +245,6 @@ export const mediaControlsPackPlugin: CordisPluginObject = {
 // ============================================================================
 // 4. 集成业务控件组（5 个）：api_poller / pi_agent / git_gateway / plugin / mailbox
 // ============================================================================
-export const apiPollerControlPlugin = defineCordisControlPlugin({
-  name: 'control:api_poller',
-  blockType: 'api_poller',
-  displayName: 'API Poller',
-  category: 'integration',
-  description: '定时轮询外部 HTTP/JSON 接口控件',
-  render: INTEGRATION_BLOCK_RENDERERS.api_poller,
-});
-
 export const piAgentControlPlugin = defineCordisControlPlugin({
   name: 'control:pi_agent',
   blockType: 'pi_agent',
@@ -250,15 +252,6 @@ export const piAgentControlPlugin = defineCordisControlPlugin({
   category: 'integration',
   description: 'Pi Coding Agent 交互与流式输出控件',
   render: INTEGRATION_BLOCK_RENDERERS.pi_agent,
-});
-
-export const gitGatewayControlPlugin = defineCordisControlPlugin({
-  name: 'control:git_gateway',
-  blockType: 'git_gateway',
-  displayName: 'Git Gateway',
-  category: 'integration',
-  description: 'Git Gateway PR/CI 巡检与待办看板控件',
-  render: INTEGRATION_BLOCK_RENDERERS.git_gateway,
 });
 
 export const esmPluginControlPlugin = defineCordisControlPlugin({
@@ -283,9 +276,7 @@ export const integrationControlsPackPlugin: CordisPluginObject = {
   name: 'controls:integrations',
   inject: ['canvas.registerContentBlock'],
   apply(ctx) {
-    ctx.plugin(apiPollerControlPlugin);
     ctx.plugin(piAgentControlPlugin);
-    ctx.plugin(gitGatewayControlPlugin);
     ctx.plugin(esmPluginControlPlugin);
     ctx.plugin(mailboxControlPlugin);
   },
@@ -300,12 +291,11 @@ export const ALL_INDIVIDUAL_CONTROL_PLUGINS: readonly CordisPluginObject<CordisC
   sliderControlPlugin,
   pad2dControlPlugin,
   imageButtonControlPlugin,
+  timerControlPlugin,
   pdfControlPlugin,
   imageControlPlugin,
   videoControlPlugin,
-  apiPollerControlPlugin,
   piAgentControlPlugin,
-  gitGatewayControlPlugin,
   esmPluginControlPlugin,
   mailboxControlPlugin,
 ];

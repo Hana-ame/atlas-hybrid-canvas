@@ -9,7 +9,7 @@ import { flushLocalOverlaySave, loadLocalOverlay } from '../../core/sync/layered
 import { proxyHeaders, waitForAuthSessionReady } from '../../core/net/apiClient';
 import { getClientAuthCapabilities, hasBackend, refreshClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
 import { createDefaultRoomTransport } from '../../core/sync/roomTransport';
-import { loadBuiltinTemplatesAsync, loadSeedBlueprintAsync } from '../../core/templates/templateCatalog';
+import { createEmptyBlueprint, loadBuiltinTemplatesAsync, loadSeedBlueprintAsync } from '../../core/templates/templateCatalog';
 import { loadCustomTemplates } from '../../core/templates/customTemplatesStore';
 import { subscribeMockRoomBlueprint } from '../../core/workflow/browserCardRunner';
 import { syncActiveRoomCordisAsync } from '../../core/cordis/cordisPlugin';
@@ -127,10 +127,11 @@ export function useRoomLifecycle(p: UseRoomLifecycleParams) {
         // 离线或无后端时回退加载种子演示蓝图
       }
       if (!hydratedFromRemote && active) {
-        const seedBp = await loadSeedBlueprintAsync();
+        const isDemoRoom = normalizeRoomPath(roomName) === 'demo';
+        const fallbackBp = isDemoRoom ? await loadSeedBlueprintAsync() : createEmptyBlueprint();
         if (active) {
           renderedScriptsRef.current.clear();
-          setBase(seedBp);
+          setBase(fallbackBp);
           setChunkSyncTick((t) => t + 1);
         }
       }

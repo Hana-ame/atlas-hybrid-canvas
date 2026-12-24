@@ -79,7 +79,7 @@ async function runCardScript(
 }
 
 test('Mailbox 三件套均已注册到 BUILTIN_TEMPLATES 且通过语法预检', () => {
-  for (const id of ['tpl-mail-hub', 'tpl-mailbox', 'tpl-mail-filter']) {
+  for (const id of ['tpl-mailbox']) {
     const found = BUILTIN_TEMPLATES.find((t) => t.id === id);
     assert.ok(found, `BUILTIN_TEMPLATES 应包含 ${id}`);
   }

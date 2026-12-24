@@ -10,6 +10,7 @@ interface AutoGrowTextareaProps {
   value: string;
   inRow: boolean;
   onChange: (next: string) => void;
+  onBlurCommit: (val: string) => void;
   onSubmit: () => void;
 }
 
@@ -18,9 +19,11 @@ const AutoGrowTextarea: React.FC<AutoGrowTextareaProps> = ({
   value,
   inRow,
   onChange,
+  onBlurCommit,
   onSubmit,
 }) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const dirtyRef = useRef(false);
   const autoGrow = block.autoGrow !== false;
   const rows = Math.max(1, Math.min(30, Number(block.rows) || 2));
   const maxHeight =
@@ -67,10 +70,20 @@ const AutoGrowTextarea: React.FC<AutoGrowTextareaProps> = ({
       placeholder={block.placeholder || '输入内容…'}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => {
+        dirtyRef.current = true;
+        onChange(e.target.value);
+      }}
+      onBlur={(e) => {
+        if (dirtyRef.current) {
+          dirtyRef.current = false;
+          onBlurCommit(e.target.value);
+        }
+      }}
       onKeyDown={(e) => {
         if (submitOnCtrlEnter && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
           e.preventDefault();
+          dirtyRef.current = false;
           onSubmit();
         }
       }}
@@ -90,6 +103,73 @@ const AutoGrowTextarea: React.FC<AutoGrowTextareaProps> = ({
   );
 };
 
+interface SingleLineInputProps {
+  block: InputLeafBlock;
+  value: string;
+  inRow: boolean;
+  onChange: (next: string) => void;
+  onBlurCommit: (val: string) => void;
+  onSubmit: () => void;
+}
+
+const SingleLineInput: React.FC<SingleLineInputProps> = ({
+  block,
+  value,
+  inRow,
+  onChange,
+  onBlurCommit,
+  onSubmit,
+}) => {
+  const dirtyRef = useRef(false);
+  const fontSize =
+    block.fontSize !== undefined && Number.isFinite(Number(block.fontSize)) && Number(block.fontSize) > 0
+      ? Number(block.fontSize)
+      : undefined;
+  const maxLength =
+    block.maxLength !== undefined && Number.isFinite(Number(block.maxLength)) && Number(block.maxLength) > 0
+      ? Math.floor(Number(block.maxLength))
+      : undefined;
+  return (
+    <input
+      type="text"
+      value={value}
+      disabled={Boolean(block.disabled)}
+      readOnly={Boolean(block.readOnly)}
+      maxLength={maxLength}
+      placeholder={block.placeholder || '输入文字，失焦或回车触发…'}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onChange={(e) => {
+        dirtyRef.current = true;
+        onChange(e.target.value);
+      }}
+      onBlur={(e) => {
+        if (dirtyRef.current) {
+          dirtyRef.current = false;
+          onBlurCommit(e.target.value);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          dirtyRef.current = false;
+          onSubmit();
+        }
+      }}
+      style={{
+        ...(fontSize ? { fontSize } : {}),
+        ...(block.width ? { width: block.width } : {}),
+        ...(block.textColor ? { color: block.textColor } : {}),
+        ...(block.bgColor ? { backgroundColor: block.bgColor } : {}),
+        ...(block.borderColor ? { borderColor: block.borderColor } : {}),
+      }}
+      className={`nodrag nopan nowheel rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500 disabled:opacity-50 ${
+        block.mono ? 'font-mono' : ''
+      } ${inRow && !block.width ? 'min-w-0 flex-1' : block.width ? '' : 'w-full'}`}
+    />
+  );
+};
+
 const renderInputBlock: BlockRenderer<InputLeafBlock> = (block, ctx) => {
   const { entity, idx, inRow } = ctx;
   const actions = resolveNodeActions(ctx);
@@ -104,46 +184,20 @@ const renderInputBlock: BlockRenderer<InputLeafBlock> = (block, ctx) => {
         value={val}
         inRow={inRow}
         onChange={(next) => actions.setVarsLive(entity.id, { [bindKey]: next })}
+        onBlurCommit={(next) => actions.commitVars(entity.id, { [bindKey]: next }, { propagation: 'render' })}
         onSubmit={() => actions.submitInput(entity.id, block.id, val)}
       />
     );
   }
-  const fontSize =
-    block.fontSize !== undefined && Number.isFinite(Number(block.fontSize)) && Number(block.fontSize) > 0
-      ? Number(block.fontSize)
-      : undefined;
-  const maxLength =
-    block.maxLength !== undefined && Number.isFinite(Number(block.maxLength)) && Number(block.maxLength) > 0
-      ? Math.floor(Number(block.maxLength))
-      : undefined;
   return (
-    <input
+    <SingleLineInput
       key={`inp-${block.id}-${idx}`}
-      type="text"
+      block={block}
       value={val}
-      disabled={Boolean(block.disabled)}
-      readOnly={Boolean(block.readOnly)}
-      maxLength={maxLength}
-      placeholder={block.placeholder || '输入文字按回车提交…'}
-      onMouseDown={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-      onChange={(e) => actions.setVarsLive(entity.id, { [bindKey]: e.target.value })}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          actions.submitInput(entity.id, block.id, val);
-        }
-      }}
-      style={{
-        ...(fontSize ? { fontSize } : {}),
-        ...(block.width ? { width: block.width } : {}),
-        ...(block.textColor ? { color: block.textColor } : {}),
-        ...(block.bgColor ? { backgroundColor: block.bgColor } : {}),
-        ...(block.borderColor ? { borderColor: block.borderColor } : {}),
-      }}
-      className={`nodrag nopan nowheel rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-blue-500 disabled:opacity-50 ${
-        block.mono ? 'font-mono' : ''
-      } ${inRow && !block.width ? 'min-w-0 flex-1' : block.width ? '' : 'w-full'}`}
+      inRow={inRow}
+      onChange={(next) => actions.setVarsLive(entity.id, { [bindKey]: next })}
+      onBlurCommit={(next) => actions.commitVars(entity.id, { [bindKey]: next }, { propagation: 'render' })}
+      onSubmit={() => actions.submitInput(entity.id, block.id, val)}
     />
   );
 };
@@ -172,7 +226,7 @@ export const BASIC_BLOCK_RENDERERS: {
           lineHeight: isBox ? 1.55 : 1.45,
         }}
       >
-        {String(block.text ?? '')}
+        {block.text}
       </div>
     );
   },

@@ -167,18 +167,6 @@ const BUILTIN_DEFAULT_CONTRACTS: ReadonlyArray<[string, ControlContractEntry]> =
     },
   ],
   [
-    'api_poller',
-    {
-      description: '定时轮询外部 HTTP/JSON 接口控件',
-      validate: (b) => {
-        if (typeof b.url === 'string' && b.url.trim() && !isSafePollUrl(b.url)) {
-          return `api_poller 积木包含不安全的 url：${b.url}`;
-        }
-        return null;
-      },
-    },
-  ],
-  [
     'image_button',
     {
       description: '四态图片切换/触发按钮控件',
@@ -188,18 +176,6 @@ const BUILTIN_DEFAULT_CONTRACTS: ReadonlyArray<[string, ControlContractEntry]> =
           if (typeof v === 'string' && v.trim() && !isSafeImageUrl(v)) {
             return `image_button 积木包含不安全的 ${field}：${v}`;
           }
-        }
-        return null;
-      },
-    },
-  ],
-  [
-    'git_gateway',
-    {
-      description: 'Git Gateway PR/CI 巡检与待办看板控件',
-      validate: (b) => {
-        if (typeof b.baseUrl === 'string' && b.baseUrl.trim() && !isSafePollUrl(b.baseUrl)) {
-          return `git_gateway 积木包含不安全的 baseUrl：${b.baseUrl}`;
         }
         return null;
       },

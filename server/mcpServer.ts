@@ -46,8 +46,8 @@ const MCP_PROTOCOL_VERSION = '2024-11-05';
 const MCP_SERVER_VERSION = '0.147.0';
 
 export const MCP_SERVER_INSTRUCTIONS = [
-  'Atlas Hybrid Canvas v0.147.0 MCP 服务端（内置 38 套控件与背景模板，支持实时 WS 协同广播）。',
-  '推荐操作流：1) 用 atlas_list_rooms 发现房间；2) 用 atlas_inspect_room 获取最新 revision 与画布摘要；3) 如需预设组件先调用 atlas_list_templates 查询 38 套模板 ID；4) 用 atlas_apply_ops 原子提交变更（建议携带 expectedRevision，大改动可先 dryRun: true 预演）；5) 用 atlas_get_history 查看历史并用 atlas_rollback_room 按 version 回档。',
+  'Atlas Hybrid Canvas v0.147.0 MCP 服务端（内置 37 套控件与背景模板，支持实时 WS 协同广播）。',
+  '推荐操作流：1) 用 atlas_list_rooms 发现房间；2) 用 atlas_inspect_room 获取最新 revision 与画布摘要；3) 如需预设组件先调用 atlas_list_templates 查询 37 套模板 ID；4) 用 atlas_apply_ops 原子提交变更（建议携带 expectedRevision，大改动可先 dryRun: true 预演）；5) 用 atlas_get_history 查看历史并用 atlas_rollback_room 按 version 回档。',
   '画布契约：',
   '- 布局避让：省略 x/y 时自动防重叠放置；显式布局保持卡片间距 >= 40px，跨卡连线用 controlPoints: [{x, y}] 避让障碍卡片。',
   '- 端口与连线：控件默认单端口限连 1 条边（singleEdgePerPort: true），扇出/扇入需显式设 singleEdgePerPort: false 并定义 inputPorts/outputPorts；connect_edge 支持 sourceHandle/targetHandle/label/name/dashed/strokeStyle/pathType/animated/bidirectional/controlPoints。',
@@ -65,7 +65,7 @@ export function getMcpToolsDefinition() {
     },
     {
       name: 'atlas_list_templates',
-      description: '列出 Atlas Hybrid Canvas 内置的全部 38 套控件与背景模板（含 templateId、分类与说明），供 create_from_template 使用。',
+      description: '列出 Atlas Hybrid Canvas 内置的全部 37 套控件与背景模板（含 templateId、分类与说明），供 create_from_template 使用。',
       inputSchema: { type: 'object', properties: {} },
     },
     {
