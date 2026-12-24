@@ -59,7 +59,7 @@ export function EdgeInspectorPanel({
   return (
     <aside
       aria-label="连线样式设置"
-      className="pointer-events-auto absolute top-3 right-3 bottom-16 z-30 flex w-80 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:h-[62vh] max-md:w-auto max-md:rounded-2xl"
+      className="pointer-events-auto absolute top-3 right-3 z-30 flex max-h-[calc(100vh-5rem)] w-80 flex-col rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:left-2 max-md:bottom-2 max-md:max-h-[62vh] max-md:w-auto max-md:rounded-2xl"
     >
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
         <div className="min-w-0">

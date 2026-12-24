@@ -211,6 +211,7 @@ log('已切换 ZONE A 背景色块为', colors[idx]);`,
       body: '在近景下这是完整的 React DOM 节点；把滚轮缩远到 32% 以下，会自动无缝切给底层 512×512 离屏瓦片绘制。',
       category: 'LORE',
       color: '#0F766E',
+      inputPorts: [{ id: 'in-1', label: '输入' }],
       defaultVars: { chapters: 12, status: 'reviewing' },
       buttons: [
         {
@@ -235,6 +236,7 @@ vars.checkedAt = lib.now();`,
       body: '拖拽修改位置或文字只会写入你的个人本地补丁；点击顶栏「重置本地状态」可随时恢复后端默认蓝图。',
       category: 'OPS',
       color: '#B45309',
+      inputPorts: [{ id: 'in-1', label: '输入' }],
       defaultVars: { load: 0.42 },
       buttons: [
         {

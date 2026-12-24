@@ -132,6 +132,18 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       visibleAnnIds.add(cid);
     }
 
+    // 保底挂载与当前可见节点相连的跨分区对端节点，防止长距离/跨 Chunk 连线因单端裁剪而消失
+    const initialVisible = new Set(visibleIds);
+    for (const edge of Object.values(edgesRef.current)) {
+      const srcIn = initialVisible.has(edge.source);
+      const tgtIn = initialVisible.has(edge.target);
+      if (srcIn && !tgtIn && effectiveNodes[edge.target] && !subcanvasProj.hiddenNodeIds.has(edge.target)) {
+        visibleIds.add(edge.target);
+      } else if (tgtIn && !srcIn && effectiveNodes[edge.source] && !subcanvasProj.hiddenNodeIds.has(edge.source)) {
+        visibleIds.add(edge.source);
+      }
+    }
+
     setRfNodes((prev) => {
       const prevMap = new Map<string, Node>();
       for (const n of prev) prevMap.set(n.id, n);

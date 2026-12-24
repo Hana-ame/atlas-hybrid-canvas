@@ -13,6 +13,7 @@ import type { ContentFlowItem } from '../../core/types';
 interface ComponentFlowOutlineProps {
   flowItems: readonly ContentFlowItem[];
   flowGrid: FlowGrid;
+  blockVarNames?: Record<string, string>;
   canDragBlocks: boolean;
   selectedKey: string | null;
   onSelectKey: (key: string) => void;
@@ -23,6 +24,7 @@ interface ComponentFlowOutlineProps {
 
 export function ComponentFlowOutline({
   flowGrid,
+  blockVarNames,
   canDragBlocks,
   selectedKey,
   onSelectKey,
@@ -243,17 +245,20 @@ export function ComponentFlowOutline({
 
                     <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-300" />
 
-                    <span className="min-w-0 flex-1 truncate text-xs text-slate-800">
-                      {summarizeBlock(block, meta)}
-                    </span>
-                    {typeof block.name === 'string' && block.name.trim() && (
-                      <span
-                        title={`组件变量名：${block.name.trim()}`}
-                        className="max-w-[84px] shrink-0 truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
-                      >
-                        {block.name.trim()}
-                      </span>
-                    )}
+                    {(() => {
+                      const resolvedVarName =
+                        (typeof block.name === 'string' && block.name.trim()) ||
+                        blockVarNames?.[`${rowIdx}:${colIdx}`] ||
+                        `${type || 'comp'}_${rowIdx + 1}`;
+                      return (
+                        <span
+                          title={`${resolvedVarName} · ${summarizeBlock(block, meta)}`}
+                          className="min-w-0 flex-1 truncate font-mono text-xs font-medium text-slate-800"
+                        >
+                          {resolvedVarName}
+                        </span>
+                      );
+                    })()}
 
                     <button
                       type="button"

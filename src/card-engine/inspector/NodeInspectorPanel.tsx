@@ -305,7 +305,7 @@ export function NodeInspectorPanel({
 
   return (
     <aside
-      onBlur={handlePanelBlur} className="pointer-events-auto absolute top-3 right-3 bottom-16 z-30 flex w-[380px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:bottom-2 max-md:left-2 max-md:h-[64vh] max-md:w-auto">
+      onBlur={handlePanelBlur} className="pointer-events-auto absolute top-3 right-3 z-30 flex max-h-[calc(100vh-5rem)] w-[380px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:bottom-2 max-md:left-2 max-md:max-h-[64vh] max-md:w-auto">
       {/* 顶部基础信息 + 色点 + 标签页（对齐极简编辑窗口） */}
       <div className="space-y-3 border-b border-slate-100 px-4 pt-3.5 pb-3">
         <div className="flex items-center gap-2">
@@ -393,7 +393,7 @@ export function NodeInspectorPanel({
       </div>
 
       {/* 主内容区 */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 text-xs">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-xs">
         {editingPeers.length > 0 && (
           <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
             协作者（{editingPeers.join(', ')}）正在编辑此节点，同字段后写会覆盖先写。
@@ -407,6 +407,9 @@ export function NodeInspectorPanel({
             <ComponentFlowOutline
               flowItems={flowItems}
               flowGrid={flowGrid}
+              blockVarNames={Object.fromEntries(
+                indexedBlocks.map((entry) => [`${entry.path[0]}:${entry.path[1]}`, entry.name])
+              )}
               canDragBlocks={canDragBlocks}
               selectedKey={resolvedSelectedKey}
               onSelectKey={(key) => setSelectedKey((prev) => (prev === key ? null : key))}
@@ -480,7 +483,7 @@ export function NodeInspectorPanel({
       {activeTab === 'components' && resolvedSelectedPath && selectedBlock && (
         <div
           data-floating-block-editor="true"
-          className="pointer-events-auto absolute top-0 right-[calc(100%+12px)] z-40 flex max-h-full w-[340px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:right-0 max-md:bottom-[calc(100%+8px)] max-md:top-auto max-md:max-h-[48vh] max-md:w-full"
+          className="pointer-events-auto absolute top-0 right-[calc(100%+12px)] z-40 flex max-h-[calc(100vh-5rem)] w-[340px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:right-0 max-md:bottom-[calc(100%+8px)] max-md:top-auto max-md:max-h-[48vh] max-md:w-full"
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5">
             <span className="truncate text-xs font-semibold text-slate-800">
@@ -500,7 +503,7 @@ export function NodeInspectorPanel({
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto p-3.5 text-xs">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3.5 text-xs">
             <BlockPropertyEditor
               block={selectedBlock}
               path={resolvedSelectedPath}

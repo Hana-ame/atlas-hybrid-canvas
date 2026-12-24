@@ -56,10 +56,11 @@ test('极简组件编辑窗口：整块可拖动、同行水平排列、精简�
   assert.ok(html.includes('draggable="true"'));
   // 并排行按列水平排列
   assert.match(html, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  // 行内两个按钮 + 行外一个按钮 + 属性框复制 + 底部复制 JSON
-  assert.ok(html.includes('按钮甲'));
-  assert.ok(html.includes('按钮乙'));
-  assert.ok(html.includes('按钮丙'));
+  // 组件列表标题严格显示组件变量名
+  assert.ok(html.includes('text_1'));
+  assert.ok(html.includes('button_1'));
+  assert.ok(html.includes('button_2'));
+  assert.ok(html.includes('button_3'));
   assert.ok(html.includes('复制 JSON'));
 });
 test('全局 UI 铁律：src/ 下不允许出现任何 <select> 下拉框，必须使用按钮组', () => {

@@ -8,7 +8,7 @@
  * - 仅在无后端服务的 GitHub Pages 静态演示模式下静默回退到浏览器 Worker，界面不暴露 Worker 概念。
  */
 
-import { buildWidgetScriptBootstrapCode } from '../scriptSandbox';
+import { buildWidgetScriptBootstrapCode, runInIsolatedWorker } from '../scriptSandbox';
 import { hasBackend } from './runtimeConfig';
 import type {
   EdgeSnapshot,
@@ -217,7 +217,12 @@ export async function runUnifiedScript(params: {
   scopeKey?: string;
 }): Promise<SandboxExecutionResult> {
   if (!hasBackend()) {
-    return emptyResult(params.vars, '未连接后端：所有运算统一由 /fn 执行');
+    return runInIsolatedWorker(params.code, params.vars, {
+      selfEntity: params.selfEntity,
+      peers: params.peers,
+      edges: params.edges,
+      trigger: params.trigger ?? { kind: 'render' },
+    });
   }
 
   if (params.fnPath) {
