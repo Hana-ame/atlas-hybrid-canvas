@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { applyNodeChanges, type Node, type NodeChange } from '@xyflow/react';
+import { getGroupSiblingIds } from '../../core/graph/cardGroupOps';
 import type { AnnotationNodeData } from '../../canvas-engine/AnnotationNode';
 import type { DanglingPlugNodeData } from '../../canvas-engine/DanglingPlugNode';
 import type { WidgetNodeData } from '../../core/widgetNodeTypes';
@@ -283,8 +284,33 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
         }
         safeChanges.push(ch);
         if (ch.type === 'position') {
+          const explicitPosIds = new Set(
+            changes.filter((c) => c.type === 'position').map((c) => c.id)
+          );
           if (ch.dragging === true) {
             draggingNodeIdsRef.current.add(ch.id);
+            if (!ch.id.startsWith('ann-node:') && ch.position) {
+              const prevNode = curNodes.find((n) => n.id === ch.id);
+              if (prevNode) {
+                const dx = ch.position.x - prevNode.position.x;
+                const dy = ch.position.y - prevNode.position.y;
+                if (dx !== 0 || dy !== 0) {
+                  const siblings = getGroupSiblingIds(effectiveNodesRef.current, ch.id);
+                  for (const sibId of siblings) {
+                    if (explicitPosIds.has(sibId)) continue;
+                    const sibNode = curNodes.find((n) => n.id === sibId);
+                    if (!sibNode) continue;
+                    draggingNodeIdsRef.current.add(sibId);
+                    safeChanges.push({
+                      id: sibId,
+                      type: 'position',
+                      position: { x: sibNode.position.x + dx, y: sibNode.position.y + dy },
+                      dragging: true,
+                    });
+                  }
+                }
+              }
+            }
           } else if (ch.dragging === false) {
             draggingNodeIdsRef.current.delete(ch.id);
             const node = curNodes.find((n) => n.id === ch.id);
@@ -296,6 +322,19 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
                 annFinals.push({ id: ch.id.slice('ann-node:'.length), x, y });
               } else {
                 widgetFinals.push({ id: ch.id, x, y });
+                const siblings = getGroupSiblingIds(effectiveNodesRef.current, ch.id);
+                for (const sibId of siblings) {
+                  if (explicitPosIds.has(sibId)) continue;
+                  draggingNodeIdsRef.current.delete(sibId);
+                  const sibNode = curNodes.find((n) => n.id === sibId);
+                  if (sibNode) {
+                    widgetFinals.push({
+                      id: sibId,
+                      x: Math.round(sibNode.position.x),
+                      y: Math.round(sibNode.position.y),
+                    });
+                  }
+                }
               }
             }
           }

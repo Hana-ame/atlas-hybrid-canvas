@@ -398,6 +398,8 @@ export interface BlueprintNode {
   pinnedOutputs?: Record<string, unknown>;
   /** v158 显式父容器分区 ID（优先于几何坐标判定 ACL 归属，防止拖走分区绕过权限） */
   parentZoneId?: string;
+  /** 所属卡组 ID（同 groupId 的多张卡片共同拖动，保持各自独立连线与组件） */
+  groupId?: string;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];
   outputPorts?: NodePortSpec[];
@@ -536,6 +538,8 @@ export interface LocalNodePatch {
   computeMode?: NodeComputeMode;
   stale?: boolean;
   parentZoneId?: string;
+  /** 所属卡组 ID（同 groupId 的多张卡片共同拖动，保持各自独立连线与组件） */
+  groupId?: string;
   pinnedOutputs?: Record<string, unknown>;
   buttons?: WidgetButtonSpec[];
   inputPorts?: NodePortSpec[];

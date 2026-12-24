@@ -356,6 +356,7 @@ export function pickLocalNodePatch(patch: Partial<EffectiveBlueprintNode>): Loca
   if (patch.computeMode !== undefined) out.computeMode = patch.computeMode;
   if (patch.stale !== undefined) out.stale = patch.stale;
   if (patch.parentZoneId !== undefined) out.parentZoneId = patch.parentZoneId;
+  if (patch.groupId !== undefined) out.groupId = patch.groupId;
   if (patch.pinnedOutputs !== undefined) out.pinnedOutputs = patch.pinnedOutputs;
   if (patch.inputPorts !== undefined) out.inputPorts = patch.inputPorts;
   if (patch.outputPorts !== undefined) out.outputPorts = patch.outputPorts;

@@ -122,6 +122,14 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
               {entity.category}
             </span>
           )}
+          {entity.groupId && (
+            <span
+              className="shrink-0 select-none rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200"
+              title="已编入卡组：拖动任意成员整组同步移动"
+            >
+              卡组
+            </span>
+          )}
           <span className="min-w-0 flex-1 select-none truncate px-0.5 text-xs font-bold text-slate-900">
             {entity.title}
           </span>

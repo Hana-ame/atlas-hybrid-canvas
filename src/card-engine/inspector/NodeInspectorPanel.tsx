@@ -148,7 +148,7 @@ export function NodeInspectorPanel({
   const canDragBlocks = !bodyAsTextComponent;
 
   const resolvedSelectedPath: FlowPath | null =
-    findPathByBlockKey(flowGrid, selectedKey) ?? (flowGrid[0]?.[0] ? [0, 0] : null);
+    findPathByBlockKey(flowGrid, selectedKey);
   const selectedBlock = resolvedSelectedPath
     ? (flowGrid[resolvedSelectedPath[0]]?.[resolvedSelectedPath[1]] as unknown as Record<string, unknown> | undefined)
     : undefined;
@@ -409,25 +409,10 @@ export function NodeInspectorPanel({
               flowGrid={flowGrid}
               canDragBlocks={canDragBlocks}
               selectedKey={resolvedSelectedKey}
-              onSelectKey={setSelectedKey}
+              onSelectKey={(key) => setSelectedKey((prev) => (prev === key ? null : key))}
               onRemoveBlock={handleRemoveBlock}
               onApplyDrop={handleApplyDrop}
             />
-
-            {resolvedSelectedPath && selectedBlock && (
-              <BlockPropertyEditor
-                block={selectedBlock}
-                path={resolvedSelectedPath}
-                rowLength={flowGrid[resolvedSelectedPath[0]]?.length ?? 1}
-                canMergeUp={resolvedSelectedPath[0] > 0}
-                isLegacyBody={Boolean(bodyAsTextComponent)}
-                suggestedName={selectedIndexed?.name}
-                inputPorts={node.inputPorts}
-                onPatchBlock={handlePatchSelectedBlock}
-                onDuplicate={handleDuplicateSelected}
-                onRemove={() => handleRemoveBlock(resolvedSelectedPath)}
-              />
-            )}
           </div>
         )}
 
@@ -491,6 +476,47 @@ export function NodeInspectorPanel({
           {copiedJson ? '已复制' : '复制 JSON'}
         </button>
       </div>
+      {/* 左侧浮动组件属性编辑框（脱离 editor 滚动 DOM 流） */}
+      {activeTab === 'components' && resolvedSelectedPath && selectedBlock && (
+        <div
+          data-floating-block-editor="true"
+          className="pointer-events-auto absolute top-0 right-[calc(100%+12px)] z-40 flex max-h-full w-[340px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:right-0 max-md:bottom-[calc(100%+8px)] max-md:top-auto max-md:max-h-[48vh] max-md:w-full"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5">
+            <span className="truncate text-xs font-semibold text-slate-800">
+              组件属性
+              {selectedIndexed?.name ? (
+                <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-500">
+                  {selectedIndexed.name}
+                </span>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedKey(null)}
+              aria-label="关闭组件属性框"
+              className="shrink-0 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3.5 text-xs">
+            <BlockPropertyEditor
+              block={selectedBlock}
+              path={resolvedSelectedPath}
+              rowLength={flowGrid[resolvedSelectedPath[0]]?.length ?? 1}
+              canMergeUp={resolvedSelectedPath[0] > 0}
+              isLegacyBody={Boolean(bodyAsTextComponent)}
+              suggestedName={selectedIndexed?.name}
+              inputPorts={node.inputPorts}
+              onPatchBlock={handlePatchSelectedBlock}
+              onDuplicate={handleDuplicateSelected}
+              onRemove={() => handleRemoveBlock(resolvedSelectedPath)}
+            />
+          </div>
+        </div>
+      )}
+
     </aside>
   );
 }

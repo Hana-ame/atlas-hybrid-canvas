@@ -477,7 +477,9 @@ function HybridCanvasWorkspace() {
         <CanvasMultiSelectBar
           multiSelectMode={multiSelectMode}
           selectedCount={groupOps.selectedWidgetIds.length}
-          onMergeSelectedCards={groupOps.handleMergeSelectedCards}
+          hasGroupedSelection={groupOps.hasGroupedSelection}
+          onGroupSelectedCards={groupOps.handleGroupSelectedCards}
+          onUngroupSelectedCards={groupOps.handleUngroupSelectedCards}
           onSaveGroupTemplate={groupOps.handleSaveGroupTemplate}
           onDuplicateSelectedGroup={groupOps.handleDuplicateSelectedGroup}
           onDeleteSelectedGroup={groupOps.handleDeleteSelectedGroup}

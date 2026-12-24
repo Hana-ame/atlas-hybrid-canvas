@@ -1,9 +1,11 @@
-import { BookmarkPlus, Combine, Copy, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, Copy, Group, Trash2, Ungroup, X } from 'lucide-react';
 
 export interface CanvasMultiSelectBarProps {
   multiSelectMode: boolean;
   selectedCount: number;
-  onMergeSelectedCards?: () => void;
+  hasGroupedSelection?: boolean;
+  onGroupSelectedCards?: () => void;
+  onUngroupSelectedCards?: () => void;
   onSaveGroupTemplate: () => void;
   onDuplicateSelectedGroup: () => void;
   onDeleteSelectedGroup: () => void;
@@ -13,28 +15,40 @@ export interface CanvasMultiSelectBarProps {
 export function CanvasMultiSelectBar({
   multiSelectMode,
   selectedCount,
-  onMergeSelectedCards,
+  hasGroupedSelection = false,
+  onGroupSelectedCards,
+  onUngroupSelectedCards,
   onSaveGroupTemplate,
   onDuplicateSelectedGroup,
   onDeleteSelectedGroup,
   onExitMultiSelect,
 }: CanvasMultiSelectBarProps) {
-  if (!multiSelectMode && selectedCount < 2) return null;
+  if (!multiSelectMode && selectedCount < 2 && !hasGroupedSelection) return null;
 
   return (
     <div className="pointer-events-auto absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-[#13161E]/95 px-3 py-1.5 shadow-xl backdrop-blur-md">
       <span className="mr-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
         {selectedCount > 0 ? `已选 ${selectedCount} 个组件` : '框选模式：左键拖框 · 右键(长按)退出'}
       </span>
-      {onMergeSelectedCards && (
+      {onGroupSelectedCards && (
         <button
           type="button"
           disabled={selectedCount < 2}
-          onClick={onMergeSelectedCards}
-          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+          onClick={onGroupSelectedCards}
+          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Combine className="h-3.5 w-3.5" />
-          合并卡片
+          <Group className="h-3.5 w-3.5" />
+          编为卡组
+        </button>
+      )}
+      {onUngroupSelectedCards && hasGroupedSelection && (
+        <button
+          type="button"
+          onClick={onUngroupSelectedCards}
+          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25"
+        >
+          <Ungroup className="h-3.5 w-3.5" />
+          解除卡组
         </button>
       )}
       <button

@@ -12,7 +12,7 @@ import {
   saveGroupTemplates,
   type GroupTemplate,
 } from '../../core/templates/groupTemplates';
-import { mergeSelectedCards } from '../../core/editor/cardMergeOps';
+import { groupCardsInMap, ungroupCardsInMap } from '../../core/graph/cardGroupOps';
 import type { BaseBlueprint, EffectiveBlueprintNode } from '../../core/types';
 import { canvasStore, canvasStoreActions, useCanvasStore } from '../../store/canvasStore';
 
@@ -273,35 +273,39 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
   }, [baseRef, effectiveNodesRef, pushHistory, rfNodesRef, selectedEdgeIds, setBase, setChunkSyncTick, setSelectedEdgeIds]);
 
 
-  const handleMergeSelectedCards = useCallback(() => {
-    if (selectedWidgetIds.length < 2) return;
-    const res = mergeSelectedCards({
-      selectedIds: selectedWidgetIds,
-      nodes: baseRef.current.nodes,
-      effectiveNodes: effectiveNodesRef.current,
-      edges: baseRef.current.edges,
-      selfCid,
-    });
+
+  const hasGroupedSelection = useMemo(
+    () => selectedWidgetIds.some((id) => Boolean(effectiveNodesRef.current[id]?.groupId)),
+    [effectiveNodesRef, selectedWidgetIds]
+  );
+
+  const handleGroupSelectedCards = useCallback(() => {
+    const res = groupCardsInMap(baseRef.current.nodes, selectedWidgetIds, selfCid);
     if (!res) return;
     pushHistory();
     setBase((prev) => ({
       ...prev,
       version: prev.version + 1,
       nodes: res.nextNodes,
-      edges: res.nextEdges,
     }));
-    const removedSet = new Set(res.removedIds);
-    setRfNodes((prev) =>
-      prev.filter((n) => !removedSet.has(n.id)).map((n) => (n.selected ? { ...n, selected: false } : n))
-    );
-    canvasStoreActions.setInspectingNodeId(res.mergedNode.id);
     canvasStoreActions.setMultiSelectMode(false);
     setChunkSyncTick((t) => t + 1);
-    canvasStoreActions.setStatusLog(
-      `已合并 ${res.removedIds.length} 张卡片为「${res.mergedNode.title}」` +
-        (res.rewiredEdgeCount > 0 ? `（重连 ${res.rewiredEdgeCount} 条外部连线）` : '')
-    );
-  }, [baseRef, effectiveNodesRef, pushHistory, selectedWidgetIds, selfCid, setBase, setChunkSyncTick, setRfNodes]);
+    canvasStoreActions.setStatusLog(`已将 ${res.count} 张卡片编为卡组（拖动任意成员即可整组移动）`);
+  }, [baseRef, pushHistory, selectedWidgetIds, selfCid, setBase, setChunkSyncTick]);
+
+  const handleUngroupSelectedCards = useCallback(() => {
+    const res = ungroupCardsInMap(baseRef.current.nodes, selectedWidgetIds, selfCid);
+    if (!res) return;
+    pushHistory();
+    setBase((prev) => ({
+      ...prev,
+      version: prev.version + 1,
+      nodes: res.nextNodes,
+    }));
+    setChunkSyncTick((t) => t + 1);
+    canvasStoreActions.setStatusLog(`已解除 ${res.count} 张卡片的卡组关联`);
+  }, [baseRef, pushHistory, selectedWidgetIds, selfCid, setBase, setChunkSyncTick]);
+
 
   return {
     groupTemplates,
@@ -312,7 +316,9 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     handleInstantiateGroupTemplate,
     handleDeleteGroupTemplate,
     handleDuplicateSelectedGroup,
-    handleMergeSelectedCards,
+    hasGroupedSelection,
+    handleGroupSelectedCards,
+    handleUngroupSelectedCards,
     handleDeleteSelectedGroup,
     deleteSelected,
   };

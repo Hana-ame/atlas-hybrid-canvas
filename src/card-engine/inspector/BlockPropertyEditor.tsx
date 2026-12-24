@@ -291,7 +291,7 @@ export function BlockPropertyEditor({
   const blockNameValue = typeof block.name === 'string' ? block.name : '';
 
   return (
-    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+    <div className="space-y-2.5">
       {/* 组件变量名（映射至节点变量，更改变量可控制该组件全部参数） */}
       <div className="flex items-center gap-1.5">
         <span className="shrink-0 rounded bg-slate-100 px-1.5 py-1 font-mono text-[10px] font-medium text-slate-500">

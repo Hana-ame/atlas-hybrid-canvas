@@ -10,7 +10,11 @@ import {
   syncBlockPatchToDefaultVars,
   syncVarChangeToContents,
 } from '../src/core/editor/blockVarSync';
-import { mergeSelectedCards } from '../src/core/editor/cardMergeOps';
+import {
+  getGroupSiblingIds,
+  groupCardsInMap,
+  ungroupCardsInMap,
+} from '../src/core/graph/cardGroupOps';
 import {
   findAutoRunButtonsForIncomingEdges,
   groupOutgoingEdgesByTarget,
@@ -29,10 +33,8 @@ test('组件变量名与层级节点变量双向同步并支持覆写任意参�
     { type: 'button', id: 'b1', name: 'run_btn', label: '执行', variant: 'primary' },
   ];
 
-  // 生成唯一名称不冲突
   assert.equal(generateUniqueBlockName(contents, 'text'), 'text_1');
 
-  // 嵌套路径写入与解析
   const nested = setNestedVarPath({}, parseDotPath('hero_title.fontSize'), parseVarInputValue('20'));
   const nested2 = setNestedVarPath(nested, ['hero_title', 'bold'], parseVarInputValue('true'));
   const syncedContents = syncVarChangeToContents(contents, nested2, 'hero_title');
@@ -41,7 +43,6 @@ test('组件变量名与层级节点变量双向同步并支持覆写任意参�
   assert.equal(updatedText.bold, true);
   assert.equal(updatedText.text, '初始标题');
 
-  // 运行时通过对象变量和点路径覆写任意参数
   const resolved = resolveBlockWithNodeVars(contents[0] as never, {
     hero_title: { text: '来自变量', align: 'center' },
     'hero_title.fontSize': 24,
@@ -50,7 +51,6 @@ test('组件变量名与层级节点变量双向同步并支持覆写任意参�
   assert.equal(resolved.align, 'center');
   assert.equal(resolved.fontSize, 24);
 
-  // 重命名组件变量时自动迁移 defaultVars
   const migrated = syncBlockPatchToDefaultVars(
     { hero_title: extractBlockParamSnapshot(contents[0] as unknown as Record<string, unknown>) },
     contents[0] as unknown as Record<string, unknown>,
@@ -60,110 +60,48 @@ test('组件变量名与层级节点变量双向同步并支持覆写任意参�
   assert.ok('main_title' in migrated);
 });
 
-test('多卡合并：去重组件变量名、保留外部边界端口、重连外部连线并吸收内部连线', () => {
-  const nodes: Record<string, BlueprintNode> = {
-    extIn: {
-      id: 'extIn',
-      x: 0,
-      y: 0,
-      width: 240,
-      height: 160,
-      title: '外部上游',
-      body: '',
-      color: '#2563EB',
-      defaultVars: {},
-      buttons: [],
-      outputPorts: [{ id: 'out-1', label: '出' }],
-      rev: 1,
-      cid: 'c1',
-    },
-    cardA: {
-      id: 'cardA',
-      x: 300,
-      y: 0,
-      width: 280,
-      height: 180,
-      title: '卡片 A',
-      body: '',
-      color: '#2563EB',
-      defaultVars: {
-        contents: [{ type: 'text', name: 'title_1', text: 'A 文案' }],
-        title_1: { text: 'A 文案' },
-      },
-      buttons: [],
-      inputPorts: [{ id: 'in-1', label: '入A' }],
-      outputPorts: [{ id: 'out-1', label: '出A' }],
-      rev: 1,
-      cid: 'c1',
-    },
-    cardB: {
-      id: 'cardB',
-      x: 300,
-      y: 220,
-      width: 300,
-      height: 200,
-      title: '卡片 B',
-      body: '',
-      color: '#059669',
-      defaultVars: {
-        contents: [{ type: 'text', name: 'title_1', text: 'B 文案' }],
-        title_1: { text: 'B 文案' },
-      },
-      buttons: [],
-      inputPorts: [{ id: 'in-1', label: '入B' }],
-      outputPorts: [{ id: 'out-1', label: '出B' }],
-      rev: 1,
-      cid: 'c1',
-    },
-    extOut: {
-      id: 'extOut',
-      x: 700,
-      y: 100,
-      width: 240,
-      height: 160,
-      title: '外部下游',
-      body: '',
-      color: '#7C3AED',
-      defaultVars: {},
-      buttons: [],
-      inputPorts: [{ id: 'in-1', label: '入' }],
-      rev: 1,
-      cid: 'c1',
-    },
-  };
-
-  const edges: Record<string, BlueprintEdge> = {
-    eExtIn: { id: 'eExtIn', source: 'extIn', sourceHandle: 'out-1', target: 'cardA', targetHandle: 'in-1' },
-    eInternal: { id: 'eInternal', source: 'cardA', sourceHandle: 'out-1', target: 'cardB', targetHandle: 'in-1' },
-    eExtOut: { id: 'eExtOut', source: 'cardB', sourceHandle: 'out-1', target: 'extOut', targetHandle: 'in-1' },
-  };
-
-  const res = mergeSelectedCards({
-    selectedIds: ['cardA', 'cardB'],
-    nodes,
-    edges,
-    selfCid: 'c1',
-    stamp: 'test1',
+test('卡组编组/解组：多张卡片共享 groupId 共同拖动，保持各自独立 card/edge 关系，跳过锁定卡', () => {
+  const mk = (id: string, locked = false): BlueprintNode => ({
+    id,
+    x: 0,
+    y: 0,
+    width: 240,
+    height: 160,
+    title: id,
+    body: '',
+    color: '#2563EB',
+    locked,
+    defaultVars: {},
+    buttons: [],
+    rev: 1,
+    cid: 'c1',
   });
-  assert.ok(res);
-  assert.equal(res.mergedNode.id, 'merged-test1');
-  assert.equal('cardA' in res.nextNodes, false);
-  assert.equal('cardB' in res.nextNodes, false);
-  assert.ok('merged-test1' in res.nextNodes);
 
-  // 两个同名 title_1 自动去重为 title_1 与 title_1_2
-  const mergedContents = res.mergedNode.defaultVars.contents as Array<Record<string, unknown>>;
-  assert.equal(mergedContents.length, 2);
-  assert.equal(mergedContents[0].name, 'title_1');
-  assert.equal(mergedContents[1].name, 'title_1_2');
-  assert.ok('title_1' in res.mergedNode.defaultVars);
-  assert.ok('title_1_2' in res.mergedNode.defaultVars);
+  const nodes: Record<string, BlueprintNode> = {
+    a: mk('a'),
+    b: mk('b'),
+    c: mk('c', true),
+    d: mk('d'),
+  };
 
-  // 内部连线 eInternal 已吸收，外部连线 eExtIn / eExtOut 已重连至 merged-test1
-  assert.equal('eInternal' in res.nextEdges, false);
-  assert.equal(res.nextEdges.eExtIn.target, 'merged-test1');
-  assert.equal(res.nextEdges.eExtOut.source, 'merged-test1');
-  assert.equal(res.rewiredEdgeCount, 2);
+  const grouped = groupCardsInMap(nodes, ['a', 'b', 'c'], 'c1', 'demo');
+  assert.ok(grouped);
+  assert.equal(grouped.groupId, 'grp-demo');
+  assert.equal(grouped.count, 3);
+  assert.equal(grouped.nextNodes.a.groupId, 'grp-demo');
+  assert.equal(grouped.nextNodes.b.groupId, 'grp-demo');
+  assert.equal(grouped.nextNodes.d.groupId, undefined);
+
+  // 拖动 a 时，联动未锁定的 b，跳过已锁定的 c 与无关的 d
+  assert.deepEqual(getGroupSiblingIds(grouped.nextNodes, 'a'), ['b']);
+
+  // 选中任意一名成员解除卡组时，整组成员一并解除
+  const ungrouped = ungroupCardsInMap(grouped.nextNodes, ['b'], 'c1');
+  assert.ok(ungrouped);
+  assert.equal(ungrouped.count, 3);
+  assert.equal(ungrouped.nextNodes.a.groupId, undefined);
+  assert.equal(ungrouped.nextNodes.b.groupId, undefined);
+  assert.equal(ungrouped.nextNodes.c.groupId, undefined);
 });
 
 test('按钮级自动运行 onchange 按指定输入端口精准触发级联', () => {
