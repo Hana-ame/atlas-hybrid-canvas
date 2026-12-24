@@ -63,8 +63,8 @@ export interface WidgetButtonSpec {
 
 export interface ContentTextBlock {
   type: 'text';
-  /** 检查器手工添加的文本块带稳定 id，脚本重算时据此保留手工组件 */
-  id?: string;
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   text: string;
   align?: 'left' | 'center' | 'right';
   color?: string;
@@ -76,6 +76,8 @@ export interface ContentTextBlock {
 
 export interface ContentButtonBlock {
   type: 'button';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   label: string;
   variant?: 'primary' | 'secondary' | 'success' | 'danger';
@@ -87,10 +89,16 @@ export interface ContentButtonBlock {
   code?: string;
   /** 选择 pi-runner 自带的 /fn 函数（如 /fn/setup/check-pi-env）：设置后优先于 code，点击时直接 POST /fn 执行 */
   fnPath?: string;
+  /** 上游输入变化时自动运行（onChange） */
+  autoRunOnChange?: boolean;
+  /** 触发自动运行的指定输入端口 ID 列表（如 ['in-1', 'in-2']） */
+  autoRunPorts?: string[];
 }
 
 export interface ContentInputBlock {
   type: 'input' | 'textarea';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   bind?: string;
   placeholder?: string;
@@ -114,6 +122,8 @@ export interface ContentInputBlock {
 
 export interface ContentPdfBlock {
   type: 'pdf';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   url?: string;
   page?: number;
@@ -126,6 +136,8 @@ export interface ContentPdfBlock {
 
 export interface ContentApiPollerBlock {
   type: 'api_poller';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   url?: string;
   method?: 'GET' | 'POST';
@@ -143,6 +155,8 @@ export interface ContentApiPollerBlock {
 
 export interface ContentImageBlock {
   type: 'image';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   url?: string;
   caption?: string;
@@ -154,6 +168,8 @@ export interface ContentImageBlock {
 
 export interface ContentVideoBlock {
   type: 'video';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   url?: string;
   poster?: string;
@@ -166,6 +182,8 @@ export interface ContentVideoBlock {
 
 export interface ContentSliderBlock {
   type: 'slider';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   bind?: string;
   label?: string;
@@ -181,6 +199,8 @@ export interface ContentSliderBlock {
 
 export interface ContentPad2DBlock {
   type: 'pad2d';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   label?: string;
   labelX?: string;
@@ -204,6 +224,8 @@ export interface ContentPad2DBlock {
 
 export interface ContentImageButtonBlock {
   type: 'image_button';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   bind?: string;
   label?: string;
@@ -225,6 +247,8 @@ export interface ContentImageButtonBlock {
 
 export interface ContentGitGatewayBlock {
   type: 'git_gateway';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   baseUrl?: string;
   selectedRepo?: string;
@@ -238,6 +262,8 @@ export interface ContentGitGatewayBlock {
 
 export interface ContentPiAgentBlock {
   type: 'pi_agent';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   baseUrl?: string;
   publicEnabled?: boolean;
@@ -252,6 +278,8 @@ export interface ContentPiAgentBlock {
 
 export interface ContentPluginBlock {
   type: 'plugin';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   pluginId: string;
   title?: string;
@@ -275,6 +303,8 @@ export interface ScriptConsoleEntry {
 
 export interface ContentMailboxBlock {
   type: 'mailbox';
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id: string;
   bindBox?: string;
   bindIncoming?: string;
@@ -299,6 +329,8 @@ export type ContentLeafBlock =
   | ContentMailboxBlock;
 export interface ContentCustomBlock {
   type: string;
+  /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
+  name?: string;
   id?: string;
   [key: string]: unknown;
 }
@@ -307,7 +339,6 @@ export type AnyContentBlock = ContentLeafBlock | ContentCustomBlock;
 export type ContentFlowItem = AnyContentBlock | AnyContentBlock[];
 
 export type NodeComputeMode = 'reactive' | 'task';
-export type WorkspaceProjectionView = 'canvas' | 'kanban' | 'table';
 
 export interface GhostDiffNodeSummary {
   id: string;

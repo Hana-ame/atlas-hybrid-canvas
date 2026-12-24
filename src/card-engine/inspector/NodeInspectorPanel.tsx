@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react';
-import { BookmarkPlus, Copy, Save, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import { BookmarkPlus, Copy, Trash2, X } from 'lucide-react';
 import { canvasStore, useCanvasStore } from '../../store/canvasStore';
 import type { ContentBlockEditorMeta } from '../../core/editor/blockEditorMeta';
+import {
+  generateUniqueBlockName,
+  listIndexedBlockVars,
+  removeBlockVarFromDefaultVars,
+  syncBlockPatchToDefaultVars,
+} from '../../core/editor/blockVarSync';
 import {
   appendFlowBlock,
   applyFlowDrop,
@@ -102,11 +108,29 @@ export function NodeInspectorPanel({
     setSelectedKey(null);
   }, [node?.id]);
 
-  if (!node) return null;
+  const latestAutoSaveRef = useRef({
+    id: node?.id ?? null,
+    dirty: Boolean(node && (node.hasLocalOverride || node.hasRuntimeVars)),
+    save: onResetLocal,
+  });
+  latestAutoSaveRef.current = {
+    id: node?.id ?? null,
+    dirty: Boolean(node && (node.hasLocalOverride || node.hasRuntimeVars)),
+    save: onResetLocal,
+  };
 
-  const renewOnChange =
-    !node.dataLocked &&
-    (node.computeMode ?? (node.workflow && Object.keys(node.workflow).length > 0 ? 'task' : 'reactive')) === 'reactive';
+  useEffect(() => {
+    const currentId = node?.id ?? null;
+    if (!currentId) return;
+    return () => {
+      const cur = latestAutoSaveRef.current;
+      if (cur.id === currentId && cur.dirty) {
+        cur.save(currentId);
+      }
+    };
+  }, [node?.id]);
+
+  if (!node) return null;
 
   const declaredContents: ContentFlowItem[] = Array.isArray(node.defaultVars?.contents)
     ? (node.defaultVars.contents as ContentFlowItem[])
@@ -131,30 +155,90 @@ export function NodeInspectorPanel({
   const resolvedSelectedKey =
     resolvedSelectedPath && selectedBlock ? getBlockKey(selectedBlock, resolvedSelectedPath) : null;
 
-  const commitContents = (next: ContentFlowItem[], debounceHistory = false) => {
+  const indexedBlocks = listIndexedBlockVars(flowItems, node.defaultVars);
+  const selectedIndexed = resolvedSelectedPath
+    ? indexedBlocks.find(
+        (entry) =>
+          entry.path[0] === resolvedSelectedPath[0] && entry.path[1] === resolvedSelectedPath[1]
+      )
+    : undefined;
+
+  const commitDefaultVars = (
+    nextVars: Record<string, unknown>,
+    debounceHistory = false,
+    extraPatch?: Partial<EffectiveBlueprintNode>
+  ) => {
     onPatchNode(
       node.id,
-      { defaultVars: { ...node.defaultVars, contents: next } },
+      { ...(extraPatch ?? {}), defaultVars: nextVars },
       debounceHistory ? { debounceHistory: true } : undefined
     );
   };
 
+  const commitContents = (next: ContentFlowItem[], debounceHistory = false) => {
+    commitDefaultVars({ ...node.defaultVars, contents: next }, debounceHistory);
+  };
+
   const handleAddBlock = (meta: ContentBlockEditorMeta) => {
     const stamp = Date.now().toString(36);
-    const created = meta.createDefault(stamp);
-    const { next, path } = appendFlowBlock(flowItems, created);
-    commitContents(next);
+    const rawCreated = meta.createDefault(stamp);
+    const uniqueName = generateUniqueBlockName(flowItems, meta.type, node.defaultVars);
+    const created = {
+      ...(rawCreated as unknown as Record<string, unknown>),
+      name: uniqueName,
+    } as unknown as ContentFlowItem;
+    const { next, path } = appendFlowBlock(flowItems, created as never);
+    const syncedVars = syncBlockPatchToDefaultVars(
+      { ...node.defaultVars, contents: next },
+      {},
+      created as unknown as Record<string, unknown>
+    );
+    commitDefaultVars({ ...syncedVars, contents: next });
     setSelectedKey(getBlockKey(created as unknown as Record<string, unknown>, path));
   };
 
   const handlePatchSelectedBlock = (patch: Record<string, unknown>, debounceHistory = false) => {
-    if (!resolvedSelectedPath) return;
-    if (bodyAsTextComponent && resolvedSelectedPath[0] === 0 && resolvedSelectedPath[1] === 0 && 'text' in patch) {
-      onPatchNode(node.id, { body: String(patch.text ?? '') }, { debounceHistory: true });
+    if (!resolvedSelectedPath || !selectedBlock) return;
+    const prevBlock = selectedBlock;
+    const resolvedName =
+      typeof patch.name === 'string'
+        ? patch.name.trim()
+        : typeof prevBlock.name === 'string' && prevBlock.name.trim()
+          ? prevBlock.name.trim()
+          : (selectedIndexed?.name ?? generateUniqueBlockName(flowItems, String(prevBlock.type ?? 'comp'), node.defaultVars, resolvedSelectedPath));
+
+    const effectivePatch: Record<string, unknown> = {
+      ...patch,
+      name: resolvedName,
+    };
+
+    if (bodyAsTextComponent && resolvedSelectedPath[0] === 0 && resolvedSelectedPath[1] === 0) {
+      const promotedBlock: Record<string, unknown> = {
+        ...prevBlock,
+        ...effectivePatch,
+      };
+      const nextContents: ContentFlowItem[] = [promotedBlock as never];
+      const syncedVars = syncBlockPatchToDefaultVars(
+        { ...node.defaultVars, contents: nextContents },
+        prevBlock,
+        promotedBlock
+      );
+      const nextBody = 'text' in patch ? String(patch.text ?? '') : node.body;
+      commitDefaultVars({ ...syncedVars, contents: nextContents }, debounceHistory, { body: nextBody });
       return;
     }
-    const next = patchFlowBlock(flowItems, resolvedSelectedPath, patch);
-    commitContents(next, debounceHistory);
+
+    const next = patchFlowBlock(flowItems, resolvedSelectedPath, effectivePatch);
+    const nextGrid = toFlowGrid(next);
+    const nextBlock =
+      (nextGrid[resolvedSelectedPath[0]]?.[resolvedSelectedPath[1]] as unknown as Record<string, unknown>) ??
+      { ...prevBlock, ...effectivePatch };
+    const syncedVars = syncBlockPatchToDefaultVars(
+      { ...node.defaultVars, contents: next },
+      prevBlock,
+      nextBlock
+    );
+    commitDefaultVars({ ...syncedVars, contents: next }, debounceHistory);
     if ('id' in patch && typeof patch.id === 'string' && patch.id.trim()) {
       setSelectedKey(`id:${patch.id.trim()}`);
     }
@@ -166,17 +250,34 @@ export function NodeInspectorPanel({
       setSelectedKey(null);
       return;
     }
-    commitContents(deleteFlowBlock(flowItems, path));
+    const removed = flowGrid[path[0]]?.[path[1]] as unknown as Record<string, unknown> | undefined;
+    const next = deleteFlowBlock(flowItems, path);
+    const cleanedVars = removed
+      ? removeBlockVarFromDefaultVars({ ...node.defaultVars, contents: next }, removed)
+      : { ...node.defaultVars, contents: next };
+    commitDefaultVars({ ...cleanedVars, contents: next });
   };
 
   const handleDuplicateSelected = () => {
     if (!resolvedSelectedPath) return;
     const res = duplicateFlowBlock(flowItems, resolvedSelectedPath, Date.now().toString(36));
     if (!res) return;
-    commitContents(res.next);
     const nextGrid = toFlowGrid(res.next);
     const cloned = nextGrid[res.path[0]]?.[res.path[1]] as unknown as Record<string, unknown> | undefined;
-    if (cloned) setSelectedKey(getBlockKey(cloned, res.path));
+    if (cloned) {
+      const uniqueName = generateUniqueBlockName(res.next, String(cloned.type ?? 'comp'), node.defaultVars, res.path);
+      const namedNext = patchFlowBlock(res.next, res.path, { name: uniqueName });
+      const namedCloned = { ...cloned, name: uniqueName };
+      const syncedVars = syncBlockPatchToDefaultVars(
+        { ...node.defaultVars, contents: namedNext },
+        {},
+        namedCloned
+      );
+      commitDefaultVars({ ...syncedVars, contents: namedNext });
+      setSelectedKey(getBlockKey(namedCloned, res.path));
+    } else {
+      commitContents(res.next);
+    }
   };
 
   const handleApplyDrop = (src: FlowPath, hint: FlowDropHint) => {
@@ -194,8 +295,17 @@ export function NodeInspectorPanel({
 
   const totalBlocks = flowGrid.reduce((acc, r) => acc + r.length, 0);
 
+  const handlePanelBlur = (e: FocusEvent<HTMLElement>) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+    if (node.hasLocalOverride || node.hasRuntimeVars) {
+      onResetLocal(node.id);
+    }
+  };
+
   return (
-    <aside className="pointer-events-auto absolute top-3 right-3 bottom-16 z-30 flex w-[380px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:bottom-2 max-md:left-2 max-md:h-[64vh] max-md:w-auto">
+    <aside
+      onBlur={handlePanelBlur} className="pointer-events-auto absolute top-3 right-3 bottom-16 z-30 flex w-[380px] flex-col rounded-2xl border border-slate-200 bg-white/98 shadow-xl backdrop-blur max-md:top-auto max-md:right-2 max-md:bottom-2 max-md:left-2 max-md:h-[64vh] max-md:w-auto">
       {/* 顶部基础信息 + 色点 + 标签页（对齐极简编辑窗口） */}
       <div className="space-y-3 border-b border-slate-100 px-4 pt-3.5 pb-3">
         <div className="flex items-center gap-2">
@@ -256,37 +366,6 @@ export function NodeInspectorPanel({
             })}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span
-              className="text-[11px] text-slate-500"
-              title="开：上游变动后自动重算；关：开启数据锁，上游变动不自动重算也不覆写输出"
-            >
-              自动重算
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-label="上游变动时自动重算"
-              aria-checked={renewOnChange}
-              onClick={() =>
-                onPatchNode(
-                  node.id,
-                  renewOnChange
-                    ? { computeMode: 'task', dataLocked: true }
-                    : { computeMode: 'reactive', dataLocked: false, stale: false }
-                )
-              }
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                renewOnChange ? 'bg-blue-600' : 'bg-slate-300'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                  renewOnChange ? 'translate-x-4.5' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
-          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-medium">
@@ -342,6 +421,8 @@ export function NodeInspectorPanel({
                 rowLength={flowGrid[resolvedSelectedPath[0]]?.length ?? 1}
                 canMergeUp={resolvedSelectedPath[0] > 0}
                 isLegacyBody={Boolean(bodyAsTextComponent)}
+                suggestedName={selectedIndexed?.name}
+                inputPorts={node.inputPorts}
                 onPatchBlock={handlePatchSelectedBlock}
                 onDuplicate={handleDuplicateSelected}
                 onRemove={() => handleRemoveBlock(resolvedSelectedPath)}
@@ -391,17 +472,6 @@ export function NodeInspectorPanel({
           >
             <Copy className="h-4 w-4" />
           </button>
-          {(node.hasLocalOverride || node.hasRuntimeVars) && (
-            <button
-              type="button"
-              title="保存到后端"
-              aria-label="保存到后端"
-              onClick={() => onResetLocal(node.id)}
-              className="rounded-md p-1.5 text-amber-600 transition-colors hover:bg-amber-50"
-            >
-              <Save className="h-4 w-4" />
-            </button>
-          )}
           <button
             type="button"
             title="删除节点"

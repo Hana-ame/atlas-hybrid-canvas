@@ -4,8 +4,8 @@
  * 可通过 CanvasNodeShell 插槽嵌入画布，也可在模板预览或单卡视图中独立渲染。
  */
 
-import { memo, useRef, useState, useSyncExternalStore } from 'react';
-import { Copy, History, Lock, Pin, PinOff, Save, Settings2, Trash2, Unlock } from 'lucide-react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Copy, History, Lock, Pin, PinOff, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { WidgetHistoryPopover } from '../components/WidgetHistoryPopover';
 import { CardWorkflowBar } from './CardWorkflowBar';
@@ -53,6 +53,15 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
   const canZoneRead = zoneAccess ? zoneAccess.canRead : true;
   const canZoneWrite = zoneAccess ? zoneAccess.canWrite : true;
   const canZoneRun = zoneAccess ? zoneAccess.canRun : true;
+
+  const prevSelectedRef = useRef(Boolean(selected));
+  useEffect(() => {
+    const wasSelected = prevSelectedRef.current;
+    prevSelectedRef.current = Boolean(selected);
+    if (wasSelected && !selected && (entity.hasLocalOverride || entity.hasRuntimeVars)) {
+      onResetLocal(entity.id);
+    }
+  }, [selected, entity.id, entity.hasLocalOverride, entity.hasRuntimeVars, onResetLocal]);
 
   const [draggingVars, setDraggingVars] = useState(false);
   const varsDragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number } | null>(null);
@@ -113,22 +122,6 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
               {entity.category}
             </span>
           )}
-          {entity.computeMode === 'task' && (
-            <span
-              className="shrink-0 select-none rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200"
-              title="显式任务节点：上游变动仅标记已过期，需手动触发运行"
-            >
-              任务
-            </span>
-          )}
-          {entity.stale && (
-            <span
-              className="shrink-0 select-none rounded bg-rose-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-700 dark:bg-rose-900/60 dark:text-rose-200"
-              title="上游数据已变动，请手动重新运行此任务节点"
-            >
-              已过期
-            </span>
-          )}
           <span className="min-w-0 flex-1 select-none truncate px-0.5 text-xs font-bold text-slate-900">
             {entity.title}
           </span>
@@ -143,21 +136,6 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
                 : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
             }`}
           >
-            {(entity.hasLocalOverride || entity.hasRuntimeVars) && (
-              <button
-                type="button"
-                title="将当前画布内容保存并发布到后端蓝图，覆盖后端当前保存的版本"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onResetLocal(entity.id);
-                }}
-                className="flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-amber-800 hover:bg-amber-100 dark:bg-amber-950/90 dark:text-amber-200 dark:border dark:border-amber-500/40 dark:hover:bg-amber-900/80"
-              >
-                <Save className="h-3 w-3" />
-                保存到后端
-              </button>
-            )}
-
             <button
               type="button"
               title="复制控件"

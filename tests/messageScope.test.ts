@@ -48,7 +48,7 @@ test('messageScope: 连线必须接到目标卡片实际存在的输入端口', 
   const wrongHandleEdges = [{ id: 'e2', source: 'a', target: 'b', targetHandle: 'in-1' }];
   assert.equal(canDeliverMessageToCard({ fromId: 'a', targetId: 'b', edges: okEdges, targetNode: customNode }), true);
   assert.equal(canDeliverMessageToCard({ fromId: 'a', targetId: 'b', edges: wrongHandleEdges, targetNode: customNode }), false);
-  // 未声明 inputPorts 的卡片沿用默认端口（in-1）
+  // 未声明 inputPorts 的卡片默认 0 个入点，无法直接接收外部消息
   assert.equal(
     canDeliverMessageToCard({
       fromId: 'a',
@@ -56,7 +56,7 @@ test('messageScope: 连线必须接到目标卡片实际存在的输入端口', 
       edges: [{ id: 'e3', source: 'a', target: 'defaults' }],
       targetNode: defaultPortNode,
     }),
-    true
+    false
   );
 });
 

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { BlockFieldSpec } from '../../core/editor/blockEditorMeta';
 import type { FlowPath } from '../../core/editor/contentFlowOps';
+import { DEFAULT_INPUT_PORTS } from '../../core/graph/edgePrimitives';
+import type { NodePortSpec } from '../../core/types';
 import { FN_BUILTIN_PRESETS } from '../../core/runtime/fnBuiltins';
 import { getRegisteredBlockEditorMeta } from '../contentBlockRegistry';
 
@@ -17,6 +19,8 @@ interface BlockPropertyEditorProps {
   rowLength: number;
   canMergeUp: boolean;
   isLegacyBody: boolean;
+  suggestedName?: string;
+  inputPorts?: NodePortSpec[];
   onPatchBlock: (patch: Record<string, unknown>, debounceHistory?: boolean) => void;
   onDuplicate?: () => void;
   onSplitRow?: () => void;
@@ -27,15 +31,17 @@ interface BlockPropertyEditorProps {
 export function BlockPropertyEditor({
   block,
   isLegacyBody,
+  suggestedName,
+  inputPorts,
   onPatchBlock,
   onDuplicate,
 }: BlockPropertyEditorProps) {
   const [fnOpen, setFnOpen] = useState(false);
   const type = String(block.type ?? '');
   const meta = getRegisteredBlockEditorMeta(type);
-  const fields: readonly BlockFieldSpec[] = isLegacyBody
-    ? [{ key: 'text', label: '正文内容', control: 'textarea', rows: 4, placeholder: '输入正文内容' }]
-    : (meta?.fields ?? []);
+  const fields: readonly BlockFieldSpec[] = meta?.fields ?? [
+    { key: 'text', label: '正文内容', control: 'textarea', rows: 4, placeholder: '输入正文内容' },
+  ];
 
   const inputCls =
     'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500';
@@ -282,17 +288,123 @@ export function BlockPropertyEditor({
     );
   };
 
+  const blockNameValue = typeof block.name === 'string' ? block.name : '';
+
   return (
     <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
-      {!isLegacyBody && onDuplicate && (
-        <div className="flex items-center justify-end">
+      {/* 组件变量名（映射至节点变量，更改变量可控制该组件全部参数） */}
+      <div className="flex items-center gap-1.5">
+        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-1 font-mono text-[10px] font-medium text-slate-500">
+          变量名
+        </span>
+        <input
+          type="text"
+          value={blockNameValue}
+          placeholder={suggestedName ? `${suggestedName}（组件变量名）` : '变量名 / 组件名'}
+          onChange={(e) => onPatchBlock({ name: e.target.value.trim() }, true)}
+          className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500"
+        />
+        {!isLegacyBody && type !== 'text' && type !== 'button' && onDuplicate && (
           <button
             type="button"
             onClick={onDuplicate}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            className="shrink-0 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
           >
             复制
           </button>
+        )}
+      </div>
+
+      {!isLegacyBody && type === 'button' && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          {type === 'button' ? (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {(() => {
+                const autoOn = Boolean(block.autoRunOnChange);
+                const resolvedPorts = inputPorts !== undefined ? inputPorts : DEFAULT_INPUT_PORTS;
+                const selectedPorts = Array.isArray(block.autoRunPorts)
+                  ? (block.autoRunPorts as string[])
+                  : [];
+                const togglePort = (portId: string) => {
+                  const next = selectedPorts.includes(portId)
+                    ? selectedPorts.filter((id) => id !== portId)
+                    : [...selectedPorts, portId];
+                  onPatchBlock({ autoRunPorts: next });
+                };
+                return (
+                  <>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoOn}
+                      onClick={() => {
+                        const nextOn = !autoOn;
+                        const defaultPorts =
+                          nextOn && selectedPorts.length === 0 && resolvedPorts.length > 0
+                            ? [resolvedPorts[0].id]
+                            : selectedPorts;
+                        onPatchBlock({ autoRunOnChange: nextOn, autoRunPorts: defaultPorts });
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        autoOn
+                          ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500/70 dark:bg-blue-950/60 dark:text-blue-300'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors ${
+                          autoOn ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`h-2.5 w-2.5 rounded-full bg-white transition-transform ${
+                            autoOn ? 'translate-x-2.5' : 'translate-x-0'
+                          }`}
+                        />
+                      </span>
+                      <span>自动运行 onchange</span>
+                    </button>
+
+                    {autoOn && resolvedPorts.length === 0 && (
+                      <span className="text-[10px] text-slate-400">暂无入点</span>
+                    )}
+                    {autoOn &&
+                      resolvedPorts.map((port, idx) => {
+                        const active = selectedPorts.includes(port.id);
+                        const portLabel = port.label?.trim() || `输入${idx + 1}`;
+                        return (
+                          <button
+                            key={port.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => togglePort(port.id)}
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'border-blue-500 bg-blue-600 text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {portLabel}
+                          </button>
+                        );
+                      })}
+                  </>
+                );
+              })()}
+            </div>
+          ) : (
+            <span />
+          )}
+
+          {onDuplicate && (
+            <button
+              type="button"
+              onClick={onDuplicate}
+              className="shrink-0 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              复制
+            </button>
+          )}
         </div>
       )}
 

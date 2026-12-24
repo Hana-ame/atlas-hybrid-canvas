@@ -231,13 +231,19 @@ test('resolveNodePortY() aligns macro multi-port Y with WidgetNode and ZONE F ca
   );
 });
 
-test('resolveNodePortY() falls back to DEFAULT_INPUT_PORTS when node.inputPorts is undefined', () => {
+test('resolveNodePortY() falls back to center when default ports are 0 and distributes explicit ports evenly', () => {
   const seed = createSeedBlueprint();
   const lore = seed.nodes['node-lore-north'];
-  assert.equal(lore.inputPorts, undefined, 'seed node-lore-north uses implicit default ports');
-  assert.equal(resolveNodePortY(lore, 'in-1', 'input'), lore.y + lore.height * (1 / 3));
-  assert.equal(resolveNodePortY(lore, 'in-2', 'input'), lore.y + lore.height * (2 / 3));
-  assert.equal(resolveNodePortY(lore, 'out-1', 'output'), lore.y + lore.height * 0.5);
+  assert.equal(lore.inputPorts, undefined, 'seed node-lore-north uses implicit default 0 ports');
+  assert.equal(resolveNodePortY(lore, 'in-1', 'input'), lore.y + lore.height * 0.5);
+  const withPorts = {
+    ...lore,
+    inputPorts: [{ id: 'in-1', label: '入口 1' }, { id: 'in-2', label: '入口 2' }],
+    outputPorts: [{ id: 'out-1', label: '出口 1' }],
+  };
+  assert.equal(resolveNodePortY(withPorts, 'in-1', 'input'), withPorts.y + withPorts.height * (1 / 3));
+  assert.equal(resolveNodePortY(withPorts, 'in-2', 'input'), withPorts.y + withPorts.height * (2 / 3));
+  assert.equal(resolveNodePortY(withPorts, 'out-1', 'output'), withPorts.y + withPorts.height * 0.5);
 });
 
 test('decideEdgeDoubleClickAction() preserves normal & Shift double-click for label edit, reserves Alt+double-click for control point insert', () => {
@@ -285,7 +291,10 @@ test('insertControlPoint() rejects non-finite points and resolveNodePortY() alig
   assert.deepEqual(insertControlPoint(base, 0, { x: 10, y: Number.POSITIVE_INFINITY }), base);
 
   const seed = createSeedBlueprint();
-  const lore = seed.nodes['node-lore-north'];
+  const lore = {
+    ...seed.nodes['node-lore-north'],
+    inputPorts: [{ id: 'in-1', label: '入口 1' }, { id: 'in-2', label: '入口 2' }],
+  };
   // Omitted targetHandle on a 2-port node matches React Flow's first port (1/3)
   assert.equal(resolveNodePortY(lore, undefined, 'input'), lore.y + lore.height * (1 / 3));
 });

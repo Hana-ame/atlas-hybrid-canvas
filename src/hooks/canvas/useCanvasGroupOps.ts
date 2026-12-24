@@ -12,6 +12,7 @@ import {
   saveGroupTemplates,
   type GroupTemplate,
 } from '../../core/templates/groupTemplates';
+import { mergeSelectedCards } from '../../core/editor/cardMergeOps';
 import type { BaseBlueprint, EffectiveBlueprintNode } from '../../core/types';
 import { canvasStore, canvasStoreActions, useCanvasStore } from '../../store/canvasStore';
 
@@ -271,6 +272,37 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     canvasStoreActions.setStatusLog(`已删除 ${parts.join('、')}`);
   }, [baseRef, effectiveNodesRef, pushHistory, rfNodesRef, selectedEdgeIds, setBase, setChunkSyncTick, setSelectedEdgeIds]);
 
+
+  const handleMergeSelectedCards = useCallback(() => {
+    if (selectedWidgetIds.length < 2) return;
+    const res = mergeSelectedCards({
+      selectedIds: selectedWidgetIds,
+      nodes: baseRef.current.nodes,
+      effectiveNodes: effectiveNodesRef.current,
+      edges: baseRef.current.edges,
+      selfCid,
+    });
+    if (!res) return;
+    pushHistory();
+    setBase((prev) => ({
+      ...prev,
+      version: prev.version + 1,
+      nodes: res.nextNodes,
+      edges: res.nextEdges,
+    }));
+    const removedSet = new Set(res.removedIds);
+    setRfNodes((prev) =>
+      prev.filter((n) => !removedSet.has(n.id)).map((n) => (n.selected ? { ...n, selected: false } : n))
+    );
+    canvasStoreActions.setInspectingNodeId(res.mergedNode.id);
+    canvasStoreActions.setMultiSelectMode(false);
+    setChunkSyncTick((t) => t + 1);
+    canvasStoreActions.setStatusLog(
+      `已合并 ${res.removedIds.length} 张卡片为「${res.mergedNode.title}」` +
+        (res.rewiredEdgeCount > 0 ? `（重连 ${res.rewiredEdgeCount} 条外部连线）` : '')
+    );
+  }, [baseRef, effectiveNodesRef, pushHistory, selectedWidgetIds, selfCid, setBase, setChunkSyncTick, setRfNodes]);
+
   return {
     groupTemplates,
     selectedWidgetIds,
@@ -280,6 +312,7 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     handleInstantiateGroupTemplate,
     handleDeleteGroupTemplate,
     handleDuplicateSelectedGroup,
+    handleMergeSelectedCards,
     handleDeleteSelectedGroup,
     deleteSelected,
   };

@@ -1,3 +1,9 @@
+import {
+  parseDotPath,
+  parseVarInputValue,
+  setNestedVarPath,
+  syncVarChangeToContents,
+} from '../../core/editor/blockVarSync';
 import { useCallback } from 'react';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
@@ -29,6 +35,31 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
       pushHistory();
     }
     commitInteractiveNodePatches({ [nodeId]: cleanPatch });
+    if (cleanPatch.defaultVars && typeof cleanPatch.defaultVars === 'object') {
+      const patchedKeys = Object.keys(cleanPatch.defaultVars);
+      if (patchedKeys.length > 0) {
+        setOverlay((prev) => {
+          const curRv = prev.runtimeVars[nodeId];
+          if (!curRv) return prev;
+          let changed = false;
+          const nextRv = { ...curRv };
+          for (const k of patchedKeys) {
+            if (k in nextRv) {
+              delete nextRv[k];
+              changed = true;
+            }
+          }
+          if (!changed) return prev;
+          const nextRuntimeVars = { ...prev.runtimeVars };
+          if (Object.keys(nextRv).length === 0) {
+            delete nextRuntimeVars[nodeId];
+          } else {
+            nextRuntimeVars[nodeId] = nextRv;
+          }
+          return { ...prev, runtimeVars: nextRuntimeVars };
+        });
+      }
+    }
     if (
       cleanPatch.x !== undefined ||
       cleanPatch.y !== undefined ||
@@ -121,18 +152,23 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
 
   const handleUpdateDefaultVar = useCallback((nodeId: string, key: string, rawVal: string) => {
     pushHistory();
-    let parsed: unknown = rawVal;
-    if (rawVal === 'true') parsed = true;
-    else if (rawVal === 'false') parsed = false;
-    else if (rawVal !== '' && Number.isFinite(Number(rawVal))) parsed = Number(rawVal);
+    const parsed = parseVarInputValue(rawVal);
+    const segs = parseDotPath(key);
+    const rootKey = segs[0] ?? key;
 
     const prevEntity = effectiveNodesRef.current[nodeId];
     const prevVars = prevEntity ? { ...prevEntity.effectiveVars } : {};
-    const nextEffectiveVars = { ...prevVars, [key]: parsed };
+    const nextEffectiveVars = segs.length > 0 ? setNestedVarPath(prevVars, segs, parsed) : { ...prevVars, [key]: parsed };
 
     setBase((prev) => {
       const cur = prev.nodes[nodeId];
       if (!cur) return prev;
+      const baseVars = cur.defaultVars || {};
+      const updatedVars = segs.length > 0 ? setNestedVarPath(baseVars, segs, parsed) : { ...baseVars, [key]: parsed };
+      const curContents = Array.isArray(updatedVars.contents) ? updatedVars.contents : null;
+      const syncedVars = curContents
+        ? { ...updatedVars, contents: syncVarChangeToContents(curContents, updatedVars, rootKey) }
+        : updatedVars;
       return {
         ...prev,
         version: prev.version + 1,
@@ -140,7 +176,7 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
           ...prev.nodes,
           [nodeId]: {
             ...cur,
-            defaultVars: { ...cur.defaultVars, [key]: parsed },
+            defaultVars: syncedVars,
             rev: cur.rev + 1,
             cid: SELF_CID,
           },
@@ -150,11 +186,12 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
     setOverlay((prev) => {
       const curRv = prev.runtimeVars[nodeId];
       if (!curRv) return prev;
+      const updatedRv = segs.length > 0 ? setNestedVarPath(curRv, segs, parsed) : { ...curRv, [key]: parsed };
       return {
         ...prev,
         runtimeVars: {
           ...prev.runtimeVars,
-          [nodeId]: { ...curRv, [key]: parsed },
+          [nodeId]: updatedRv,
         },
       };
     });

@@ -5,6 +5,7 @@
 import { useCallback, type MutableRefObject } from 'react';
 import { isSafeImageUrl } from '../../core/media/mediaHelper';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
+import { findAutoRunButtonsForIncomingEdges, groupOutgoingEdgesByTarget } from '../../core/graph/autoRunButtons';
 import type {
   EdgeSnapshot,
   PeerWidgetSnapshot,
@@ -47,7 +48,8 @@ export function useWidgetButtonRunner(
     setStatusLog,
   } = ctx;
 
-  const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec) => {
+  const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec, cascadeDepth = 0) => {
+    if (cascadeDepth > 4) return;
     const entity = effectiveNodesRef.current[nodeId];
     if (!entity) return;
     const caps = getClientAuthCapabilities();
@@ -182,6 +184,17 @@ export function useWidgetButtonRunner(
           fanoutTasks.push(
             executeUnifiedWidgetScriptRef.current(dstId, { kind: 'render' }, undefined, 1, freshOverrides)
           );
+        }
+        // 按钮级自动运行 onchange：按出站连线端口级联触发下游订阅了对应入点的按钮
+        if (cascadeDepth < 4) {
+          const outgoingByTarget = groupOutgoingEdgesByTarget(edgesRef.current, nodeId);
+          for (const [dstId, incomingEdges] of outgoingByTarget.entries()) {
+            const dstNode = effectiveNodesRef.current[dstId];
+            const autoButtons = findAutoRunButtonsForIncomingEdges(dstNode, incomingEdges);
+            for (const autoBtn of autoButtons) {
+              fanoutTasks.push(handleRunButton(dstId, autoBtn, cascadeDepth + 1));
+            }
+          }
         }
         if (fanoutTasks.length > 0) {
           await Promise.all(fanoutTasks);

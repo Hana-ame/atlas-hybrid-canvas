@@ -7,14 +7,9 @@ import type { EdgeControlPoint, NodePortSpec } from '../types';
 export const MAX_EDGE_CONTROL_POINTS = 12;
 export const CONTROL_POINT_DRAG_THRESHOLD_PX = 4;
 
-export const DEFAULT_INPUT_PORTS: NodePortSpec[] = [
-  { id: 'in-1', label: '入口 1' },
-  { id: 'in-2', label: '入口 2' },
-];
+export const DEFAULT_INPUT_PORTS: NodePortSpec[] = [];
 
-export const DEFAULT_OUTPUT_PORTS: NodePortSpec[] = [
-  { id: 'out-1', label: '出口 1' },
-];
+export const DEFAULT_OUTPUT_PORTS: NodePortSpec[] = [];
 
 export function sanitizeControlPoints(raw: unknown): EdgeControlPoint[] {
   if (!Array.isArray(raw)) return [];

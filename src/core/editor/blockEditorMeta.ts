@@ -50,7 +50,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     type: 'text',
     label: '文字',
     category: 'basic',
-    createDefault: (stamp) => ({ type: 'text', id: `text-${stamp}`, text: '新内容' }),
+    createDefault: () => ({ type: 'text', text: '新内容' }),
     summarize: (b) => String(b.text ?? '').trim().slice(0, 24) || '空文本',
     fields: [
       { key: 'text', label: '文本内容', control: 'textarea', rows: 3, placeholder: '输入内容，支持 {{var}} 模板' },
@@ -284,7 +284,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
       useProxy: true,
       enabled: false,
     }),
-    summarize: (b) => `${String(b.method || 'GET')} ${String(b.url || '')}`.trim().slice(0, 24),
+    summarize: (b) => (b.url ? `${String(b.method || 'GET')} ${String(b.url)}` : `接口轮询 · ${String(b.method || 'GET')}`).trim().slice(0, 24),
     fields: [
       { key: 'url', label: '请求地址', control: 'text', placeholder: 'https://... 或 /api/...' },
       {

@@ -1,8 +1,9 @@
-import { BookmarkPlus, Copy, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, Combine, Copy, Trash2, X } from 'lucide-react';
 
 export interface CanvasMultiSelectBarProps {
   multiSelectMode: boolean;
   selectedCount: number;
+  onMergeSelectedCards?: () => void;
   onSaveGroupTemplate: () => void;
   onDuplicateSelectedGroup: () => void;
   onDeleteSelectedGroup: () => void;
@@ -12,6 +13,7 @@ export interface CanvasMultiSelectBarProps {
 export function CanvasMultiSelectBar({
   multiSelectMode,
   selectedCount,
+  onMergeSelectedCards,
   onSaveGroupTemplate,
   onDuplicateSelectedGroup,
   onDeleteSelectedGroup,
@@ -24,6 +26,17 @@ export function CanvasMultiSelectBar({
       <span className="mr-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
         {selectedCount > 0 ? `已选 ${selectedCount} 个组件` : '框选模式：左键拖框 · 右键(长按)退出'}
       </span>
+      {onMergeSelectedCards && (
+        <button
+          type="button"
+          disabled={selectedCount < 2}
+          onClick={onMergeSelectedCards}
+          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Combine className="h-3.5 w-3.5" />
+          合并卡片
+        </button>
+      )}
       <button
         type="button"
         disabled={selectedCount === 0}

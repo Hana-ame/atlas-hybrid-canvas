@@ -7,7 +7,7 @@
  */
 
 import { useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
-import type { GhostDiffPayload, OfflineReconcilePlan, RoomPath, WorkspaceProjectionView } from '../core/types';
+import type { GhostDiffPayload, OfflineReconcilePlan, RoomPath } from '../core/types';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../core/sync/roomPath';
 import { getClientAuthCapabilities, type ClientAuthCapabilities } from '../core/runtime/runtimeConfig';
 
@@ -48,7 +48,6 @@ export interface CanvasStoreState {
   busyButtonKey: string | null;
   statusLog: string;
   // v158 多视图投影与智能体幽灵预览状态
-  workspaceView: WorkspaceProjectionView;
   ghostDiff: GhostDiffPayload | null;
   // v161 离线草稿重连冲突人工确认计划
   offlineConflictPlan: OfflineReconcilePlan | null;
@@ -96,7 +95,6 @@ function defaultCanvasStoreState(): CanvasStoreState {
     widgetHistoryNodeId: null,
     busyButtonKey: null,
     statusLog: '',
-    workspaceView: 'canvas',
     ghostDiff: null,
     offlineConflictPlan: null,
   };
@@ -227,7 +225,6 @@ export const canvasStoreActions = {
   setBusyButtonKey: createCanvasFieldSetter('busyButtonKey'),
   setStatusLog: createCanvasFieldSetter('statusLog'),
   setSelectedNodeId: createCanvasFieldSetter('selectedNodeId'),
-  setWorkspaceView: createCanvasFieldSetter('workspaceView'),
   setGhostDiff: createCanvasFieldSetter('ghostDiff'),
 };
 

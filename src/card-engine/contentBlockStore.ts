@@ -11,6 +11,7 @@
  */
 import type { ReactNode } from 'react';
 import type { AnyContentBlock } from '../core/types';
+import { resolveBlockWithNodeVars } from '../core/editor/blockVarSync';
 import type { BlockRenderer, ContentBlockRenderContext } from './blocks/blockContext';
 import {
   BUILTIN_BLOCK_EDITOR_METAS,
@@ -147,6 +148,7 @@ export function subscribeContentBlocks(listener: () => void): () => void {
 /** 统一分发声明式控件渲染（全部由 Cordis 动态注册表提供，未知类型静默跳过）。 */
 export function renderContentBlock(block: AnyContentBlock, ctx: ContentBlockRenderContext): ReactNode {
   if (!block || typeof block !== 'object') return null;
-  const renderer = getRegisteredContentBlock(block.type);
-  return renderer ? renderer(block, ctx) : null;
+  const resolved = resolveBlockWithNodeVars(block, ctx.entity.effectiveVars);
+  const renderer = getRegisteredContentBlock(resolved.type);
+  return renderer ? renderer(resolved, ctx) : null;
 }

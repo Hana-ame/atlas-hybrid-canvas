@@ -184,13 +184,9 @@ test('computeBlueprintGhostDiff calculates added, updated, removed nodes and edg
   assert.equal(diff.pendingOps?.length, 4);
 });
 
-test('canvasStore manages workspaceView and ghostDiff transitions cleanly', () => {
+test('canvasStore manages ghostDiff transitions cleanly', () => {
   const store = createCanvasStore();
-  assert.equal(store.getState().workspaceView, 'canvas');
   assert.equal(store.getState().ghostDiff, null);
-
-  store.setState({ workspaceView: 'kanban' });
-  assert.equal(store.getState().workspaceView, 'kanban');
 
   store.setState({
     ghostDiff: {
