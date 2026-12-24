@@ -212,13 +212,17 @@ function HybridCanvasWorkspace() {
     setInspectingNodeId: storeAct.setInspectingNodeId, setChunkSyncTick, setStatusLog: storeAct.setStatusLog,
   });
 
+  const persistCurrentBlueprint = useCallback((nodeId: string) => {
+    persistToBackendRef.current(nodeId);
+  }, []);
+
   const canvasCtx: CanvasHookCtx = {
     SELF_CID, allTemplates, appendNodeLogs: ui.appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef,
     instantiateTemplateAt, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, rf, rfStore, roomStatusRef,
     setBase, setBusyButtonKey: storeAct.setBusyButtonKey, setChunkSyncTick, setCustomTemplates,
     setInspectingNodeId: storeAct.setInspectingNodeId, setOverlay, setScriptLogsByNode: ui.setScriptLogsByNode,
     setStatusLog: storeAct.setStatusLog, setTemplateDrawerOpen: storeAct.setTemplateDrawerOpen,
-    persistCurrentBlueprint: (nodeId: string) => persistToBackendRef.current(nodeId),
+    persistCurrentBlueprint,
     textEditHistoryTimerRef, threeRingBounds, validateConnectionByWidgetsRef,
   };
   const { handleCreateTemplateCenter, handleDragOver, handleDrop } = useCanvasDragDrop(canvasCtx);

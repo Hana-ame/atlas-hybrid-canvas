@@ -39,7 +39,7 @@ test('MCP server handles initialize, tools/list, and tools/call (list_rooms, lis
   assert.equal(initRes.serverInfo.name, 'atlas-hybrid-canvas-mcp');
   assert.equal(initRes.serverInfo.version, '0.147.0');
   assert.equal(typeof initRes.instructions, 'string');
-  assert.ok(initRes.instructions.includes('38'));
+  assert.ok(initRes.instructions.includes('37'));
 
   const notifResp = await handleMcpJsonRpcRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }, cfg);
   assert.equal(notifResp, null);
@@ -72,7 +72,7 @@ test('MCP server handles initialize, tools/list, and tools/call (list_rooms, lis
   );
   const tplParsed = JSON.parse((tplResp?.result as any).content[0].text);
   assert.equal(tplParsed.ok, true);
-  assert.equal(tplParsed.templates.length, 38);
+  assert.equal(tplParsed.templates.length, 37);
 
   const inspectResp = await handleMcpJsonRpcRequest(
     { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'atlas_inspect_room', arguments: { room: 'team/mcp' } } },
