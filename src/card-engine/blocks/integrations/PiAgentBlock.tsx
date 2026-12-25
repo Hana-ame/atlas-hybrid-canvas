@@ -117,6 +117,10 @@ function PiAgentBlockInner({
   const outputRef = useRef(fullOutput);
   outputRef.current = fullOutput;
   const lastUpstreamRef = useRef(upstreamInput);
+  // 父组件每次重渲染都会传入新的 onRunResult 闭包；放进 ref，避免
+  // commitResult → applyPiEvent → ensureAdminStream → SSE 订阅 effect 随父渲染反复退订重订。
+  const onRunResultRef = useRef(onRunResult);
+  onRunResultRef.current = onRunResult;
 
   useEffect(() => {
     setBaseDraft(baseUrl);
@@ -194,9 +198,9 @@ function PiAgentBlockInner({
       setStatusText(status);
       setErrorText(error);
       emitCanvasEvent('agent/status', { nodeId, status });
-      onRunResult({ status, output: safeOutput, updatedAt, error });
+      onRunResultRef.current({ status, output: safeOutput, updatedAt, error });
     },
-    [nodeId, onRunResult]
+    [nodeId]
   );
 
   const handleInstallPiViaElyfn = useCallback(async () => {

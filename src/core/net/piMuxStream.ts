@@ -33,7 +33,8 @@ interface ChannelState {
   key: string;
   baseUrl: string;
   adminKey: string;
-  lastSeq: number;
+  /** 最近一次实时收到的 SSE 全局序号；null 表示尚未收到实时事件（首次连接跳过历史重放）。 */
+  lastSeq: number | null;
   abortController: AbortController | null;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   connecting: boolean;
@@ -44,6 +45,10 @@ interface ChannelState {
 }
 
 const channels = new Map<string, ChannelState>();
+/** 退订导致 channel 被删除后仍保留游标，避免同一页面内重订把 afterSeq 归零重放历史事件。 */
+const lastSeqByChannelKey = new Map<string, number>();
+/** 服务端 /pi/admin/events/stream 首次连接用于跳过历史重放的哨兵游标（大于任何实际全局 seq）。 */
+export const PI_MUX_SKIP_HISTORY_SEQ = 2_147_483_647;
 const BASE_RECONNECT_MS = 2000;
 const MAX_RECONNECT_MS = 30_000;
 
@@ -146,9 +151,10 @@ async function startChannelLoop(ch: ChannelState): Promise<void> {
 
   try {
     const prefix = ch.baseUrl.trim().replace(/\/+$/, '');
-    const url = `${prefix}/pi/admin/events/stream?afterSeq=${ch.lastSeq}`;
+    const afterSeq = ch.lastSeq === null ? PI_MUX_SKIP_HISTORY_SEQ : ch.lastSeq;
+    const url = `${prefix}/pi/admin/events/stream?afterSeq=${afterSeq}`;
     const headers: Record<string, string> = {
-      'Last-Event-ID': String(ch.lastSeq),
+      'Last-Event-ID': String(afterSeq),
     };
     if (ch.adminKey) {
       headers['X-Pi-Admin-Key'] = ch.adminKey;
@@ -182,7 +188,10 @@ async function startChannelLoop(ch: ChannelState): Promise<void> {
         buffer,
         currentEvent,
         (eventName, dataStr, id) => {
-          if (id !== null && id > ch.lastSeq) ch.lastSeq = id;
+          if (id !== null && (ch.lastSeq === null || id > ch.lastSeq)) {
+            ch.lastSeq = id;
+            lastSeqByChannelKey.set(ch.key, id);
+          }
           if (eventName !== 'mux_event') return;
           try {
             const env = JSON.parse(dataStr) as PiMuxEnvelope;
@@ -246,7 +255,7 @@ export function subscribePiMux(
       key: chKey,
       baseUrl: prefix,
       adminKey: trimmedKey,
-      lastSeq: 0,
+      lastSeq: lastSeqByChannelKey.get(chKey) ?? null,
       abortController: null,
       reconnectTimer: null,
       connecting: false,
