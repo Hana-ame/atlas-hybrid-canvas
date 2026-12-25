@@ -317,6 +317,18 @@ test('Worker sandbox executes ZONE H e.g. widgets (tab switch, onChange, onValid
   assert.equal(onChangeRes.ok, true, String(onChangeRes.error || ''));
   assert.equal((onChangeRes.updatedVars as Record<string, unknown>).sum, 45);
 
+  // all-in-one 滑动试跑：onChange 回调首参是变化后的值，而不是 { value } 包装对象
+  const sliderChanged = await runWorkerBootstrapInNode({
+    code: egAll.script,
+    initialVars: { ...egAll.defaultVars, demoSlider: 85 },
+    selfEntity: { id: egAll.id, title: egAll.title, label: egAll.title, body: '', x: egAll.x, y: egAll.y, width: egAll.width, height: egAll.height, color: egAll.color, vars: { ...egAll.defaultVars, demoSlider: 85 } },
+    peers: {},
+    edges: [],
+    trigger: { kind: 'varsChanged', changedKeys: ['demoSlider'], prevVars: { ...egAll.defaultVars, demoSlider: 60 } },
+  });
+  assert.equal(sliderChanged.ok, true, String(sliderChanged.error || ''));
+  assert.equal((sliderChanged.updatedVars as Record<string, unknown>).demoStatus, 'onChange("demoSlider") -> 85%');
+
   const edgeSendRes = await runWorkerBootstrapInNode({
     code: `on('sendEdge', () => { const edge = (vars.output || [])[0]; if (!edge) return; edge.msg = { ok: 1 }; edge.flag = true; edge.dashed = true; });`,
     initialVars: {},

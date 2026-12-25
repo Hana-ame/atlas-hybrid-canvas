@@ -133,6 +133,7 @@ export function useWidgetButtonRunner(
           setStatusLog(`沙箱拦截/报错：${res.error}`);
           return;
         }
+        const outcomeLog = buildButtonOutcomeLog(liveVars, res.updatedVars);
         if (res.logs.length > 0) {
           appendNodeLogs(
             nodeId,
@@ -141,7 +142,7 @@ export function useWidgetButtonRunner(
           );
         } else {
           appendNodeLogs(nodeId, `btn:${btn.label}`, [
-            { level: 'log', message: buildButtonOutcomeLog(liveVars, res.updatedVars) },
+            { level: 'log', message: outcomeLog },
           ]);
         }
         setOverlay((prev) => {
@@ -186,7 +187,8 @@ export function useWidgetButtonRunner(
         if (fanoutTasks.length > 0) {
           await Promise.all(fanoutTasks);
         }
-        setStatusLog(res.logs.length > 0 ? `输出：${res.logs.join(' | ')}` : `已更新本地 vars (${entity.title})`);
+        const compactOutcome = outcomeLog.length > 180 ? `${outcomeLog.slice(0, 180)}…` : outcomeLog;
+        setStatusLog(res.logs.length > 0 ? `输出：${res.logs.join(' | ')}` : compactOutcome);
       } else if (btn.actionType === 'proxy_http' && btn.proxyUrl) {
         const data = await executeHttpButtonAction(btn);
         const outcome = data.ok

@@ -185,8 +185,8 @@ onSubmit('egInput', (val) => {
   vars.demoStatus = 'onSubmit("egInput") 收到：' + txt + ' @ ' + lib.now();
   log('egInput submit:', txt);
 });
-onChange('demoSlider', (info) => {
-  vars.demoStatus = 'onChange("demoSlider") -> ' + info.value + '%';
+onChange('demoSlider', (nextVal) => {
+  vars.demoStatus = 'onChange("demoSlider") -> ' + nextVal + '%';
 });`;
 
 export const USAGE_CHEATSHEET_DEFAULT_VARS: Record<string, unknown> = {
