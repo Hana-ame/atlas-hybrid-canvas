@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 import type { EffectiveBlueprintNode, ScriptConsoleEntry } from '../../core/types';
 
 interface NodeAdvancedSectionProps {
@@ -17,6 +17,7 @@ interface NodeAdvancedSectionProps {
 export function NodeAdvancedSection({
   node,
   scriptLogs,
+  onRunScriptRefresh,
   onClearScriptLogs,
 }: NodeAdvancedSectionProps) {
   const [logFilter, setLogFilter] = useState<'all' | 'error'>('all');
@@ -29,6 +30,17 @@ export function NodeAdvancedSection({
         <div className="mb-2 flex items-center justify-between">
           <span className="font-semibold text-slate-800 dark:text-slate-100">运行日志 ({filteredLogs.length})</span>
           <div className="flex items-center gap-1.5">
+            {onRunScriptRefresh && node.script && (
+              <button
+                type="button"
+                onClick={() => onRunScriptRefresh(node.id)}
+                className="rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-950/50"
+                title="重新执行控件脚本并刷新"
+                aria-label="刷新控件脚本"
+              >
+                <RefreshCw className="h-3 w-3" />
+              </button>
+            )}
             <div className="inline-flex overflow-hidden rounded border border-slate-300 dark:border-slate-700 text-[10px]">
               <button
                 type="button"

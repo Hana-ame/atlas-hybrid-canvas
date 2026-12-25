@@ -133,8 +133,8 @@ export function useWorkspaceBindings(p: UseWorkspaceBindingsParams) {
         });
       },
       onOpenRoomsDirectory: () => {
-        canvasStoreActions.setRoomName('rooms');
-        canvasStoreActions.setStatusLog('已切换到房间目录 (/room/rooms)');
+        canvasStoreActions.setRoomModalOpen(true);
+        canvasStoreActions.setStatusLog('已打开房间目录（房间列表 & 多人协同）');
       },
       onOpenRoomModal: () => canvasStoreActions.setRoomModalOpen(true),
       onOpenSaveModal: () => { setSaveKeyError(null); canvasStoreActions.setSaveModalOpen(true); },

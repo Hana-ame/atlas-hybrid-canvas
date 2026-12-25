@@ -5,12 +5,13 @@
  */
 
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Copy, History, Lock, Pin, PinOff, Settings2, Trash2, Unlock } from 'lucide-react';
+import { Copy, Globe, History, Loader2, Lock, Pin, PinOff, Play, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { WidgetHistoryPopover } from '../components/WidgetHistoryPopover';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
 import { getContentBlockRegistryVersion, isImmersiveContentBlock, renderContentBlock, subscribeContentBlocks } from './contentBlockRegistry';
 import { getActiveCanvasNodeActions } from '../core/runtime/canvasNodeActions';
+import { VARIANT_CLASSES } from './blocks/blockContext';
 import { getBuiltinBlockEditorMeta } from '../core/editor/blockEditorMeta';
 import type { AnyContentBlock, ContentFlowItem } from '../core/types';
 import type { WidgetNodeData } from '../core/widgetNodeTypes';
@@ -101,6 +102,44 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
       actions: nodeActions,
     });
 
+  // 兼容旧版蓝图与纯正文卡片：vars.contents 未定义时，buttons[] 仍需在卡片主体内渲染并可执行
+  const renderLegacyButtons = () => {
+    const buttons = Array.isArray(entity.buttons) ? entity.buttons : [];
+    if (buttons.length === 0) return null;
+    return (
+      <div className="nodrag nopan flex flex-wrap items-center gap-1.5">
+        {buttons.map((btn) => {
+          const isBusy = busyButtonKey === `${entity.id}:${btn.id}`;
+          const cls = VARIANT_CLASSES[btn.variant ?? 'primary'] ?? VARIANT_CLASSES.primary;
+          return (
+            <button
+              key={btn.id}
+              type="button"
+              disabled={!canZoneRun || isBusy}
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (canZoneRun) void onRunButton(entity.id, btn);
+              }}
+              title={btn.actionType === 'proxy_http' ? `HTTP ${btn.proxyMethod ?? 'GET'} ${btn.proxyUrl ?? ''}` : undefined}
+              className={`nodrag nopan inline-flex items-center justify-center gap-1 rounded px-2 py-1.5 text-xs font-medium transition disabled:opacity-50 ${cls}`}
+            >
+              {isBusy ? (
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+              ) : btn.actionType === 'proxy_http' ? (
+                <Globe className="h-3 w-3 shrink-0" />
+              ) : (
+                <Play className="h-3 w-3 shrink-0" />
+              )}
+              <span className="truncate">{btn.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   const QUICK_ADD_TYPES = ['text', 'button', 'input', 'slider', 'pad2d'] as const;
   const renderQuickAddStrip = (compact: boolean) => (
     <div
@@ -181,7 +220,7 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
         {/* 平时右上角固定保留 History 与 Lock 两个常驻按钮；z-[25] 高于缩放角点热区(z-20) */}
         <div className="nodrag nopan relative z-[25] flex shrink-0 items-center gap-0.5">
           <div
-            className={`absolute right-12 mr-6 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 bg-gradient-to-r from-transparent via-white via-20% to-white dark:via-slate-900 dark:to-slate-900 pl-3 pr-0.5 transition-opacity ${
+            className={`absolute right-full mr-1 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 bg-gradient-to-r from-transparent via-white via-20% to-white dark:via-slate-900 dark:to-slate-900 pl-3 pr-0.5 transition-opacity ${
               selected
                 ? 'pointer-events-auto opacity-100'
                 : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
@@ -309,6 +348,7 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
                   renderLeafBlock(item, idx, false)
                 )
               )}
+              {renderLegacyButtons()}
             </div>
           </CanvasErrorBoundary>
         ) : (
@@ -378,6 +418,7 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
               ) : null}
             </div>
 
+            {renderLegacyButtons()}
             </>
         )}
       </div>

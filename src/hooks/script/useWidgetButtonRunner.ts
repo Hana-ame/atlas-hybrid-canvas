@@ -12,6 +12,7 @@ import type {
 } from '../../core/scriptSandbox';
 import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
 import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
+import { executeHttpButtonAction } from '../../core/net/httpButton';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import type { BlueprintEdge, EffectiveBlueprintNode, WidgetButtonSpec } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
@@ -24,6 +25,38 @@ export type ExecuteUnifiedWidgetScriptFn = (
   peerOverrides?: Record<string, Partial<PeerWidgetSnapshot>>,
   edgesOverride?: Record<string, BlueprintEdge>
 ) => Promise<void>;
+
+function stringifyLogValue(value: unknown): string {
+  try {
+    const text = JSON.stringify(value);
+    return text === undefined ? String(value) : text;
+  } catch {
+    return String(value);
+  }
+}
+
+/** 按钮没有自行输出日志时，用真实返回值或相对运行前的变量变更作为日志内容。 */
+function buildButtonOutcomeLog(
+  beforeVars: Record<string, unknown> | undefined,
+  updatedVars: Record<string, unknown> | undefined
+): string {
+  if (updatedVars && Object.prototype.hasOwnProperty.call(updatedVars, 'fnResult')) {
+    return `返回：${stringifyLogValue(updatedVars.fnResult)}`;
+  }
+  const changed: Record<string, unknown> = {};
+  const keys = new Set([
+    ...Object.keys(beforeVars ?? {}),
+    ...Object.keys(updatedVars ?? {}),
+  ]);
+  for (const key of keys) {
+    if (key === 'fnResult') continue;
+    const beforeText = stringifyLogValue(beforeVars?.[key]);
+    const afterText = stringifyLogValue(updatedVars?.[key]);
+    if (beforeText !== afterText) changed[key] = updatedVars?.[key];
+  }
+  if (Object.keys(changed).length > 0) return `变更：${stringifyLogValue(changed)}`;
+  return `变量：${stringifyLogValue(updatedVars ?? {})}`;
+}
 
 export function useWidgetButtonRunner(
   ctx: CanvasScriptExecutionCtx,
@@ -69,14 +102,15 @@ export function useWidgetButtonRunner(
         setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
         return;
       }
-      if (btn.actionType === 'script' && btn.fnPath) {
+      if (btn.actionType === 'script' && (btn.code || btn.fnPath)) {
         const peers = buildPeerSnapshots(effectiveNodesRef.current);
         const edgesSnap = buildEdgeSnapshots(edgesRef.current);
+        const liveVars = overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
         const res = await runUnifiedScript({
-          code: '',
+          code: btn.code ?? '',
           fnPath: btn.fnPath,
           nodeId,
-          vars: entity.effectiveVars,
+          vars: liveVars,
           selfEntity: peers[nodeId],
           peers,
           edges: edgesSnap,
@@ -95,6 +129,10 @@ export function useWidgetButtonRunner(
             `btn:${btn.label}`,
             res.logs.map((m) => ({ level: 'log' as const, message: m }))
           );
+        } else {
+          appendNodeLogs(nodeId, `btn:${btn.label}`, [
+            { level: 'log', message: buildButtonOutcomeLog(liveVars, res.updatedVars) },
+          ]);
         }
         setOverlay((prev) => {
           const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
@@ -139,6 +177,30 @@ export function useWidgetButtonRunner(
           await Promise.all(fanoutTasks);
         }
         setStatusLog(res.logs.length > 0 ? `输出：${res.logs.join(' | ')}` : `已更新本地 vars (${entity.title})`);
+      } else if (btn.actionType === 'proxy_http' && btn.proxyUrl) {
+        const data = await executeHttpButtonAction(btn);
+        const outcome = data.ok
+          ? {
+              lastHttpStatus: data.status ?? 200,
+              ...(data.responseBody !== undefined ? { lastHttpResponse: data.responseBody } : {}),
+            }
+          : { lastHttpStatus: data.error ?? 'error' };
+        setOverlay((prev) => ({
+          ...prev,
+          runtimeVars: {
+            ...prev.runtimeVars,
+            [nodeId]: {
+              ...(prev.runtimeVars[nodeId] ?? entity.effectiveVars ?? {}),
+              ...outcome,
+            },
+          },
+        }));
+        const route = data.usedProxy ? '服务端代理' : '直连';
+        const message = data.ok
+          ? `${route}请求成功 (HTTP ${data.status})，返回：${stringifyLogValue(data.responseBody)}`
+          : `${route}请求失败：${data.error}`;
+        appendNodeLogs(nodeId, `btn:${btn.label}`, [{ level: data.ok ? 'log' : 'error', message }]);
+        setStatusLog(message);
       }
     } finally {
       runningButtonKeysRef.current.delete(key);

@@ -57,6 +57,38 @@ export function resolveNativeFnEndpoint(fnPath: unknown): string | null {
   return `/fn/${parts[0]}/${parts[1]}`;
 }
 
+/**
+ * `fnResult` 是上一次 /fn 返回结果的派生展示字段，不作为下一次请求的输入回传。
+ * 回声类函数（例如 smoke）会把入参原样放进 result 返回；若继续携带旧 fnResult，
+ * 每点一次都会把上一份结果整份嵌进新结果，请求体迅速膨胀超过 pi-runner 的 256KB 上限。
+ */
+function stripDerivedFnResultVars(vars: Record<string, unknown>): Record<string, unknown> {
+  if (!vars || typeof vars !== 'object' || !Object.prototype.hasOwnProperty.call(vars, 'fnResult')) {
+    return vars;
+  }
+  const { fnResult: _fnResult, ...rest } = vars;
+  return rest;
+}
+
+function stripDerivedFnResultEntity(
+  entity: PeerWidgetSnapshot | undefined
+): PeerWidgetSnapshot | undefined {
+  if (!entity?.vars || !Object.prototype.hasOwnProperty.call(entity.vars, 'fnResult')) return entity;
+  return { ...entity, vars: stripDerivedFnResultVars(entity.vars) };
+}
+
+/** 清理返回结果里可能夹带的旧 fnResult，避免回声结果形成递归嵌套。 */
+function stripNestedFnResult(value: unknown, depth = 0): unknown {
+  if (depth > 20 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => stripNestedFnResult(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'fnResult') continue;
+    out[key] = stripNestedFnResult(item, depth + 1);
+  }
+  return out;
+}
+
 function normalizeFnResponse(
   resp: Response,
   data: unknown,
@@ -75,7 +107,7 @@ function normalizeFnResponse(
   const nextVars = safeUpdatedVars
     ? { ...fallbackVars, ...safeUpdatedVars }
     : payload.result !== undefined
-      ? { ...fallbackVars, fnResult: payload.result }
+      ? { ...fallbackVars, fnResult: stripNestedFnResult(payload.result) }
       : fallbackVars;
   return {
     ok: Boolean(resp.ok && payload.ok !== false),
@@ -124,15 +156,17 @@ function buildSingleCardPayload(params: {
   edges: EdgeSnapshot[];
   trigger?: ScriptTriggerEvent;
 }): {
+  vars: Record<string, unknown>;
   selfEntity: PeerWidgetSnapshot | undefined;
   peers: Record<string, PeerWidgetSnapshot>;
   edges: EdgeSnapshot[];
 } {
-  const selfEntity = params.selfEntity;
+  const vars = stripDerivedFnResultVars(params.vars);
+  const selfEntity = stripDerivedFnResultEntity(params.selfEntity);
   const selfId = selfEntity?.id ?? params.nodeId;
   const peers: Record<string, PeerWidgetSnapshot> = selfEntity ? { [selfId]: selfEntity } : {};
   const edges = params.edges.filter((e) => e.source === selfId || e.target === selfId);
-  return { selfEntity, peers, edges };
+  return { vars, selfEntity, peers, edges };
 }
 
 export async function runWidgetFnOnPiRunner(params: {
@@ -152,12 +186,12 @@ export async function runWidgetFnOnPiRunner(params: {
     {
       nodeId: params.nodeId,
       trigger: params.trigger,
-      vars: params.vars,
+      vars: single.vars,
       selfEntity: single.selfEntity,
       peers: single.peers,
       edges: single.edges,
     },
-    params.vars
+    single.vars
   );
   return result;
 }
@@ -250,7 +284,7 @@ export async function runUnifiedScript(params: {
   const payload = {
     nodeId: params.nodeId,
     code: params.code,
-    initialVars: params.vars,
+    initialVars: single.vars,
     selfEntity: single.selfEntity,
     peers: single.peers,
     edges: single.edges,
@@ -263,14 +297,14 @@ export async function runUnifiedScript(params: {
     deployedUnifiedFnHashes.set(endpointBase, sourceHash);
   }
 
-  let { result, status } = await postToFnEndpoint(endpointBase, payload, params.vars);
+  let { result, status } = await postToFnEndpoint(endpointBase, payload, single.vars);
   if (!result && status === 404) {
     // pi-runner 重启或函数被清理：重新部署后重试一次
     deployedUnifiedFnHashes.delete(endpointBase);
     const redeployed = await deployUnifiedFnSource(endpointBase, source);
     if (!redeployed.ok) return emptyResult(params.vars, redeployed.error || '控件脚本部署失败');
     deployedUnifiedFnHashes.set(endpointBase, sourceHash);
-    ({ result } = await postToFnEndpoint(endpointBase, payload, params.vars));
+    ({ result } = await postToFnEndpoint(endpointBase, payload, single.vars));
   }
   return result ?? emptyResult(params.vars, 'pi-runner /fn 执行失败或不可达');
 }

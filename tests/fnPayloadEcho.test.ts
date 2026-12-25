@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runWidgetFnOnPiRunner } from '../src/core/runtime/backendScriptClient.ts';
+import type { PeerWidgetSnapshot } from '../src/core/runtime/scriptSandboxTypes.ts';
+
+function makeEntity(id: string, vars: Record<string, unknown>): PeerWidgetSnapshot {
+  return { id, title: '测试卡片', label: '测试', body: '', x: 0, y: 0, width: 200, height: 120, color: '#000', vars };
+}
+
+test('回声类 /fn 连续点击时请求体不因旧 fnResult 递归嵌套而膨胀', async () => {
+  const originalFetch = globalThis.fetch;
+  const bodySizes: number[] = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const raw = String(init?.body ?? '');
+    bodySizes.push(raw.length);
+    const parsed = JSON.parse(raw);
+    // 与 atlas-canvas/smoke.js 相同：把整个入参原样作为 result 返回
+    return new Response(JSON.stringify({ ok: true, result: parsed }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    let vars: Record<string, unknown> = {
+      value: 1,
+      contents: [{ type: 'text', text: '卡片内容' }],
+    };
+    let entity = makeEntity('node-test', vars);
+
+    for (let i = 0; i < 8; i++) {
+      const res = await runWidgetFnOnPiRunner({
+        fnPath: '/fn/atlas-canvas/smoke',
+        nodeId: 'node-test',
+        vars,
+        selfEntity: entity,
+        peers: { 'node-test': entity },
+        edges: [],
+      });
+      assert.equal(res?.ok, true);
+      vars = res!.updatedVars;
+      entity = makeEntity('node-test', vars);
+    }
+
+    assert.equal(bodySizes.length, 8);
+    const firstSize = bodySizes[0];
+    for (const size of bodySizes) {
+      assert.ok(
+        size < firstSize * 2,
+        `请求体应保持稳定，首份 ${firstSize} 字节，实际出现 ${size} 字节`
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('发送前剔除旧 fnResult，返回结果再次回显也不会把它带回本地变量', async () => {
+  const originalFetch = globalThis.fetch;
+  const capturedBodies: Array<Record<string, any>> = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const parsed = JSON.parse(String(init?.body ?? '{}'));
+    capturedBodies.push(parsed);
+    return new Response(JSON.stringify({ ok: true, result: parsed }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const staleLike = { nested: 'x'.repeat(400_000) };
+    const vars = { value: 1, fnResult: staleLike };
+    const entity = makeEntity('node-test', vars);
+    const res = await runWidgetFnOnPiRunner({
+      fnPath: '/fn/atlas-canvas/smoke',
+      nodeId: 'node-test',
+      vars,
+      selfEntity: entity,
+      peers: { 'node-test': entity },
+      edges: [],
+    });
+
+    assert.equal(res?.ok, true);
+    const body = capturedBodies[0];
+    assert.equal('fnResult' in body.vars, false);
+    assert.equal('fnResult' in body.selfEntity.vars, false);
+    assert.equal('fnResult' in body.peers['node-test'].vars, false);
+    assert.ok(JSON.stringify(body).length < 2000, '旧 fnResult 不应进入请求体');
+    assert.ok(JSON.stringify(res!.updatedVars).length < 2000, '旧 fnResult 不应被回声带回新变量');
+    assert.equal(res!.updatedVars.value, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

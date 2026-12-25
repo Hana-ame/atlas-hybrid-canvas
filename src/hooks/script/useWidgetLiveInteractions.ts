@@ -4,6 +4,7 @@
  */
 import { useCallback, useRef } from 'react';
 import type { CommitVarsOptions } from '../../core/runtime/canvasNodeActions';
+import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { planLiveVarPropagation } from '../../core/graph/widgetScriptGraph';
 import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
 import type { LocalNodePatch } from '../../core/types';
@@ -78,8 +79,31 @@ export function useWidgetLiveInteractions(
           }));
         }
 
-        // 实时输入/拖动中仅同步变量与连线数据，不触发 /fn（在失焦/松手/提交的 commitVars 中触发）
-        void changedKeys;
+        // 实时输入/拖动中让节点自身脚本响应 varsChanged，并刷新下游已连线脚本节点；
+        // 声明式 /fn 按钮仍只在失焦/松手/提交的 commitVars 中由 autoRunOnChange 触发。
+        const prevEntity = effectiveNodesRef.current[nodeId];
+        if (prevEntity?.script) {
+          void executeUnifiedWidgetScript(
+            nodeId,
+            { kind: 'varsChanged', prevVars: prevEntity.effectiveVars, changedKeys },
+            nextVars,
+            0,
+            undefined,
+            plan.activeEdges
+          );
+        }
+        for (const dstId of plan.downstreamNodeIds) {
+          if (effectiveNodesRef.current[dstId]?.script) {
+            void executeUnifiedWidgetScript(
+              dstId,
+              { kind: 'render' },
+              plan.mergedTargetVars[dstId],
+              1,
+              { [nodeId]: { vars: nextVars } },
+              plan.activeEdges
+            );
+          }
+        }
       };
 
       if (immediate) {
@@ -152,10 +176,23 @@ export function useWidgetLiveInteractions(
           },
         }));
       }
+      // 图片按钮 / 定时器等控件的点击回调：把 triggerClickId 交给节点统一脚本的 on(buttonId) 处理
+      if (opts?.triggerClickId && curEntity?.script) {
+        void executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId: opts.triggerClickId }, nextVars);
+      }
       const propagation = opts?.propagation ?? 'render';
       const hasInputChange = keys.some((k) => k !== 'contents');
       if (propagation === 'live' && keys.length > 0) {
         propagateLiveVars(nodeId, nextVars, keys, true);
+      } else if (propagation === 'render' && keys.length > 0) {
+        const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
+          Boolean(effectiveNodesRef.current[dstId]?.script)
+        );
+        for (const dstId of downstreamIds) {
+          void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
+            [nodeId]: { vars: nextVars },
+          });
+        }
       }
       if (hasInputChange) {
         if (triggerAutoRunButtonsForNode) {
@@ -170,7 +207,8 @@ export function useWidgetLiveInteractions(
   );
 
   const handleScriptInputSubmit = useCallback(
-    async (nodeId: string, _inputId: string, _value: string) => {
+    async (nodeId: string, inputId: string, value: string) => {
+      await executeUnifiedWidgetScript(nodeId, { kind: 'submit', inputId, value });
       if (triggerAutoRunButtonsForNode) {
         await triggerAutoRunButtonsForNode(nodeId, 0);
       }
@@ -178,7 +216,7 @@ export function useWidgetLiveInteractions(
         await triggerDownstreamAutoRunButtons(nodeId, 0);
       }
     },
-    [triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
+    [executeUnifiedWidgetScript, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
 
   const commitInteractiveNodePatches = useCallback((patches: Record<string, LocalNodePatch>) => {

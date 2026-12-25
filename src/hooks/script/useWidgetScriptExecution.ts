@@ -110,7 +110,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       const peers = buildPeerSnapshots(effectiveNodesRef.current, peerOverrides);
       const edgesSnap = buildEdgeSnapshots(activeEdges);
       const selfEntity = peers[nodeId];
-      const inputVars = overrideVars ?? entity.effectiveVars;
+      const inputVars = overrideVars ?? overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
       const fnPath = inputVars.fnPath ?? entity.effectiveVars?.fnPath;
       const res = await runUnifiedScript({
         code: entity.script,
@@ -536,23 +536,48 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
 
   const handleRunScriptClick = useCallback(
     async (nodeId: string, buttonId: string) => {
-      // 唯一按钮执行路径：统一走 /fn
       const entity = effectiveNodesRef.current[nodeId];
+      if (!entity) return;
       const block =
-        findDeclaredButtonBlock(entity?.effectiveVars?.contents, buttonId) ??
-        findDeclaredButtonBlock(entity?.defaultVars?.contents, buttonId);
+        findDeclaredButtonBlock(entity.effectiveVars?.contents, buttonId) ??
+        findDeclaredButtonBlock(entity.defaultVars?.contents, buttonId);
+      const code = typeof block?.code === 'string' ? block.code : '';
       const fnPath = typeof block?.fnPath === 'string' ? block.fnPath.trim() : '';
-      if (!entity || !fnPath) return;
-      const btn: WidgetButtonSpec = {
+      const label = typeof block?.label === 'string' && block.label ? block.label : buttonId;
+      const variant = block?.variant as WidgetButtonSpec['variant'];
+      // 1) 声明式按钮：配置了 /fn 路径或内联 code 时走 /fn 执行链路
+      if (code.trim() || fnPath) {
+        await handleRunButton(nodeId, {
+          id: buttonId,
+          label,
+          variant,
+          actionType: 'script',
+          code,
+          fnPath: fnPath || undefined,
+        });
+        return;
+      }
+      // 2) 旧版节点脚本：按钮没有 /fn/code 时，点击应触发节点脚本里的 on(buttonId) 回调
+      if (entity.script) {
+        const key = `${nodeId}:script:${buttonId}`;
+        setBusyButtonKey(key);
+        try {
+          await executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId });
+        } finally {
+          setBusyButtonKey(null);
+        }
+        return;
+      }
+      // 3) 旧数据里尚未配置动作的声明按钮：按旧版默认按钮行为记录点击时间，避免点击后毫无反馈
+      await handleRunButton(nodeId, {
         id: buttonId,
-        label: typeof block?.label === 'string' && block.label ? block.label : buttonId,
-        variant: block?.variant as WidgetButtonSpec['variant'],
+        label,
+        variant,
         actionType: 'script',
-        fnPath,
-      };
-      await handleRunButton(nodeId, btn);
+        code: 'vars.clickedAt = lib.now();',
+      });
     },
-    [handleRunButton]
+    [executeUnifiedWidgetScript, handleRunButton]
   );
 
   executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;

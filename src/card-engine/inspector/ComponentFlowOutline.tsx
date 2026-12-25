@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent as ReactDragEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { GripVertical, X } from 'lucide-react';
 import { summarizeBlock } from '../../core/editor/blockEditorMeta';
 import {
@@ -22,6 +22,14 @@ interface ComponentFlowOutlineProps {
   onMergeButtonToTail?: (src: FlowPath) => void;
 }
 
+interface PointerDragSession {
+  path: FlowPath;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  active: boolean;
+}
+
 export function ComponentFlowOutline({
   flowGrid,
   blockVarNames,
@@ -35,6 +43,10 @@ export function ComponentFlowOutline({
   const [dropHint, setDropHint] = useState<FlowDropHint | null>(null);
   const dragPathRef = useRef<FlowPath | null>(null);
   const dropHintRef = useRef<FlowDropHint | null>(null);
+  const dragSessionRef = useRef<PointerDragSession | null>(null);
+  const removeWindowListenersRef = useRef<(() => void) | null>(null);
+  const onApplyDropRef = useRef(onApplyDrop);
+  onApplyDropRef.current = onApplyDrop;
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const updateDropHint = (next: FlowDropHint | null) => {
@@ -43,11 +55,28 @@ export function ComponentFlowOutline({
   };
 
   const endDrag = () => {
+    removeWindowListenersRef.current?.();
+    removeWindowListenersRef.current = null;
+    dragSessionRef.current = null;
     dragPathRef.current = null;
     dropHintRef.current = null;
     setDragPath(null);
-    updateDropHint(null);
+    setDropHint(null);
+    if (typeof document !== 'undefined') {
+      document.body.style.cursor = '';
+    }
   };
+
+  useEffect(() => {
+    return () => {
+      removeWindowListenersRef.current?.();
+      removeWindowListenersRef.current = null;
+      dragSessionRef.current = null;
+      if (typeof document !== 'undefined') {
+        document.body.style.cursor = '';
+      }
+    };
+  }, []);
 
   /**
    * 宽松直观的拖拽落点判定：
@@ -55,14 +84,15 @@ export function ComponentFlowOutline({
    * - 多项行：上下 25% 判定为整行前/后插行，中间 50% 判定为行内左右插位
    */
   const resolveBlockDrop = (
-    e: ReactDragEvent<HTMLDivElement>,
+    clientX: number,
+    clientY: number,
+    rect: DOMRect,
     row: number,
     col: number,
     rowLen: number
   ): FlowDropHint => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-    const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const relX = (clientX - rect.left) / Math.max(1, rect.width);
+    const relY = (clientY - rect.top) / Math.max(1, rect.height);
 
     if (rowLen > 1) {
       if (relY < 0.25) return { kind: 'row-before', row };
@@ -92,77 +122,95 @@ export function ComponentFlowOutline({
     return { kind: 'row-after', row: rowEls.length - 1 };
   };
 
-  const handleChipDragStart = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number) => {
-    if (!canDragBlocks) return;
-    dragPathRef.current = [row, col];
-    setDragPath([row, col]);
-    e.dataTransfer.effectAllowed = 'move';
-    try {
-      e.dataTransfer.setData('text/plain', `${row},${col}`);
-    } catch {
-      // ignore sandbox dataTransfer restriction
+  const resolvePointerDropHint = (clientX: number, clientY: number): FlowDropHint | null => {
+    const container = listRef.current;
+    if (!container || flowGrid.length === 0) return null;
+    const containerRect = container.getBoundingClientRect();
+    if (
+      clientX < containerRect.left - 24 ||
+      clientX > containerRect.right + 24 ||
+      clientY < containerRect.top - 16 ||
+      clientY > containerRect.bottom + 16
+    ) {
+      return null;
     }
-  };
 
-  const handleBlockDragOver = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number) => {
-    const src = dragPathRef.current;
-    if (!src) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = 'move';
-    if (src[0] === row && src[1] === col) {
-      updateDropHint(null);
-      return;
-    }
-    updateDropHint(resolveBlockDrop(e, row, col, rowLen));
-  };
-
-  const readDragSource = (e: ReactDragEvent<HTMLDivElement>): FlowPath | null => {
-    if (dragPathRef.current) return dragPathRef.current;
-    try {
-      const raw = e.dataTransfer.getData('text/plain');
-      const parts = raw.split(',');
-      if (parts.length === 2) {
-        const r = Number(parts[0]);
-        const c = Number(parts[1]);
-        if (Number.isInteger(r) && Number.isInteger(c)) return [r, c];
+    const hitEl = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+    const chipEl = hitEl?.closest<HTMLElement>('[data-outline-chip]');
+    if (chipEl && container.contains(chipEl)) {
+      const rowEl = chipEl.closest<HTMLElement>('[data-outline-row]');
+      const row = rowEl ? Number(rowEl.getAttribute('data-outline-row')) : -1;
+      const chips = rowEl ? Array.from(rowEl.querySelectorAll<HTMLElement>('[data-outline-chip]')) : [];
+      const col = chips.indexOf(chipEl);
+      if (row >= 0 && col >= 0) {
+        return resolveBlockDrop(clientX, clientY, chipEl.getBoundingClientRect(), row, col, chips.length);
       }
-    } catch {
-      // ignore
     }
-    return null;
+
+    return resolveContainerFallback(clientY);
   };
 
-  const handleBlockDrop = (e: ReactDragEvent<HTMLDivElement>, row: number, col: number, rowLen: number) => {
-    const src = readDragSource(e);
-    if (!src) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const hint =
-      e.clientX === 0 && e.clientY === 0 && dropHintRef.current
-        ? dropHintRef.current
-        : resolveBlockDrop(e, row, col, rowLen);
-    endDrag();
-    if (src[0] === row && src[1] === col) return;
-    onApplyDrop(src, hint);
-  };
+  /**
+   * 使用 Pointer Events 实现组件拖拽，不依赖浏览器原生 HTML5 Drag & Drop：
+   * 鼠标、触控板和触摸屏都能稳定触发，拖动过程中实时计算行内/行间落点。
+   */
+  const handleChipPointerDown = (e: ReactPointerEvent<HTMLDivElement>, row: number, col: number) => {
+    if (!canDragBlocks || e.button !== 0 || dragSessionRef.current) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button')) return;
 
-  const handleContainerDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
-    if (!dragPathRef.current) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const fallback = resolveContainerFallback(e.clientY);
-    if (fallback) updateDropHint(fallback);
-  };
+    const path: FlowPath = [row, col];
+    const session: PointerDragSession = {
+      path,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    };
+    dragSessionRef.current = session;
 
-  const handleContainerDrop = (e: ReactDragEvent<HTMLDivElement>) => {
-    const src = readDragSource(e);
-    if (!src) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const fallback = dropHintRef.current ?? dropHint ?? resolveContainerFallback(e.clientY);
-    endDrag();
-    if (fallback) onApplyDrop(src, fallback);
+    const handleMove = (ev: PointerEvent) => {
+      const cur = dragSessionRef.current;
+      if (!cur || cur.pointerId !== ev.pointerId) return;
+      if (!cur.active) {
+        const dist = Math.hypot(ev.clientX - cur.startX, ev.clientY - cur.startY);
+        if (dist < 4) return;
+        cur.active = true;
+        dragPathRef.current = cur.path;
+        setDragPath(cur.path);
+        if (typeof document !== 'undefined') {
+          document.body.style.cursor = 'grabbing';
+          window.getSelection?.()?.removeAllRanges();
+        }
+      }
+      ev.preventDefault();
+      updateDropHint(resolvePointerDropHint(ev.clientX, ev.clientY));
+    };
+
+    const finish = (ev: PointerEvent, commit: boolean) => {
+      const cur = dragSessionRef.current;
+      if (!cur || cur.pointerId !== ev.pointerId) return;
+      const active = cur.active;
+      const src = cur.path;
+      const hint = active ? resolvePointerDropHint(ev.clientX, ev.clientY) : null;
+      endDrag();
+      if (commit && active && hint) {
+        onApplyDropRef.current(src, hint);
+      }
+    };
+
+    const removeListeners = () => {
+      window.removeEventListener('pointermove', handleMove, true);
+      window.removeEventListener('pointerup', handleUp, true);
+      window.removeEventListener('pointercancel', handleCancel, true);
+    };
+    const handleUp = (ev: PointerEvent) => finish(ev, true);
+    const handleCancel = (ev: PointerEvent) => finish(ev, false);
+
+    removeWindowListenersRef.current = removeListeners;
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
   };
 
   if (flowGrid.length === 0) {
@@ -174,12 +222,7 @@ export function ComponentFlowOutline({
   }
 
   return (
-    <div
-      ref={listRef}
-      onDragOver={handleContainerDragOver}
-      onDrop={handleContainerDrop}
-      className="my-2.5 space-y-2 py-0.5"
-    >
+    <div ref={listRef} className="my-2.5 space-y-2 py-0.5">
       {flowGrid.map((rowBlocks, rowIdx) => {
         const rowLen = rowBlocks.length;
         const rowLineTop = dropHint?.kind === 'row-before' && dropHint.row === rowIdx;
@@ -217,15 +260,12 @@ export function ComponentFlowOutline({
                 return (
                   <div
                     key={blockKey}
-                    draggable={canDragBlocks}
+                    data-outline-chip={blockKey}
+                    data-outline-dragging={dragging ? 'true' : undefined}
                     onClick={() => onSelectKey(blockKey)}
-                    onDragStart={(e) => handleChipDragStart(e, rowIdx, colIdx)}
-                    onDragEnd={endDrag}
-                    onDragEnter={(e) => handleBlockDragOver(e, rowIdx, colIdx, rowLen)}
-                    onDragOver={(e) => handleBlockDragOver(e, rowIdx, colIdx, rowLen)}
-                    onDrop={(e) => handleBlockDrop(e, rowIdx, colIdx, rowLen)}
+                    onPointerDown={(e) => handleChipPointerDown(e, rowIdx, colIdx)}
                     className={`relative flex select-none items-center gap-2 rounded-lg border px-2.5 py-2 transition-all ${
-                      canDragBlocks ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                      canDragBlocks ? 'cursor-grab touch-none active:cursor-grabbing' : 'cursor-pointer'
                     } ${
                       dragging
                         ? 'border-blue-400 bg-blue-50/40 opacity-45'
@@ -266,6 +306,7 @@ export function ComponentFlowOutline({
                       aria-label="删除组件"
                       draggable={false}
                       onMouseDown={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         onRemoveBlock(path);

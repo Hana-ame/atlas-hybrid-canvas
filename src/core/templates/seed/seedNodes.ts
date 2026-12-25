@@ -764,7 +764,10 @@ vars.contents = [
         { id: 'in-2', label: 'reset 入口' },
         { id: 'in-3', label: 'restart 入口' },
       ],
-      outputPorts: [{ id: 'out-1', label: 'start' }],
+      outputPorts: [
+        { id: 'out-1', label: 'start' },
+        { id: 'out-monitor', label: 'monitor' },
+      ],
       defaultVars: { active: true, visits: 1, lastFrom: '初始态' },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 1);
@@ -817,6 +820,7 @@ on('enter', (msg) => {
         { id: 'out-1', label: 'finish 出口' },
         { id: 'out-2', label: 'pause 出口' },
         { id: 'out-3', label: 'cancel 出口' },
+        { id: 'out-monitor', label: 'monitor' },
       ],
       defaultVars: { active: false, visits: 0, lastFrom: '-' },
       script: String.raw`const isActive = Boolean(vars.active);
@@ -884,6 +888,7 @@ on('enter', (msg) => {
       outputPorts: [
         { id: 'out-1', label: 'resume 出口' },
         { id: 'out-2', label: 'reset 出口' },
+        { id: 'out-monitor', label: 'monitor' },
       ],
       defaultVars: { active: false, visits: 0, lastFrom: '-' },
       script: String.raw`const isActive = Boolean(vars.active);
@@ -940,7 +945,10 @@ on('enter', (msg) => {
       category: 'DONE',
       color: '#94A3B8',
       inputPorts: [{ id: 'in-1', label: 'finish 入口' }],
-      outputPorts: [{ id: 'out-1', label: 'restart' }],
+      outputPorts: [
+        { id: 'out-1', label: 'restart' },
+        { id: 'out-monitor', label: 'monitor' },
+      ],
       defaultVars: { active: false, visits: 0, lastFrom: '-' },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
@@ -1273,7 +1281,7 @@ on('restart', () => {
       body: '',
       category: 'FSM',
       color: '#0F172A',
-      inputPorts: [],
+      inputPorts: [{ id: 'in-monitor', label: 'transition' }],
       outputPorts: [],
       defaultVars: { currentState: 'IDLE', stepCount: 0, logText: '尚未发生状态转移（点左侧「▶ 启动」开始体验）' },
       script: String.raw`const cur = String(vars.currentState || 'IDLE');

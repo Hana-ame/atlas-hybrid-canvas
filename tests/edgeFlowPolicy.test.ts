@@ -15,8 +15,8 @@ function buildEdges(
     lod: 'detail',
     edges: edges as never,
     nodes: {
-      n1: { id: 'n1', x: 0, y: 0, width: 100, height: 60 },
-      n2: { id: 'n2', x: 200, y: 0, width: 100, height: 60 },
+      n1: { id: 'n1', x: 0, y: 0, width: 100, height: 60, inputPorts: [], outputPorts: [{ id: 'out-1', label: '输出' }] },
+      n2: { id: 'n2', x: 200, y: 0, width: 100, height: 60, inputPorts: [{ id: 'in-1', label: '输入' }], outputPorts: [] },
     } as never,
     mountedWidgetIdSet: new Set(['n1']),
     selectedEdgeIds: new Set(),
@@ -31,7 +31,7 @@ function buildEdges(
   });
 }
 
-const baseEdge = { id: 'e1', source: 'n1', target: 'n2' };
+const baseEdge = { id: 'e1', source: 'n1', target: 'n2', sourceHandle: 'out-1', targetHandle: 'in-1' };
 
 test('dashed / strokeStyle edges are static by default (no implicit animated)', () => {
   const [dashed] = buildEdges({ e1: { ...baseEdge, dashed: true } });

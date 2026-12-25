@@ -16,7 +16,7 @@ export const BLOCK_CATEGORY_LABELS: Record<BlockEditorCategory, string> = {
   custom: '扩展',
 };
 
-export type BlockFieldControl = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'code';
+export type BlockFieldControl = 'text' | 'textarea' | 'number' | 'slider' | 'boolean' | 'select' | 'code';
 
 export interface BlockFieldOption {
   readonly value: string;
@@ -34,6 +34,8 @@ export interface BlockFieldSpec {
   readonly step?: number;
   readonly min?: number;
   readonly max?: number;
+  readonly unit?: string;
+  readonly defaultValue?: number;
 }
 
 export interface ContentBlockEditorMeta {
@@ -64,7 +66,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
           { value: 'right', label: '右对齐' },
         ],
       },
-      { key: 'fontSize', label: '字号 (px)', control: 'number', min: 10, max: 36, step: 1, placeholder: '12' },
+      { key: 'fontSize', label: '字号', control: 'slider', min: 10, max: 36, step: 1, unit: 'px', defaultValue: 12 },
       { key: 'bold', label: '加粗', control: 'boolean' },
       { key: 'mono', label: '等宽字体', control: 'boolean' },
       { key: 'box', label: '边框底纹', control: 'boolean' },

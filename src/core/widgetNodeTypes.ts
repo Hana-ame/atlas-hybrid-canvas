@@ -25,6 +25,10 @@ export interface WidgetNodeData extends Record<string, unknown> {
   widgetHistoryLoading: boolean;
   busyButtonKey: string | null;
   mediaActive?: boolean;
+  /** 当前已由可渲染连线占用的输入端口 id，用于默认只显示有连接的端口 */
+  connectedInputPortIds?: string[];
+  /** 当前已由可渲染连线占用的输出端口 id，用于默认只显示有连接的端口 */
+  connectedOutputPortIds?: string[];
   hoverHighlightRole?: 'self' | 'upstream' | 'downstream' | 'both' | 'dimmed';
   zoneAccess?: { canRead: boolean; canWrite: boolean; canRun: boolean; matchedZoneIds?: string[] };
 }

@@ -4,6 +4,7 @@ import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import { BUILTIN_TEMPLATES } from '../src/core/templates/widgetTemplates.ts';
 import { isBoxIntersecting } from '../src/canvas-engine/spatial/viewportCulling.ts';
 import { buildControlPointEdgePath, computeControlPointBezierSegments, evalCubicBezier, resolveNodePortY } from '../src/canvas-engine/spatial/edgePath.ts';
+import { isEdgeRenderable } from '../src/core/graph/edgePrimitives.ts';
 
 test('createSeedBlueprint() includes default examples for image, video, slider, pad2d, and image_button controls', () => {
   const bp = createSeedBlueprint();
@@ -127,6 +128,22 @@ test('ZONE F FSM edges have zero node occlusion and well-separated labels', () =
       const dist = Math.hypot(labels[i].x - labels[j].x, labels[i].y - labels[j].y);
       assert.ok(dist >= 36, `FSM edge labels ${labels[i].id} and ${labels[j].id} too close: ${dist.toFixed(1)}px`);
     }
+  }
+});
+
+test('ZONE F 四个状态节点都通过 monitor 端口连线到 fsm-monitor（保证 transition emit 可投递）', () => {
+  const bp = createSeedBlueprint();
+  const monitor = bp.nodes['fsm-monitor'];
+  assert.ok(monitor.inputPorts?.some((p) => p.id === 'in-monitor'), 'fsm-monitor 必须有 in-monitor 输入口');
+  for (const stateId of ['fsm-idle', 'fsm-running', 'fsm-paused', 'fsm-done']) {
+    const edge = Object.values(bp.edges).find((e) => e.source === stateId && e.target === 'fsm-monitor');
+    assert.ok(edge, `${stateId} 应有一条到 fsm-monitor 的连线`);
+    assert.ok(
+      bp.nodes[stateId].outputPorts?.some((p) => p.id === edge.sourceHandle),
+      `${stateId} 的输出口应声明 ${edge.sourceHandle}`
+    );
+    assert.equal(edge.targetHandle, 'in-monitor');
+    assert.equal(isEdgeRenderable(edge, bp.nodes), true, `${edge.id} 应可渲染`);
   }
 });
 

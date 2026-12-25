@@ -9,6 +9,7 @@ import { CanvasErrorBoundary } from '../src/components/CanvasErrorBoundary.tsx';
 import { TemplateDrawer } from '../src/components/TemplateDrawer.tsx';
 import { SearchJumpModal } from '../src/components/SearchJumpModal.tsx';
 import { NodeInspectorPanel } from '../src/card-engine/inspector/NodeInspectorPanel.tsx';
+import { NodeAdvancedSection } from '../src/card-engine/inspector/NodeAdvancedSection.tsx';
 import { VersionHistoryDrawer } from '../src/components/VersionHistoryDrawer.tsx';
 import { WidgetHistoryPopover } from '../src/components/WidgetHistoryPopover.tsx';
 import { EdgeInspectorPanel } from '../src/components/EdgeInspectorPanel.tsx';
@@ -425,7 +426,7 @@ test('WidgetNode exposes always-visible history button and WidgetHistoryPopover 
   );
 
   assert.ok(widgetHtml.includes('title="查看控件版本历史"'), 'widget card should expose always-visible history button');
-  assert.ok(widgetHtml.includes('right-12'), 'hover bar must shift right-12 so it does not cover permanent History + Lock buttons');
+  assert.ok(widgetHtml.includes('right-full'), 'hover bar must sit left of the permanent toolbar buttons so it does not cover settings/history/lock');
   assert.ok(widgetHtml.includes('aria-pressed="true"'), 'history button should reflect active open state');
   assert.ok(widgetHtml.includes('aria-label="History Visible Card 变更历史"'), 'widget should render WidgetHistoryPopover when open');
   assert.ok(widgetHtml.includes('v2') && widgetHtml.includes('v1'), 'popover should display version entries');
@@ -561,6 +562,62 @@ test('Edge styles (pathType, strokeStyle, strokeWidth) and EdgeInspectorPanel re
   const legacyIdx = legacyDashedHtml.indexOf('流动动画');
   const legacySlice = legacyDashedHtml.slice(legacyIdx, legacyIdx + 220);
   assert.equal(legacySlice.includes('checked=""') || legacySlice.includes('checked '), false, 'dashed alone should not implicitly check animated');
+});
+
+test('CardSurface renders legacy entity.buttons[] for body-only cards', () => {
+  const seed = createSeedBlueprint();
+  const base = seed.nodes['eg-markdown-buttons'];
+  const entity = {
+    ...base,
+    effectiveVars: { ...(base.defaultVars ?? {}) },
+    hasLocalOverride: false,
+    hasRuntimeVars: false,
+  } as any;
+  const noop = () => {};
+  const html = renderToStaticMarkup(
+    React.createElement(
+      ReactFlowProvider,
+      null,
+      React.createElement(WidgetNode as any, {
+        id: entity.id,
+        selected: false,
+        data: {
+          entity,
+          onRunButton: noop,
+          nodeActions: NOOP_CANVAS_NODE_ACTIONS,
+          onToggleLock: noop,
+          onResetLocal: noop,
+          onEditTitle: noop,
+          onEditBody: noop,
+          onResizeNode: noop,
+          onOpenInspector: noop,
+          onDuplicateNode: noop,
+          onDeleteNode: noop,
+          onOpenWidgetHistory: noop,
+          widgetHistoryOpen: false,
+          widgetHistoryEntries: [],
+          widgetHistoryLoading: false,
+          busyButtonKey: null,
+        },
+      })
+    )
+  );
+  assert.ok(html.includes('script 按钮 (+1 &amp; 改区色)') || html.includes('script 按钮 (+1 & 改区色)'), 'legacy script button should render');
+  assert.ok(html.includes('proxy_http GET 测试'), 'legacy proxy_http button should render');
+});
+
+test('NodeAdvancedSection exposes manual script refresh button for script nodes', () => {
+  const seed = createSeedBlueprint();
+  const node = { ...seed.nodes['fsm-idle'] } as any;
+  const html = renderToStaticMarkup(
+    React.createElement(NodeAdvancedSection, {
+      node,
+      scriptLogs: [],
+      onRunScriptRefresh: () => {},
+      onClearScriptLogs: () => {},
+    })
+  );
+  assert.ok(html.includes('刷新控件脚本'), 'refresh button should expose aria-label/title');
 });
 
 

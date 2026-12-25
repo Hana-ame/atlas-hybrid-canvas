@@ -28,6 +28,11 @@ function CanvasNodeShellInner({ data, selected, children }: CanvasNodeShellProps
   const inputPorts = entity.inputPorts !== undefined ? entity.inputPorts : DEFAULT_INPUT_PORTS;
   const outputPorts = entity.outputPorts !== undefined ? entity.outputPorts : DEFAULT_OUTPUT_PORTS;
   const portSignature = `${inputPorts.map((p) => p.id).join(',')}|${outputPorts.map((p) => p.id).join(',')}`;
+  // 未连接的端口默认隐藏（节点悬停、选中或指针靠近时再显露）；缺少连接信息的旧调用方保持原样全部显示。
+  const connectedInputIds = data.connectedInputPortIds ? new Set(data.connectedInputPortIds) : null;
+  const connectedOutputIds = data.connectedOutputPortIds ? new Set(data.connectedOutputPortIds) : null;
+  const portVisibilityClass = (connected: boolean) =>
+    connected ? '' : selected ? '!opacity-100' : '!opacity-0 group-hover:!opacity-100 hover:!opacity-100';
 
   useEffect(() => {
     updateNodeInternals(entity.id);
@@ -97,7 +102,7 @@ function CanvasNodeShellInner({ data, selected, children }: CanvasNodeShellProps
               position={Position.Left}
               title={port.label || port.id}
               style={{ top: topPct }}
-              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-transform hover:!scale-125 hover:!bg-sky-400"
+              className={`pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-slate-400 dark:!bg-slate-500 transition-[transform,background-color,opacity] hover:!scale-125 hover:!bg-sky-400 ${portVisibilityClass(connectedInputIds ? connectedInputIds.has(port.id) : true)}`}
             />
             {port.label && (
               <span
@@ -121,7 +126,7 @@ function CanvasNodeShellInner({ data, selected, children }: CanvasNodeShellProps
               position={Position.Right}
               title={port.label || port.id}
               style={{ top: topPct }}
-              className="pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-transform hover:!scale-125 hover:!bg-teal-400"
+              className={`pointer-events-auto !h-3.5 !w-3.5 !border-2 !border-white dark:!border-[#13161E] !bg-sky-500 transition-[transform,background-color,opacity] hover:!scale-125 hover:!bg-teal-400 ${portVisibilityClass(connectedOutputIds ? connectedOutputIds.has(port.id) : true)}`}
             />
             {port.label && (
               <span

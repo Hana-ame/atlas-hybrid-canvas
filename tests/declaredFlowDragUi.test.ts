@@ -52,8 +52,9 @@ test('极简组件编辑窗口：整块可拖动、同行水平排列、精简�
   assert.ok(html.includes('组件 (4)'));
   assert.ok(html.includes('端口与变量'));
   assert.ok(html.includes('高级'));
-  // 每个组件整块可拖
-  assert.ok(html.includes('draggable="true"'));
+  // 每个组件整块可拖（Pointer Events 拖拽）
+  assert.ok(html.includes('data-outline-chip='));
+  assert.ok(html.includes('cursor-grab'));
   // 并排行按列水平排列
   assert.match(html, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   // 组件列表标题严格显示组件变量名

@@ -13,6 +13,7 @@ import type { ChunkManager } from '../../canvas-engine/spatial/chunkManager';
 import { isBoxIntersecting, type ThreeRingBounds } from '../../canvas-engine/spatial/viewportCulling';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import { projectCollapsedSubcanvases } from '../../core/graph/subcanvasProjection';
+import { isEdgeRenderable } from '../../core/graph/edgePrimitives';
 import type {
   CanvasAnnotation,
   BaseBlueprint,
@@ -144,6 +145,22 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       }
     }
 
+    // 统计每个节点上真正落在有效端口上的连线，节点壳据此默认只显示已连接的输入/输出端口
+    const connectedPortsByNode = new Map<string, { input: Set<string>; output: Set<string> }>();
+    for (const edge of Object.values(edgesRef.current)) {
+      if (!isEdgeRenderable(edge, effectiveNodes)) continue;
+      if (edge.sourceHandle) {
+        const slot = connectedPortsByNode.get(edge.source) ?? { input: new Set<string>(), output: new Set<string>() };
+        slot.output.add(edge.sourceHandle);
+        connectedPortsByNode.set(edge.source, slot);
+      }
+      if (edge.targetHandle) {
+        const slot = connectedPortsByNode.get(edge.target) ?? { input: new Set<string>(), output: new Set<string>() };
+        slot.input.add(edge.targetHandle);
+        connectedPortsByNode.set(edge.target, slot);
+      }
+    }
+
     setRfNodes((prev) => {
       const prevMap = new Map<string, Node>();
       for (const n of prev) prevMap.set(n.id, n);
@@ -235,6 +252,8 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
               { minX: entity.x, minY: entity.y, maxX: entity.x + entity.width, maxY: entity.y + entity.height },
               threeRingBounds.mediaActiveBounds
             ),
+            connectedInputPortIds: Array.from(connectedPortsByNode.get(entity.id)?.input ?? []),
+            connectedOutputPortIds: Array.from(connectedPortsByNode.get(entity.id)?.output ?? []),
           } satisfies WidgetNodeData,
         });
       }

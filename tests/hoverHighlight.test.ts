@@ -12,6 +12,8 @@ function makeEdge(id: string, source: string, target: string, extra: Partial<Blu
     id,
     source,
     target,
+    sourceHandle: 'out-1',
+    targetHandle: 'in-1',
     rev: 1,
     cid: 'test',
     ...extra,
@@ -50,10 +52,10 @@ test('buildReactFlowEdges marks connected edges hoverHighlighted and dims unrela
     e2: makeEdge('e2', 'c', 'd'),
   };
   const nodes = {
-    a: { id: 'a', title: 'A' },
-    b: { id: 'b', title: 'B' },
-    c: { id: 'c', title: 'C' },
-    d: { id: 'd', title: 'D' },
+    a: { id: 'a', title: 'A', inputPorts: [], outputPorts: [{ id: 'out-1', label: '输出' }] },
+    b: { id: 'b', title: 'B', inputPorts: [{ id: 'in-1', label: '输入' }], outputPorts: [] },
+    c: { id: 'c', title: 'C', inputPorts: [], outputPorts: [{ id: 'out-1', label: '输出' }] },
+    d: { id: 'd', title: 'D', inputPorts: [{ id: 'in-1', label: '输入' }], outputPorts: [] },
   } as unknown as BaseBlueprint['nodes'];
   const mounted = new Set(['a', 'b', 'c', 'd']);
   const hl = computeNodeHoverHighlight('a', edges);

@@ -6,6 +6,7 @@ import { MarkerType, type Edge } from '@xyflow/react';
 import { resolveEdgeStrokeDasharray } from './edgePath';
 import { filterVisibleEdges } from './viewportCulling';
 import { projectCollapsedSubcanvases } from '../../core/graph/subcanvasProjection';
+import { isEdgeRenderable } from '../../core/graph/edgePrimitives';
 import type { BaseBlueprint, BlueprintEdge, CanvasAnnotation, LocalOverlayState } from '../../core/types';
 
 export type NodeHoverHighlightRole = 'self' | 'upstream' | 'downstream' | 'both' | 'dimmed';
@@ -103,7 +104,15 @@ export function buildReactFlowEdges(params: BuildReactFlowEdgesParams): Edge[] {
   const effectiveEdges = annotations
     ? projectCollapsedSubcanvases(nodes, edges, annotations).projectedEdges
     : edges;
-  return filterVisibleEdges(effectiveEdges, mountedWidgetIdSet).map((e) => {
+  return filterVisibleEdges(effectiveEdges, mountedWidgetIdSet)
+    .filter((e) => {
+      if ('projectedAcrossCollapse' in e && e.projectedAcrossCollapse) {
+        const original = edges[e.id];
+        return original ? isEdgeRenderable(original, nodes) : false;
+      }
+      return isEdgeRenderable(e, nodes);
+    })
+    .map((e) => {
     const rt = edgeRuntimeMap[e.id];
     const hasFlag = Boolean(rt?.flag);
     const effectiveLabel = e.dangling

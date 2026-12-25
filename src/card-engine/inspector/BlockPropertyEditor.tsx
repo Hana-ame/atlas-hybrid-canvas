@@ -88,6 +88,38 @@ export function BlockPropertyEditor({
         </div>
       );
     }
+    if (field.control === 'slider') {
+      const min = field.min ?? 0;
+      const max = field.max ?? 100;
+      const step = field.step ?? 1;
+      const hasRaw = rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '';
+      const parsed = hasRaw ? Number(rawVal) : NaN;
+      const rawFallback = field.defaultValue ?? (field.placeholder !== undefined ? Number(field.placeholder) : undefined);
+      const fallback = rawFallback ?? min;
+      const safeFallback = Number.isFinite(fallback) ? fallback : min;
+      const value = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : Math.min(max, Math.max(min, safeFallback));
+      const unit = field.unit ?? '';
+      return (
+        <div key={field.key} className="space-y-1">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+            <span>{field.label}</span>
+            <span className="font-mono text-[11px] text-slate-500">
+              {value}{unit}
+            </span>
+          </div>
+          <input
+            type="range"
+            aria-label={field.label}
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => onPatchBlock({ [field.key]: Number(e.target.value) }, true)}
+            className="h-1.5 w-full cursor-pointer accent-blue-600"
+          />
+        </div>
+      );
+    }
     if (field.control === 'number') {
       return (
         <input
@@ -332,7 +364,7 @@ export function BlockPropertyEditor({
                         }`}
                       />
                     </span>
-                    <span>自动运行 onchange</span>
+                    <span>输入变动时自动运行</span>
                   </button>
                 );
               })()}
