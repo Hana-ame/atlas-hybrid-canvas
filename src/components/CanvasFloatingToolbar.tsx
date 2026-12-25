@@ -260,7 +260,7 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
         <button
           type="button"
           onClick={onOpenRoomsDirectory}
-          title="房间目录 (/room/rooms)"
+          title="房间目录（房间列表 & 切换）"
           aria-label="房间目录"
           className={iconBtnBase}
         >

@@ -188,3 +188,19 @@ test('createSeedBlueprint() and BUILTIN_TEMPLATES cover all ZONE H e.g. widgets'
     assert.ok(!tplIds.includes(removedId), `Overlapping template should be removed: ${removedId}`);
   }
 });
+
+test('eg-fetch-card / eg-git-gateway 使用 tpl-js-node 的 input，不残留旧 api_poller 的 fetch* 默认字段', () => {
+  const bp = createSeedBlueprint();
+  for (const id of ['eg-fetch-card', 'eg-git-gateway']) {
+    const vars = bp.nodes[id].defaultVars ?? {};
+    assert.equal(typeof vars.input, 'string', `${id} 应有 input 字符串默认值`);
+    assert.ok(String(vars.input).length > 0, `${id} input 默认值不应为空`);
+    for (const legacyKey of ['fetchMethod', 'fetchUrl', 'fetchBody']) {
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(vars, legacyKey),
+        false,
+        `${id} 不应残留旧字段 ${legacyKey}`
+      );
+    }
+  }
+});

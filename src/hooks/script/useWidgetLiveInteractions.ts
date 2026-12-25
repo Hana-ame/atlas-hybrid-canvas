@@ -195,13 +195,25 @@ export function useWidgetLiveInteractions(
       if (propagation === 'live' && changedKeys.length > 0) {
         propagateLiveVars(nodeId, nextVars, changedKeys, true, baseVars);
       } else if (propagation === 'render' && changedKeys.length > 0) {
-        const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
-          Boolean(effectiveNodesRef.current[dstId]?.script)
-        );
-        for (const dstId of downstreamIds) {
-          void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
-            [nodeId]: { vars: nextVars },
-          });
+        if (curEntity?.script) {
+          // 有脚本的控件走统一 varsChanged：自身脚本按最新 vars 重渲染，并由执行器统一做反应式下游传播。
+          // triggerClickId 已在上面派发 click，不再重复触发 varsChanged。
+          if (!opts?.triggerClickId) {
+            void executeUnifiedWidgetScript(
+              nodeId,
+              { kind: 'varsChanged', prevVars: baseVars, changedKeys },
+              nextVars
+            );
+          }
+        } else {
+          const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
+            Boolean(effectiveNodesRef.current[dstId]?.script)
+          );
+          for (const dstId of downstreamIds) {
+            void executeUnifiedWidgetScript(dstId, { kind: 'render' }, undefined, 1, {
+              [nodeId]: { vars: nextVars },
+            });
+          }
         }
       }
       if (changedKeys.length > 0) {

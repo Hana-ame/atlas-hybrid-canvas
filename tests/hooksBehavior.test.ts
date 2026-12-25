@@ -7,6 +7,7 @@ import { useBlueprintIO } from '../src/hooks/script/useBlueprintIO.ts';
 import { useCanvasShortcuts } from '../src/hooks/canvas/useCanvasShortcuts.ts';
 import { useOverlaySync } from '../src/hooks/room/useOverlaySync.ts';
 import { useRoomCollaboration } from '../src/hooks/room/useRoomCollaboration.ts';
+import { useWidgetLiveInteractions } from '../src/hooks/script/useWidgetLiveInteractions.ts';
 import { createEmptyOverlay, getOverlayStorageKey, saveLocalOverlay, subscribeCrossTabOverlay } from '../src/core/sync/layeredStore.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import type { BaseBlueprint, LocalOverlayState } from '../src/core/types.ts';
@@ -142,4 +143,58 @@ test('useBlueprintHistory, useBlueprintIO, useCanvasShortcuts, useOverlaySync, a
   capturedHistory!.pushHistory();
   capturedHistory!.handleUndo();
   capturedHistory!.handleRedo();
+});
+
+test('commitVars(propagation: render) 对有 script 的节点派发自身 varsChanged，不再只刷新下游', () => {
+  const calls: unknown[][] = [];
+  const scriptNode = {
+    id: 'n1',
+    title: 'n1',
+    script: "onChange('x', () => {});",
+    effectiveVars: { timerEnabled: false },
+  } as any;
+  const downstream = {
+    id: 'n2',
+    title: 'n2',
+    script: '// downstream',
+    effectiveVars: {},
+  } as any;
+  let commitVars: ReturnType<typeof useWidgetLiveInteractions>['commitVars'] | null = null;
+
+  function Harness() {
+    const ctx: any = {
+      SELF_CID: 'cid-test',
+      edgesRef: {
+        current: {
+          e1: { id: 'e1', source: 'n1', target: 'n2', sourceHandle: 'out-1', targetHandle: 'in-1' },
+        },
+      },
+      effectiveNodesRef: { current: { n1: scriptNode, n2: downstream } },
+      overlayRef: { current: { runtimeVars: {} } },
+      persistCurrentBlueprint: () => {},
+      pushHistory: () => {},
+      roomStatusRef: { current: 'disconnected' },
+      setBase: () => {},
+      setChunkSyncTick: () => {},
+      setOverlay: () => {},
+      setStatusLog: () => {},
+    };
+    const api = useWidgetLiveInteractions(ctx, async (...args: unknown[]) => {
+      calls.push(args);
+    });
+    commitVars = api.commitVars;
+    return React.createElement('div');
+  }
+
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.ok(commitVars);
+  commitVars!('n1', { timerEnabled: true }, { propagation: 'render' });
+  assert.equal(calls.length, 1, '有 script 时应只派发自身 varsChanged，不重复直刷下游');
+  assert.equal(calls[0][0], 'n1');
+  assert.deepEqual(calls[0][1], {
+    kind: 'varsChanged',
+    prevVars: { timerEnabled: false },
+    changedKeys: ['timerEnabled'],
+  });
+  assert.deepEqual(calls[0][2], { timerEnabled: true });
 });
