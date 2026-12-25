@@ -257,7 +257,8 @@ export function useWidgetButtonRunner(
       return false;
     } finally {
       runningButtonKeysRef.current.delete(key);
-      setBusyButtonKey(null);
+      const remainingKeys = Array.from(runningButtonKeysRef.current);
+      setBusyButtonKey(remainingKeys.length > 0 ? remainingKeys[remainingKeys.length - 1] : null);
       const pending = pendingButtonRunsRef.current.get(key);
       if (pending) {
         pendingButtonRunsRef.current.delete(key);
@@ -279,14 +280,19 @@ export function useWidgetButtonRunner(
       const node = effectiveNodesRef.current[nodeId];
       const autoButtons = findAutoRunButtonsForNode(node);
       if (autoButtons.length === 0) return;
-      // 本卡所有自动按钮并发跑完后，若至少一个成功，再统一向下游级联一次。
-      const results = await Promise.all(
-        autoButtons.map((autoBtn) => handleRunButton(nodeId, autoBtn, cascadeDepth + 1, varsOverride, true))
-      );
-      if (!results.some(Boolean)) return;
+      // 同卡自动按钮串行执行并传递最新 vars，避免并发任务各自基于旧快照整对象覆盖 runtimeVars（Lost Update）。
+      let currentVarsOverride = varsOverride;
+      let anySucceeded = false;
+      for (const autoBtn of autoButtons) {
+        const ok = await handleRunButton(nodeId, autoBtn, cascadeDepth + 1, currentVarsOverride, true);
+        if (ok) anySucceeded = true;
+        const latestVars = overlayRef.current.runtimeVars[nodeId];
+        if (latestVars) currentVarsOverride = latestVars;
+      }
+      if (!anySucceeded) return;
       await triggerDownstreamAutoRunButtonsRef.current(nodeId, cascadeDepth + 1);
     },
-    [effectiveNodesRef, handleRunButton]
+    [effectiveNodesRef, handleRunButton, overlayRef]
   );
   triggerAutoRunButtonsForNodeRef.current = triggerAutoRunButtonsForNode;
 

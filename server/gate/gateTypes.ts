@@ -44,6 +44,7 @@ export interface AtlasGate {
   readonly requireProxyAdminAuth: express.RequestHandler;
   readonly requireAgentAuth: express.RequestHandler;
   readonly requireRollbackAuth: express.RequestHandler;
+  readonly requireMailboxClearAuth: express.RequestHandler;
   readonly requireSessionOrAgentKey: express.RequestHandler;
   readonly requireStorageUploadAuth: express.RequestHandler;
   readonly requireStorageFetchAuth: express.RequestHandler;

@@ -48,6 +48,7 @@ import { PiAgentConfigPanel } from './PiAgentConfigPanel';
 export type { PiAgentBlockProps };
 
 const SESSION_ADMIN_KEY_STORAGE = 'atlas-pi-admin-key';
+const SESSION_CROSS_ORIGIN_CONFIRM_STORAGE = 'atlas-pi-cross-origin-confirmed';
 
 function PiAgentBlockInner({
   nodeId,
@@ -256,6 +257,33 @@ function PiAgentBlockInner({
   );
 
   const effectiveNoAuth = Boolean(health?.noAuth);
+  const crossOriginTargetOrigin = useMemo(() => resolveNormalizedOrigin(prefix), [prefix]);
+  const isCrossOriginTarget = useMemo(() => {
+    if (!crossOriginTargetOrigin) return false;
+    const currentOrigin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
+    return Boolean(currentOrigin && crossOriginTargetOrigin !== currentOrigin);
+  }, [crossOriginTargetOrigin]);
+  const confirmCrossOriginSecretUse = useCallback(
+    (hasSecret: boolean, actionLabel: string): boolean => {
+      if (!hasSecret || !isCrossOriginTarget || !crossOriginTargetOrigin) return true;
+      const confirmKey = scopedSessionKey(SESSION_CROSS_ORIGIN_CONFIRM_STORAGE, crossOriginTargetOrigin);
+      if (readSessionValue(confirmKey, '') === '1') return true;
+      if (typeof window.confirm !== 'function') return false;
+      const ok = window.confirm(
+        `Pi Agent「${actionLabel}」目标地址 ${crossOriginTargetOrigin} 与当前站点不同源。\n` +
+          `继续将向该外部地址发送 PI_ADMIN_KEY 或 LLM API Key。\n确认信任该地址并继续吗？`
+      );
+      if (ok) {
+        try {
+          window.sessionStorage.setItem(confirmKey, '1');
+        } catch {
+          // sessionStorage 不可用时仅本次允许
+        }
+      }
+      return ok;
+    },
+    [crossOriginTargetOrigin, isCrossOriginTarget]
+  );
 
   const ensureAdminStream = useCallback(
     (key: string, allowCrossOrigin = false, allowNoAuth = effectiveNoAuth) => {
@@ -372,6 +400,10 @@ function PiAgentBlockInner({
         setShowConfig(true);
         return;
       }
+      if (!confirmCrossOriginSecretUse(Boolean(key || llmApiKey.trim()), '运行')) {
+        setErrorText('已取消：非同源 Pi Agent 地址需要确认后才能发送密钥');
+        return;
+      }
       setRunning(true);
       setErrorText('');
       setStopNotice('');
@@ -422,6 +454,7 @@ function PiAgentBlockInner({
       adminKey,
       autoApproveUi,
       commitResult,
+      confirmCrossOriginSecretUse,
       effectiveNoAuth,
       encodedNode,
       encodedRoom,
@@ -443,6 +476,10 @@ function PiAgentBlockInner({
     if (!key && !effectiveNoAuth) {
       setErrorText('请先填写 PI_ADMIN_KEY');
       setShowConfig(true);
+      return;
+    }
+    if (!confirmCrossOriginSecretUse(Boolean(key), '切换 Atlas MCP')) {
+      setErrorText('已取消：非同源 Pi Agent 地址需要确认后才能发送密钥');
       return;
     }
     if (mcpBusy) return;
@@ -468,11 +505,12 @@ function PiAgentBlockInner({
     } finally {
       setMcpBusy(false);
     }
-  }, [adminKey, atlasMcpInjected, effectiveNoAuth, encodedNode, encodedRoom, ensureAdminStream, mcpBusy, prefix]);
+  }, [adminKey, atlasMcpInjected, confirmCrossOriginSecretUse, effectiveNoAuth, encodedNode, encodedRoom, ensureAdminStream, mcpBusy, prefix]);
 
   const handleAbort = useCallback(async () => {
     const key = adminKey.trim();
     if (!key && !effectiveNoAuth) return;
+    if (!confirmCrossOriginSecretUse(Boolean(key), '中止会话')) return;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (key) headers['X-Pi-Admin-Key'] = key;
     await fetch(`${prefix}/pi/admin/${encodedRoom}/${encodedNode}/abort`, {
@@ -482,7 +520,7 @@ function PiAgentBlockInner({
     }).catch(() => {});
     setRunning(false);
     commitResult('aborted', outputRef.current, '');
-  }, [adminKey, commitResult, effectiveNoAuth, encodedNode, encodedRoom, prefix]);
+  }, [adminKey, commitResult, confirmCrossOriginSecretUse, effectiveNoAuth, encodedNode, encodedRoom, prefix]);
 
   const stopSummary = useMemo(() => {
     const parts: string[] = [];

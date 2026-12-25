@@ -478,7 +478,7 @@ async function startServer() {
     mailboxStore,
     requireReadAuth: gate.requireStorageReadAuth,
     requireWriteAuth: gate.requireStorageUploadAuth,
-    requireClearAuth: requireRollbackAuth,
+    requireClearAuth: gate.requireMailboxClearAuth,
   });
 
   registerCardWorkflowRoutes(app, {
@@ -498,6 +498,19 @@ async function startServer() {
     app, DATA_DIR, listPersistedRooms, getRoomServer: () => roomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
     requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey,
+    authorizeAgentOpsWrite: (req, roomPath) => {
+      const providedAgentKey = String(req.header('x-agent-api-key') || '').trim();
+      if (providedAgentKey && gateConfig.agentApiKey && gate.verifyTimingSafeKey(gateConfig.agentApiKey, providedAgentKey)) {
+        return { ok: true };
+      }
+      if (!gate.verifyProxyClientToken(gate.extractRequestProxyToken(req))) {
+        return { ok: false, status: 401, error: '未授权访问：缺少或无效的会话凭证' };
+      }
+      if (!gate.canAccessRoom(req, roomPath, 'write')) {
+        return { ok: false, status: 403, error: `无权向房间 ${roomPath} 下发变更命令` };
+      }
+      return { ok: true };
+    },
     agentOps: {
       applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent,
     },

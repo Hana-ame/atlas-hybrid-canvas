@@ -233,6 +233,21 @@ test('per-member distinct HttpOnly Cookies, room ACL isolation, revocation & gue
     });
     assert.equal(alicePubB.status, 403);
 
+    // 3.1 安全回归：跨房间 clone 必须校验目标房间写权限；匿名用户也不能借 clone 写房间
+    const aliceCloneCrossRoom = await httpRequest(`${baseUrl}/api/rooms/team-a/blueprint/clone`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookieHeader },
+      body: JSON.stringify({ targetRoom: 'team-b/stolen-copy' }),
+    });
+    assert.equal(aliceCloneCrossRoom.status, 403, 'Alice 只读 team-a 但无权写 team-b，跨房间 clone 必须被拒');
+
+    const guestClone = await httpRequest(`${baseUrl}/api/rooms/team-a/blueprint/clone`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetRoom: 'team-a/guest-copy' }),
+    });
+    assert.equal(guestClone.status, 401, '游客/匿名用户不得通过 clone 写入任何房间');
+
     // Bob 发布到 team-b 成功，发布到 team-a 返回 403
     const bobPubB = await httpRequest(`${baseUrl}/api/rooms/team-b/blueprint/publish`, {
       method: 'POST',
@@ -247,6 +262,34 @@ test('per-member distinct HttpOnly Cookies, room ACL isolation, revocation & gue
       body: JSON.stringify({ blueprint: sampleBlueprint }),
     });
     assert.equal(bobPubA.status, 403);
+
+    // 3.2 /api/commands 必须校验房间写权限：跨房间 403，本人房间可用
+    const bobCommandsTeamA = await httpRequest(`${baseUrl}/api/rooms/team-a/commands`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bobCookieHeader },
+      body: JSON.stringify({ ops: [], dryRun: true }),
+    });
+    assert.equal(bobCommandsTeamA.status, 403, 'Bob 不得向无写权限的 team-a 下发 commands');
+    const bobCommandsTeamB = await httpRequest(`${baseUrl}/api/rooms/team-b/commands`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bobCookieHeader },
+      body: JSON.stringify({ ops: [{ op: 'create_from_template', templateId: 'tpl-js-node' }], dryRun: true }),
+    });
+    assert.equal(bobCommandsTeamB.status, 200, 'Bob 对自身有写权限的 team-b 可执行 commands 预览');
+
+    // 3.3 清空共享信箱与整房回档均为管理员级操作，普通成员 Cookie 不得越权
+    const bobClearMailbox = await httpRequest(`${baseUrl}/api/mailbox?box=default`, {
+      method: 'DELETE',
+      headers: { Cookie: bobCookieHeader },
+    });
+    assert.equal(bobClearMailbox.status, 403, '普通成员不得清空共享信箱');
+
+    const bobRollback = await httpRequest(`${baseUrl}/api/rooms/team-b/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bobCookieHeader },
+      body: JSON.stringify({ version: 1 }),
+    });
+    assert.equal(bobRollback.status, 403, '普通成员不得整房回档');
 
     // 4. 普通成员无权调用管理员成员管理接口
     const aliceListMembers = await httpRequest(`${baseUrl}/api/admin/room-members`, {

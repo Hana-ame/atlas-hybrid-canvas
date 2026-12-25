@@ -284,7 +284,8 @@ export class CollaborativeRoomClient {
       this.ws.send(serialized);
       return;
     }
-    if (!this.manualDisconnect && msg.t !== 'hello' && p2pDelivered === 0) {
+    if (!this.manualDisconnect && msg.t !== 'hello') {
+      // 即使 P2P 已投递给部分直连节点，只要 WS 未连上仍必须入队：重连后要补发到服务端与未直连节点。
       if (this.offlineQueue.length >= MAX_OFFLINE_QUEUE) {
         this.offlineQueue.shift();
       }

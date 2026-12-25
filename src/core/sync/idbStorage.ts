@@ -50,6 +50,10 @@ function openDB(): Promise<IDBDatabase | null> {
         dbPromise = null;
         resolve(null);
       };
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
     } catch {
       dbPromise = null;
       resolve(null);

@@ -191,6 +191,9 @@ describe('upstreamProxy', () => {
     assert.equal(hasTraversalSegment('/pi/a\\b'), true);
     assert.equal(hasTraversalSegment('/atlas/hello%20world.txt'), false);
     assert.equal(hasTraversalSegment('/atlas/100%25.txt'), false);
+    // 原始请求畸形百分号编码必须 fail-closed 拒绝（不能被静默放行到上游）
+    assert.equal(hasTraversalSegment('/pi/%E0%A4%A'), true);
+    assert.equal(hasTraversalSegment('/pi/%'), true);
     assert.equal(hasTraversalSegment('/pi/health'), false);
 
     let hits = 0;

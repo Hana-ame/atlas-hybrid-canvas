@@ -58,6 +58,8 @@ export function useRoomCollaboration({
   const manualDisconnectRef = useRef(false);
   const wasDisconnectedRef = useRef(false);
   const connectedRoomKeyRef = useRef('');
+  const loadedRoomNameRef = useRef('');
+  const activeCollabRoomRef = useRef(roomName);
 
   const ensureRoomClient = useCallback(() => {
     if (!roomClientRef.current) {
@@ -323,6 +325,7 @@ export function useRoomCollaboration({
     manualDisconnectRef.current = false;
     const client = ensureRoomClient();
     maxSyncedMetaRef.current.clear();
+    loadedRoomNameRef.current = roomName;
     connectedRoomKeyRef.current = `${trimmedUrl}::${roomName}`;
     client.connect(trimmedUrl, roomName);
     setRoomModalOpen(false);
@@ -331,12 +334,19 @@ export function useRoomCollaboration({
   const handleDisconnectRoom = useCallback(() => {
     manualDisconnectRef.current = true;
     connectedRoomKeyRef.current = '';
+    loadedRoomNameRef.current = '';
     roomClientRef.current?.disconnect();
   }, []);
 
-  // 切换房间时解除手动断开标记，允许自动连接到新房间
+  // 切换房间时解除手动断开标记，并清空旧房间的同步基线和已加载房间标记，避免把 A 房基线同步到 B 房。
   useEffect(() => {
     manualDisconnectRef.current = false;
+    if (activeCollabRoomRef.current === roomName) return;
+    activeCollabRoomRef.current = roomName;
+    loadedRoomNameRef.current = '';
+    prevSyncedBaseRef.current = null;
+    maxSyncedMetaRef.current.clear();
+    wasDisconnectedRef.current = false;
   }, [roomName]);
 
   // hasBackend() 且当前房间蓝图加载完成后自动连接 WS，切房自动切换
@@ -354,6 +364,8 @@ export function useRoomCollaboration({
     if (connectedRoomKeyRef.current === targetKey) return;
     const client = ensureRoomClient();
     maxSyncedMetaRef.current.clear();
+    prevSyncedBaseRef.current = null;
+    loadedRoomNameRef.current = roomName;
     connectedRoomKeyRef.current = targetKey;
     client.connect(trimmedUrl, roomName);
   }, [autoConnect, roomWsUrl, roomName, ensureRoomClient]);
@@ -365,9 +377,9 @@ export function useRoomCollaboration({
   }, []);
 
   useEffect(() => {
-    if (roomStatus !== 'connected' || !roomClientRef.current) {
+    if (roomStatus !== 'connected' || !roomClientRef.current || loadedRoomNameRef.current !== roomName) {
       if (roomStatus === 'disconnected') maxSyncedMetaRef.current.clear();
-      prevSyncedBaseRef.current = base;
+      if (loadedRoomNameRef.current === roomName) prevSyncedBaseRef.current = base;
       return;
     }
     const prev = prevSyncedBaseRef.current;
@@ -390,7 +402,7 @@ export function useRoomCollaboration({
     const edgeDiff = computeRecordDiff(prev.edges, base.edges, selfCid, getMinRev('edge'));
     for (const edge of edgeDiff.upserts) roomClientRef.current.send({ t: 'upsert_edge', edge: trackSent('edge', edge) });
     for (const id of edgeDiff.deletes) roomClientRef.current.send({ t: 'delete_edge', id });
-  }, [base, roomStatus, selfCid]);
+  }, [base, roomStatus, roomName, selfCid]);
 
   // 本端「正在编辑哪个节点」广播给房间其他成员：先补发当前值（覆盖重连期间的变化），
   // 再订阅本地选中态变化。断线时清掉远端焦点，避免显示一堆已离线的 "正在编辑"。
@@ -420,29 +432,36 @@ export function useRoomCollaboration({
       if (choice === 'save_as_clone' && resolved.cloneRoomTarget) {
         const srcEncoded = encodeURIComponent(plan.roomName);
         const dstEncoded = encodeURIComponent(resolved.cloneRoomTarget);
-        void fetch(`/api/rooms/${srcEncoded}/clone`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetRoom: resolved.cloneRoomTarget }),
-        })
-          .then(() =>
-            fetch(`/api/rooms/${dstEncoded}/blueprint/publish`, {
+        const expectedRoom = plan.roomName;
+        void (async () => {
+          try {
+            const cloneResp = await fetch(`/api/rooms/${srcEncoded}/clone`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ targetRoom: resolved.cloneRoomTarget }),
+            });
+            if (!cloneResp.ok) throw new Error(`克隆副本失败 HTTP ${cloneResp.status}`);
+            const pubResp = await fetch(`/api/rooms/${dstEncoded}/blueprint/publish`, {
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ blueprint: resolved.blueprint, summary: '离线草稿另存为副本房间' }),
-            })
-          )
-          .then(() => {
+            });
+            if (!pubResp.ok) throw new Error(`发布副本失败 HTTP ${pubResp.status}`);
+            if (roomNameRef.current !== expectedRoom) return;
             setStatusLog(`离线草稿已另存为副本房间：${resolved.cloneRoomTarget}`);
-          })
-          .catch(() => {
-            setStatusLog(`副本房间保存失败，当前已恢复远端状态`);
-          });
-        prevSyncedBaseRef.current = plan.remoteBlueprint;
-        setBase(plan.remoteBlueprint);
-        setChunkSyncTick((t) => t + 1);
+            prevSyncedBaseRef.current = plan.remoteBlueprint;
+            setBase(plan.remoteBlueprint);
+            setChunkSyncTick((t) => t + 1);
+          } catch (err) {
+            if (roomNameRef.current === expectedRoom) {
+              setStatusLog(
+                `副本房间保存失败，已保留当前离线草稿：${err instanceof Error ? err.message : String(err)}`
+              );
+            }
+          }
+        })();
         return;
       }
       prevSyncedBaseRef.current = resolved.blueprint;

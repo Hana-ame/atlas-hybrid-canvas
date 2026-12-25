@@ -172,7 +172,9 @@ export function hasTraversalSegment(pathname: string): boolean {
     try {
       decoded = decodeURIComponent(candidate);
     } catch {
-      return false;
+      // 原始请求的畸形百分号编码按 fail-closed 拒绝；后续解码轮次遇到的是已解码出的字面量 '%'，
+      // 说明前几轮没有出现 '..'，直接放行（如 /atlas/100%25.txt -> /atlas/100%.txt）。
+      return pass === 0;
     }
     if (decoded === candidate) break;
     candidate = decoded;

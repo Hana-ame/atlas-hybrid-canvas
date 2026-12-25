@@ -241,7 +241,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       effectiveAnnotations
     );
     const droppedDraggingState = staleDraggingIds.length > 0;
-    if (droppedDraggingState) draggingNodeIdsRef.current.clear();
+    const staleDraggingIdSet = new Set(staleDraggingIds);
 
     const visibleChunks = chunkManagerRef.current.queryVisibleChunks(threeRingBounds.domPreloadBounds);
     const visibleIds = new Set<string>();
@@ -399,7 +399,10 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       }
 
       let projected = pendingSelect ? applyPendingNodeSelection(next, pendingSelect) : next;
-      if (droppedDraggingState) projected = clearDraggingNodeState(projected);
+      if (droppedDraggingState) {
+        // 仅清理被远端删除的陈旧拖拽节点，保留仍在拖动中的其他存活节点状态。
+        projected = projected.map((n) => (staleDraggingIdSet.has(n.id) && n.dragging ? { ...n, dragging: false } : n));
+      }
       return markDraggingNodeClasses(projected, draggingNodeIdsRef.current);
     });
     if (droppedDraggingState) setChunkSyncTick((t) => t + 1);

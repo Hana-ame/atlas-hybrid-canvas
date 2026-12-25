@@ -295,6 +295,12 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
   }, [pushHistory]);
 
   const handleDeleteNode = useCallback((nodeId: string) => {
+    const targetNode = effectiveNodesRef.current[nodeId];
+    if (!targetNode) return;
+    if (targetNode.locked) {
+      setStatusLog(`节点「${targetNode.title}」已锁定，请先解锁再删除`);
+      return;
+    }
     pushHistory();
     const affectedTargets = new Set<string>();
     const nextEdgesSnap: Record<string, BlueprintEdge> = {};

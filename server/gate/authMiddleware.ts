@@ -203,7 +203,12 @@ export function createAuthMiddlewares(deps: AuthMiddlewareDeps) {
       }
       return { ok: true, actor: `member:${identity.memberId}` };
     }
-    return { ok: true };
+    // 非管理员且非成员（guest / 普通客户端会话）不得写房间；此前 fail-open 会放行 clone 等直接写库路由。
+    return {
+      ok: false,
+      status: 401,
+      error: `无权写入房间 ${roomPath}：需要管理员密钥或具备写权限的成员凭证`,
+    };
   };
 
   const verifyAdminAuth = (req: express.Request): boolean => {
@@ -320,17 +325,32 @@ export function createAuthMiddlewares(deps: AuthMiddlewareDeps) {
     const rawRoomParam = String((req.params as Record<string, string>)?.[0] || req.query.room || req.header('x-room-path') || '').trim();
     const targetRoom = normalizeRoomPath(rawRoomParam);
     const identity = resolveRequestIdentity(req);
-    const okMemberRoomWrite =
-      identity.source === 'member_cookie' &&
-      evaluateRoomPermission(identity, targetRoom, 'write', { publicReadOnly: config.publicReadOnly });
-    const okSave = Boolean(config.blueprintSaveKey && (verifySaveKey(saveKey) || verifySaveCookie(req) || identity.role === 'admin' || okMemberRoomWrite));
+    // 整房回档仅限管理员保存密钥 / 管理员 Cookie / Agent 密钥；普通成员即使有房间写权限也不能整房回档。
+    const okSave = Boolean(config.blueprintSaveKey && (verifySaveKey(saveKey) || verifySaveCookie(req) || identity.role === 'admin'));
     const okAgent = Boolean(config.agentApiKey && verifyTimingSafeKey(config.agentApiKey, agentKeyHeader));
     if (!okSave && !okAgent) {
       if (identity.source === 'member_cookie') {
-        res.status(403).json({ ok: false, error: `成员 ${identity.memberId} 无权回档房间 ${targetRoom}` });
+        res.status(403).json({ ok: false, error: `成员 ${identity.memberId} 无权回档房间 ${targetRoom}（需要管理员）` });
         return;
       }
       res.status(401).json({ ok: false, error: '管理员或 Agent 密钥错误，拒绝回档' });
+      return;
+    }
+    next();
+  };
+
+  const requireMailboxClearAuth: express.RequestHandler = (req, res, next) => {
+    const rl = checkRateLimit(getRealClientIp(req));
+    if (!rl.ok) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec ?? 10));
+      res.status(429).json({ ok: false, error: `清空信箱请求过于频繁，请 ${rl.retryAfterSec} 秒后重试` });
+      return;
+    }
+    const agentKeyHeader = String(req.header('x-agent-api-key') || '').trim();
+    const okAgent = Boolean(config.agentApiKey && verifyTimingSafeKey(config.agentApiKey, agentKeyHeader));
+    const okAdmin = verifyAdminAuth(req);
+    if (!okAgent && !okAdmin) {
+      res.status(403).json({ ok: false, error: '清空信箱需要管理员密钥或 Agent 密钥' });
       return;
     }
     next();
@@ -394,6 +414,7 @@ export function createAuthMiddlewares(deps: AuthMiddlewareDeps) {
     requireProxyAdminAuth,
     requireAgentAuth,
     requireRollbackAuth,
+    requireMailboxClearAuth,
     requireSessionOrAgentKey,
     requireStorageUploadAuth,
     requireStorageFetchAuth,

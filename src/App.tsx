@@ -190,7 +190,7 @@ function HybridCanvasWorkspace() {
   }, []);
 
   const { pushHistory, handleUndo, handleRedo, historyMeta } = useBlueprintHistory(
-    baseRef, overlayRef, setBase, setOverlay, storeAct.setStatusLog, bumpChunkSyncTick
+    baseRef, overlayRef, setBase, setOverlay, storeAct.setStatusLog, bumpChunkSyncTick, roomName
   );
 
   const { handleCopyChunkLink, handleExportJSON, handleImportJSONFile } = useBlueprintIO({
@@ -286,7 +286,8 @@ function HybridCanvasWorkspace() {
   const mountedWidgetIdSet = useMemo(() => {
     const s = new Set<string>();
     for (const n of rfNodes) {
-      if (!n.id.startsWith('ann-node:')) s.add(n.id);
+      // 折叠子画布的跨边界连线会投影挂接到 ann-node:<zoneId>，必须把已挂载的折叠分区节点纳入可见端点。
+      s.add(n.id);
     }
     return s;
   }, [rfNodes]);

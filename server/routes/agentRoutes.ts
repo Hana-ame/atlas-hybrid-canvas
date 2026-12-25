@@ -24,6 +24,11 @@ export interface AgentRoutesDeps {
   requireAgentAuth: express.RequestHandler;
   requireRollbackAuth: express.RequestHandler;
   requireSessionOrAgentKey: express.RequestHandler;
+  /** 统一入口（/api/commands）的房间级写权限/房间白名单校验；不传时保持旧调用方兼容。 */
+  authorizeAgentOpsWrite?: (
+    req: express.Request,
+    roomPath: string
+  ) => { ok: boolean; status?: number; error?: string };
   agentOps: {
     applyAgentOperations: typeof applyAgentOperationsFn;
     getAgentToolSchema: typeof getAgentToolSchemaFn;
@@ -37,6 +42,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     app, DATA_DIR, listPersistedRooms, getRoomServer, roomBlueprintRegistry, getRealClientIp,
     asyncHandler, safeDecodeRoomParam, runSerializedForRoom,
     requireAgentAuth, requireRollbackAuth, requireSessionOrAgentKey,
+    authorizeAgentOpsWrite,
     agentOps,
   } = deps;
   const { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } = agentOps;
@@ -131,6 +137,13 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     };
     const rawOps = body.ops !== undefined ? body.ops : body.commands;
     const normalizedRoom = normalizeRoomPath(roomPath);
+    if (authorizeAgentOpsWrite) {
+      const auth = authorizeAgentOpsWrite(req, normalizedRoom);
+      if (!auth.ok) {
+        res.status(auth.status || 403).json({ ok: false, error: auth.error || `无权向房间 ${normalizedRoom} 下发命令` });
+        return;
+      }
+    }
     const isDryRun = body.dryRun === true;
 
     await runSerializedForRoom(normalizedRoom, async () => {

@@ -6,9 +6,11 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { applyOverlayToBase, createEmptyOverlay } from '../../core/sync/layeredStore';
 import {
+  buildBlueprintImportScriptWarning,
   fetchRemoteBlueprint,
   normalizeBlueprintPayload,
   parseRemoteBlueprintQuery,
+  summarizeBlueprintExecutableScripts,
 } from '../../core/sync/remoteBlueprint';
 import type { BaseBlueprint, LocalOverlayState, ScriptConsoleEntry } from '../../core/types';
 
@@ -46,6 +48,16 @@ export function useBlueprintIO({
   allowedRemoteBlueprintHosts,
 }: UseBlueprintIOOptions) {
   const hasAutoLoadedRemoteRef = useRef(false);
+
+  const confirmExternalBlueprintScripts = useCallback(
+    (blueprint: BaseBlueprint, sourceLabel: string): boolean => {
+      const summary = summarizeBlueprintExecutableScripts(blueprint);
+      if (summary.totalCount === 0) return true;
+      if (typeof globalThis.confirm !== 'function') return false;
+      return globalThis.confirm(buildBlueprintImportScriptWarning(sourceLabel, summary));
+    },
+    []
+  );
 
   const applyImportedBlueprint = useCallback(
     (normalized: BaseBlueprint, sourceLabel: string) => {
@@ -114,6 +126,10 @@ export function useBlueprintIO({
             setStatusLog(`导入失败：${normalized.reason}`);
             return;
           }
+          if (!confirmExternalBlueprintScripts(normalized.blueprint, file.name)) {
+            setStatusLog(`已取消导入「${file.name}」：其中包含可执行脚本，未获用户确认`);
+            return;
+          }
           applyImportedBlueprint(normalized.blueprint, file.name);
         } catch {
           setStatusLog('导入失败：文件不是合法的 JSON 格式');
@@ -121,7 +137,7 @@ export function useBlueprintIO({
       };
       reader.readAsText(file);
     },
-    [applyImportedBlueprint, setStatusLog]
+    [applyImportedBlueprint, confirmExternalBlueprintScripts, setStatusLog]
   );
 
   const handleImportBlueprintFromUrl = useCallback(
@@ -134,10 +150,14 @@ export function useBlueprintIO({
         setStatusLog(`远端蓝图加载失败：${res.reason}`);
         return false;
       }
+      if (!confirmExternalBlueprintScripts(res.blueprint, res.sourceLabel)) {
+        setStatusLog(`已取消导入远端蓝图「${res.sourceLabel}」：其中包含可执行脚本，未获用户确认`);
+        return false;
+      }
       applyImportedBlueprint(res.blueprint, res.sourceLabel);
       return true;
     },
-    [allowedRemoteBlueprintHosts, applyImportedBlueprint, setStatusLog]
+    [allowedRemoteBlueprintHosts, applyImportedBlueprint, confirmExternalBlueprintScripts, setStatusLog]
   );
 
   useEffect(() => {

@@ -31,10 +31,13 @@ export function useBlueprintHistory(
   setBase: Dispatch<SetStateAction<BaseBlueprint>>,
   setOverlay: Dispatch<SetStateAction<LocalOverlayState>>,
   onStatus: (msg: string) => void,
-  onSyncTick: () => void
+  onSyncTick: () => void,
+  roomName?: string
 ) {
   const sessionPrefixRef = useRef(`hist:${Date.now()}-${Math.random().toString(36).slice(2, 7)}:`);
   const seqRef = useRef(0);
+  const historyGenRef = useRef(0);
+  const activeRoomRef = useRef(roomName);
   const pastHotRef = useRef<HistorySnapshot[]>([]);
   const pastColdKeysRef = useRef<string[]>([]);
   const idbQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -64,7 +67,22 @@ export function useBlueprintHistory(
     });
   }, []);
 
+  // 切换房间必须清空撤销/重做栈与代际号：否则在房间 B 按 Ctrl+Z 会把房间 A 的旧快照合并/广播进 B。
+  useEffect(() => {
+    if (roomName === undefined || activeRoomRef.current === roomName) return;
+    activeRoomRef.current = roomName;
+    historyGenRef.current += 1;
+    for (const key of pastColdKeysRef.current) {
+      void idbCacheDelete(key);
+    }
+    pastHotRef.current = [];
+    pastColdKeysRef.current = [];
+    futureRef.current = [];
+    syncMeta();
+  }, [roomName, syncMeta]);
+
   const pushHistory = useCallback(() => {
+    historyGenRef.current += 1;
     pastHotRef.current.push({
       base: safeClone(baseRef.current),
       overlay: safeClone(overlayRef.current),
@@ -115,7 +133,7 @@ export function useBlueprintHistory(
         base: safeClone(baseRef.current),
         overlay: safeClone(overlayRef.current),
       });
-      if (futureRef.current.length > HOT_RAM_HISTORY_STEPS) {
+      if (futureRef.current.length > MAX_HISTORY_STEPS) {
         futureRef.current.shift();
       }
       applySnapshot(hotPrev, '已撤销上一步操作');
@@ -124,10 +142,16 @@ export function useBlueprintHistory(
 
     const coldKey = pastColdKeysRef.current.pop();
     if (!coldKey) return;
+    const undoGeneration = historyGenRef.current;
     syncMeta();
     void enqueueIdb(async () => {
       const coldPrev = await idbCacheGet<HistorySnapshot>(coldKey);
       await idbCacheDelete(coldKey);
+      // 冷缓存读取期间若用户继续编辑、撤销/重做或切换房间，放弃这次过期撤销结果，避免覆盖新状态。
+      if (historyGenRef.current !== undoGeneration) {
+        syncMeta();
+        return;
+      }
       if (!coldPrev) {
         syncMeta();
         return;
@@ -136,12 +160,12 @@ export function useBlueprintHistory(
         base: safeClone(baseRef.current),
         overlay: safeClone(overlayRef.current),
       });
-      if (futureRef.current.length > HOT_RAM_HISTORY_STEPS) {
+      if (futureRef.current.length > MAX_HISTORY_STEPS) {
         futureRef.current.shift();
       }
       applySnapshot(coldPrev, '已从 IndexedDB 历史缓存撤销上一步');
     });
-  }, [baseRef, overlayRef, applySnapshot, syncMeta, enqueueIdb]);
+  }, [baseRef, overlayRef, setBase, setOverlay, applySnapshot, syncMeta, enqueueIdb]);
 
   const handleRedo = useCallback(() => {
     const next = futureRef.current.pop();

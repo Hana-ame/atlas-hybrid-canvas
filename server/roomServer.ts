@@ -404,6 +404,26 @@ export function attachRoomServer(
         return;
       }
       case 'upsert_edge': {
+        if (currentMember.role !== 'admin') {
+          const snap = state.snapshot();
+          const zoneUser = { actor: currentMember.actor || currentMember.cid, role: currentMember.role };
+          const rawEdge = msg.edge as unknown as Record<string, unknown>;
+          const incomingEdge = { id: String(rawEdge.id || ''), source: String(rawEdge.source || ''), target: String(rawEdge.target || '') };
+          const existingEdge = (snap.edges?.[incomingEdge.id] ?? null) as { source?: unknown; target?: unknown } | null;
+          const endpointIds = new Set<string>([
+            incomingEdge.source,
+            incomingEdge.target,
+            ...(typeof existingEdge?.source === 'string' ? [existingEdge.source] : []),
+            ...(typeof existingEdge?.target === 'string' ? [existingEdge.target] : []),
+          ]);
+          for (const endpointId of endpointIds) {
+            const endpointNode = snap.nodes?.[endpointId];
+            if (endpointNode && !evaluateZoneAccess(endpointNode as any, snap.annotations as any, zoneUser).canWrite) {
+              send(socket, { t: 'error', error: '连线端点位于受写锁保护的分区，无权增删改此连线' });
+              return;
+            }
+          }
+        }
         if (!state.upsert('edges', msg.edge)) return;
         schedulePersistRoom(room.name, { op: 'upsert', kind: 'edge', id: msg.edge.id, record: state.get('edges', msg.edge.id) ?? msg.edge });
         broadcast(room, msg, socket);
@@ -415,8 +435,8 @@ export function attachRoomServer(
         const kind: Collection =
           msg.t === 'delete_node' ? 'nodes' : msg.t === 'delete_ann' ? 'annotations' : 'edges';
         // 删除同样受分区写锁约束：只校验 upsert 不够，delete_node 是一条绕过写锁的捷径，
-        // 而 delete_ann 能直接拆掉分区本身。管理员（save key / noAuth）不在此列。
-        if (kind !== 'edges' && currentMember.role !== 'admin') {
+        // delete_edge 可拆掉锁定分区节点的连线，delete_ann 能直接拆掉分区本身。管理员（save key / noAuth）不在此列。
+        if (currentMember.role !== 'admin') {
           const snap = state.snapshot();
           const zoneUser = { actor: currentMember.actor || currentMember.cid, role: currentMember.role };
           if (kind === 'nodes') {
@@ -424,6 +444,19 @@ export function attachRoomServer(
             if (existingNode && !evaluateZoneAccess(existingNode as any, snap.annotations as any, zoneUser).canWrite) {
               send(socket, { t: 'error', error: '该分区已对你加写锁（write lock），无权删除此节点' });
               return;
+            }
+          } else if (kind === 'edges') {
+            const existingEdge = snap.edges?.[msg.id] as { source?: string; target?: string } | undefined;
+            if (existingEdge) {
+              for (const endpointId of [existingEdge.source, existingEdge.target].filter(
+                (id): id is string => typeof id === 'string' && id.length > 0
+              )) {
+                const endpointNode = snap.nodes?.[endpointId];
+                if (endpointNode && !evaluateZoneAccess(endpointNode as any, snap.annotations as any, zoneUser).canWrite) {
+                  send(socket, { t: 'error', error: '连线端点位于受写锁保护的分区，无权删除此连线' });
+                  return;
+                }
+              }
             }
           } else {
             const existingAnn = snap.annotations?.[msg.id];
@@ -769,11 +802,9 @@ export function attachRoomServer(
       if (pendingHydration) {
         await pendingHydration;
       }
-      let st = states.get(roomName);
-      if (!st) {
-        st = new RoomState();
-        states.set(roomName, st);
-      }
+      const existingState = states.get(roomName);
+      const st = existingState ?? new RoomState();
+      const ephemeral = !existingState;
       if (!hydratedRooms.has(roomName) && st.size === 0 && getRoomStore) {
         let hydrate = hydrationPromises.get(roomName);
         if (!hydrate) {
@@ -784,11 +815,11 @@ export function attachRoomServer(
                 const col = initialBp[kind];
                 if (!isPlainRecord(col)) continue;
                 for (const rec of Object.values(col)) {
-                  if (isVersionedRecord(rec)) st!.upsert(kind, rec);
+                  if (isVersionedRecord(rec)) st.upsert(kind, rec);
                 }
               }
             }
-            hydratedRooms.add(roomName);
+            if (!ephemeral) hydratedRooms.add(roomName);
           })().finally(() => {
             hydrationPromises.delete(roomName);
           });

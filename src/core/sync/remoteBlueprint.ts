@@ -19,6 +19,54 @@ export const DEFAULT_BLUEPRINT_ALLOWED_HOSTS: readonly string[] = [
 export const MAX_REMOTE_BLUEPRINT_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_REMOTE_BLUEPRINT_TIMEOUT_MS = 15_000;
 
+export interface BlueprintExecutableScriptSummary {
+  nodeScriptCount: number;
+  buttonScriptCount: number;
+  totalCount: number;
+  preview: string;
+}
+
+/**
+ * 统计外部蓝图里会执行的脚本数量（节点 script 与按钮 actionType=script 且含 code/fnPath）。
+ * 用于导入确认窗：外部蓝图脚本在 unrestricted 模式下拥有完整页面权限，必须先经用户确认。
+ */
+export function summarizeBlueprintExecutableScripts(blueprint: BaseBlueprint): BlueprintExecutableScriptSummary {
+  let nodeScriptCount = 0;
+  let buttonScriptCount = 0;
+  let preview = '';
+  for (const node of Object.values(blueprint.nodes ?? {})) {
+    if (typeof node.script === 'string' && node.script.trim()) {
+      nodeScriptCount += 1;
+      if (!preview) preview = node.script.trim().replace(/\s+/g, ' ').slice(0, 160);
+    }
+    for (const btn of node.buttons ?? []) {
+      if (btn.actionType === 'script' && (btn.code?.trim() || btn.fnPath?.trim())) {
+        buttonScriptCount += 1;
+        if (!preview && btn.code?.trim()) preview = btn.code.trim().replace(/\s+/g, ' ').slice(0, 160);
+      }
+    }
+  }
+  return {
+    nodeScriptCount,
+    buttonScriptCount,
+    totalCount: nodeScriptCount + buttonScriptCount,
+    preview,
+  };
+}
+
+export function buildBlueprintImportScriptWarning(
+  sourceLabel: string,
+  summary: BlueprintExecutableScriptSummary
+): string {
+  const sample = summary.preview ? `\n首段脚本预览：${summary.preview}` : '';
+  return (
+    `即将导入外部蓝图「${sourceLabel}」。\n` +
+    `检测到 ${summary.totalCount} 个可执行脚本（节点脚本 ${summary.nodeScriptCount} 个、按钮脚本 ${summary.buttonScriptCount} 个）。\n` +
+    `导入后这些脚本可能以当前站点权限自动执行并访问页面数据。\n` +
+    `确认信任并导入吗？${sample}`
+  );
+}
+
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 export type RemoteBlueprintUrlValidation =

@@ -164,6 +164,49 @@ test('RoomServer WS 强制拦截无分区 write 权限的用户修改节点', as
     );
     const errMsg = await errPromise;
     assert.match(errMsg.error, /write lock/);
+
+    // Alice（分区写权限用户）在锁定区内创建节点、区外创建节点并建立连线
+    const waitForWsError = (ws: WebSocket, keyword: string) =>
+      new Promise<any>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`timeout waiting error: ${keyword}`)), 3000);
+        const onMsg = (buf: WebSocket.RawData) => {
+          const m = JSON.parse(buf.toString('utf8'));
+          if (m.t === 'error' && String(m.error).includes(keyword)) {
+            clearTimeout(timer);
+            ws.off('message', onMsg);
+            resolve(m);
+          }
+        };
+        ws.on('message', onMsg);
+      });
+
+    wsAlice.send(JSON.stringify({
+      t: 'upsert_node',
+      node: { id: 'node-in-zone-alice', x: 60, y: 60, width: 120, height: 80, title: '区内节点', body: '', defaultVars: {}, rev: 1, cid: 'alice' },
+    }));
+    wsAlice.send(JSON.stringify({
+      t: 'upsert_node',
+      node: { id: 'node-outside', x: 900, y: 900, width: 120, height: 80, title: '区外节点', body: '', defaultVars: {}, rev: 1, cid: 'alice' },
+    }));
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Bob 尝试新建一条连接到锁定区节点的连线 -> 必须被拒
+    const edgeUpsertErr = waitForWsError(wsBob, '连线端点');
+    wsBob.send(JSON.stringify({
+      t: 'upsert_edge',
+      edge: { id: 'edge-bob-bypass', source: 'node-in-zone-alice', target: 'node-outside', sourceHandle: 'out', targetHandle: 'in', rev: 1, cid: 'bob' },
+    }));
+    assert.match((await edgeUpsertErr).error, /写锁保护的分区/);
+
+    // Alice 建立合法连线后，Bob 尝试删除它 -> 同样必须被拒
+    wsAlice.send(JSON.stringify({
+      t: 'upsert_edge',
+      edge: { id: 'edge-locked-zone', source: 'node-in-zone-alice', target: 'node-outside', sourceHandle: 'out', targetHandle: 'in', rev: 1, cid: 'alice' },
+    }));
+    await new Promise((r) => setTimeout(r, 80));
+    const edgeDeleteErr = waitForWsError(wsBob, '无权删除此连线');
+    wsBob.send(JSON.stringify({ t: 'delete_edge', id: 'edge-locked-zone', rev: 2, cid: 'bob' }));
+    assert.match((await edgeDeleteErr).error, /连线端点位于受写锁保护的分区/);
   } finally {
     wsAlice.terminate();
     wsBob.terminate();

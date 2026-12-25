@@ -11,7 +11,7 @@
 import type { RoomHistoryEntry, RoomHistoryMeta } from '../boundarySchemas';
 import { isPlainRecord } from '../boundarySchemas';
 import { encodeRoomPathForUrl, normalizeRoomPath } from './roomPath';
-import { idbCacheGet, idbCacheSet } from './idbStorage';
+import { idbGet, idbSet } from './idbStorage';
 
 export interface RoomTransportLoadResult {
   ok: boolean;
@@ -100,18 +100,20 @@ export function createIndexedDbRoomStorage(namespace = 'room-transport'): LocalR
   const histKey = (roomPath: string) => `${namespace}:hist:${roomPath}`;
   return {
     async getRoom(roomPath) {
-      const hit = await idbCacheGet<{ revision: number; blueprint: unknown }>(roomKey(roomPath));
+      const hit = await idbGet<{ revision: number; blueprint: unknown }>(roomKey(roomPath));
       return hit && typeof hit.revision === 'number' ? hit : null;
     },
     async setRoom(roomPath, data) {
-      await idbCacheSet(roomKey(roomPath), data, 200, `${namespace}:bp:`);
+      const ok = await idbSet(roomKey(roomPath), data);
+      if (!ok) throw new Error('本地房间蓝图写入失败（IndexedDB 配额不足或事务中止）');
     },
     async getHistory(roomPath) {
-      const hit = await idbCacheGet<RoomHistoryEntry[]>(histKey(roomPath));
+      const hit = await idbGet<RoomHistoryEntry[]>(histKey(roomPath));
       return Array.isArray(hit) ? hit : [];
     },
     async setHistory(roomPath, entries) {
-      await idbCacheSet(histKey(roomPath), entries, 200, `${namespace}:hist:`);
+      const ok = await idbSet(histKey(roomPath), entries);
+      if (!ok) throw new Error('本地房间历史写入失败（IndexedDB 配额不足或事务中止）');
     },
   };
 }
@@ -295,21 +297,28 @@ export function createLocalRoomTransport(opts?: {
       const norm = normalizeRoomPath(roomPath);
       const prev = await storage.getRoom(norm);
       const nextRev = (prev?.revision ?? 0) + 1;
-      await storage.setRoom(norm, { revision: nextRev, blueprint });
-
-      const list = await storage.getHistory(norm);
-      const nextVer = (list.length > 0 ? list[list.length - 1].version : 0) + 1;
-      list.push({
-        version: nextVer,
-        ts: Date.now(),
-        action: 'publish',
-        actor: pubOpts?.actor?.trim() || 'local',
-        summary: pubOpts?.summary?.trim() || `本地发布 v${nextVer}`,
-        blueprint,
-      });
-      await storage.setHistory(norm, list.length > maxHistory ? list.slice(list.length - maxHistory) : list);
-
-      return { ok: true, status: 200, revision: nextRev };
+      try {
+        await storage.setRoom(norm, { revision: nextRev, blueprint });
+        const list = await storage.getHistory(norm);
+        const nextVer = (list.length > 0 ? list[list.length - 1].version : 0) + 1;
+        list.push({
+          version: nextVer,
+          ts: Date.now(),
+          action: 'publish',
+          actor: pubOpts?.actor?.trim() || 'local',
+          summary: pubOpts?.summary?.trim() || `本地发布 v${nextVer}`,
+          blueprint,
+        });
+        await storage.setHistory(norm, list.length > maxHistory ? list.slice(list.length - maxHistory) : list);
+        return { ok: true, status: 200, revision: nextRev };
+      } catch (err) {
+        return {
+          ok: false,
+          status: 507,
+          revision: prev?.revision ?? 0,
+          error: err instanceof Error ? err.message : '本地存储写入失败',
+        };
+      }
     },
 
     async loadHistory(roomPath, histOpts): Promise<RoomHistoryMeta[]> {
@@ -346,18 +355,28 @@ export function createLocalRoomTransport(opts?: {
       }
       const prev = await storage.getRoom(norm);
       const nextRev = (prev?.revision ?? 0) + 1;
-      await storage.setRoom(norm, { revision: nextRev, blueprint: target.blueprint });
+      try {
+        await storage.setRoom(norm, { revision: nextRev, blueprint: target.blueprint });
 
-      const nextVer = (list.length > 0 ? list[list.length - 1].version : 0) + 1;
-      list.push({
-        version: nextVer,
-        ts: Date.now(),
-        action: 'rollback',
-        actor: rbOpts?.actor?.trim() || 'local',
-        summary: `回档至 v${version}`,
-        blueprint: target.blueprint,
-      });
-      await storage.setHistory(norm, list.length > maxHistory ? list.slice(list.length - maxHistory) : list);
+        const nextVer = (list.length > 0 ? list[list.length - 1].version : 0) + 1;
+        list.push({
+          version: nextVer,
+          ts: Date.now(),
+          action: 'rollback',
+          actor: rbOpts?.actor?.trim() || 'local',
+          summary: `回档至 v${version}`,
+          blueprint: target.blueprint,
+        });
+        await storage.setHistory(norm, list.length > maxHistory ? list.slice(list.length - maxHistory) : list);
+      } catch (err) {
+        return {
+          ok: false,
+          status: 507,
+          revision: prev?.revision ?? 0,
+          blueprint: null,
+          error: err instanceof Error ? err.message : '本地存储写入失败',
+        };
+      }
 
       return {
         ok: true,

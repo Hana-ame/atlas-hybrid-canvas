@@ -146,6 +146,7 @@ export function createAtlasGate(
       requireProxyAdminAuth: passthrough,
       requireAgentAuth: passthrough,
       requireRollbackAuth: passthrough,
+      requireMailboxClearAuth: passthrough,
       requireSessionOrAgentKey: passthrough,
       requireStorageUploadAuth: passthrough,
       requireStorageFetchAuth: passthrough,

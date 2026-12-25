@@ -78,9 +78,13 @@ export async function loadLocalOverlay(roomPath?: string): Promise<LocalOverlayS
 const SYNC_CHANNEL_NAME = 'atlas-hybrid-canvas-sync-v1';
 const RELOADING_TAB_KEY = 'atlas-hybrid-canvas:reloading-tab-id';
 const TAB_ID = `tab-${Math.random().toString(36).slice(2, 10)}`;
-let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingOverlay: LocalOverlayState | null = null;
-let pendingRoomPath: string | undefined = undefined;
+type PendingOverlaySave = {
+  timer: ReturnType<typeof setTimeout>;
+  overlay: LocalOverlayState;
+  roomPath?: string;
+};
+// 按房间存储键分槽防抖：快速在房间 A 编辑后切到 B，不会覆盖/丢掉 A 尚未落盘的 overlay。
+const pendingOverlaySaves = new Map<string, PendingOverlaySave>();
 let syncChannel: BroadcastChannel | null = null;
 
 function readAndClearPrevReloadTabId(): string | null {
@@ -110,6 +114,9 @@ function getSyncChannel(): BroadcastChannel | null {
   if (!syncChannel) {
     try {
       syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      // Node 测试/SSR 环境下 BroadcastChannel 会持有事件循环句柄；unref 仅存在于 Node，浏览器无副作用。
+      const maybeUnref = syncChannel as unknown as { unref?: () => void };
+      if (typeof maybeUnref.unref === 'function') maybeUnref.unref();
     } catch {
       return null;
     }
@@ -126,9 +133,13 @@ export async function saveLocalOverlay(
   overlay: LocalOverlayState,
   roomPath?: string,
   opts?: { fromUnload?: boolean }
-): Promise<void> {
+): Promise<boolean> {
   const storageKey = getOverlayStorageKey(roomPath);
-  await idbSet(storageKey, overlay);
+  const ok = await idbSet(storageKey, overlay);
+  if (!ok) {
+    // 写入失败（配额不足/事务中止）时不得伪造跨标签页成功通知。
+    return false;
+  }
   const ch = getSyncChannel();
   if (ch) {
     try {
@@ -143,6 +154,11 @@ export async function saveLocalOverlay(
       // 忽略克隆或关闭通道异常
     }
   }
+  return true;
+}
+
+function alertOverlaySaveFailure(roomPath?: string): void {
+  console.warn(`[atlas] 本地叠加层落盘失败（IndexedDB 写入失败或配额不足，房间：${roomPath || 'default'}），修改可能仅在当前页面内存中保留`);
 }
 
 /**
@@ -153,45 +169,41 @@ export function scheduleSaveLocalOverlay(
   delayMs = 300,
   roomPath?: string
 ): void {
-  pendingOverlay = overlay;
-  pendingRoomPath = roomPath;
-  if (pendingSaveTimer) clearTimeout(pendingSaveTimer);
-  pendingSaveTimer = setTimeout(() => {
-    pendingSaveTimer = null;
-    const toFlush = pendingOverlay;
-    const targetRoom = pendingRoomPath;
-    pendingOverlay = null;
-    pendingRoomPath = undefined;
-    if (toFlush) {
-      void saveLocalOverlay(toFlush, targetRoom);
+  const slotKey = getOverlayStorageKey(roomPath);
+  const existing = pendingOverlaySaves.get(slotKey);
+  if (existing) clearTimeout(existing.timer);
+  const timer = setTimeout(() => {
+    const pending = pendingOverlaySaves.get(slotKey);
+    pendingOverlaySaves.delete(slotKey);
+    if (pending) {
+      void saveLocalOverlay(pending.overlay, pending.roomPath).then((ok) => {
+        if (!ok) alertOverlaySaveFailure(pending.roomPath);
+      });
     }
   }, delayMs);
+  pendingOverlaySaves.set(slotKey, { timer, overlay, roomPath });
 }
 
 /** 收到同浏览器其他标签页的新快照时取消尚未落盘的旧防抖写盘，防止反写覆盖 */
 export function cancelPendingLocalOverlaySave(): void {
-  if (pendingSaveTimer) {
-    clearTimeout(pendingSaveTimer);
-    pendingSaveTimer = null;
+  for (const pending of pendingOverlaySaves.values()) {
+    clearTimeout(pending.timer);
   }
-  pendingOverlay = null;
+  pendingOverlaySaves.clear();
 }
 
-/** 页面关闭前兜底立即刷盘 */
+/** 页面关闭前兜底立即刷盘（所有待落盘房间槽位） */
 export function flushLocalOverlaySave(opts?: { fromUnload?: boolean }): void {
   if (opts?.fromUnload) {
     markTabUnloading();
   }
-  if (pendingSaveTimer) {
-    clearTimeout(pendingSaveTimer);
-    pendingSaveTimer = null;
-  }
-  const toFlush = pendingOverlay;
-  const targetRoom = pendingRoomPath;
-  pendingOverlay = null;
-  pendingRoomPath = undefined;
-  if (toFlush) {
-    void saveLocalOverlay(toFlush, targetRoom, { fromUnload: opts?.fromUnload });
+  const pendingList = Array.from(pendingOverlaySaves.values());
+  pendingOverlaySaves.clear();
+  for (const pending of pendingList) {
+    clearTimeout(pending.timer);
+    void saveLocalOverlay(pending.overlay, pending.roomPath, { fromUnload: opts?.fromUnload }).then((ok) => {
+      if (!ok) alertOverlaySaveFailure(pending.roomPath);
+    });
   }
 }
 
@@ -490,7 +502,7 @@ export function resolveEffectiveNodes(
     const defaultVarDriven = extractVarDrivenProps(mergedDefaultVars);
     const rtVarDriven = rtVars ? extractVarDrivenProps(rtVars) : {};
 
-    result[id] = {
+    const resolved: EffectiveBlueprintNode = {
       ...baseNode,
       ...defaultVarDriven,
       ...(patch ?? {}),
@@ -499,6 +511,21 @@ export function resolveEffectiveNodes(
       hasLocalOverride,
       hasRuntimeVars,
     };
+    // 锁定保护单调：脚本 runtimeVars 不能把已锁定的节点解锁；但用户显式 patch（如解锁操作）优先。
+    const hasLockedSource = patch?.locked !== undefined || baseNode.locked !== undefined || rtVarDriven.locked !== undefined;
+    if (hasLockedSource) {
+      resolved.locked = patch?.locked !== undefined
+        ? Boolean(patch.locked)
+        : Boolean(baseNode.locked || rtVarDriven.locked);
+    }
+    const hasDataLockedSource =
+      patch?.dataLocked !== undefined || baseNode.dataLocked !== undefined || rtVarDriven.dataLocked !== undefined;
+    if (hasDataLockedSource) {
+      resolved.dataLocked = patch?.dataLocked !== undefined
+        ? Boolean(patch.dataLocked)
+        : Boolean(baseNode.dataLocked || rtVarDriven.dataLocked);
+    }
+    result[id] = resolved;
   }
   return result;
 }
