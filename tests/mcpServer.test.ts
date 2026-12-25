@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { handleMcpJsonRpcRequest } from '../server/mcpServer.ts';
-import { applyAgentOperations, getAgentToolSchema } from '../src/core/runtime/agentOps.ts';
+import { applyAgentOperations, getAgentToolSchema, listAgentTemplates } from '../src/core/runtime/agentOps.ts';
 
 test('MCP server handles initialize, tools/list, and tools/call (list_rooms, list_templates, inspect_room, apply_ops, get_history, rollback_room)', async () => {
   const calls: Array<{ url: string; method: string; key: string | null }> = [];
@@ -18,7 +19,7 @@ test('MCP server handles initialize, tools/list, and tools/call (list_rooms, lis
     if (url.endsWith('/ops')) {
       return new Response(JSON.stringify({ ok: true, revision: 4, results: [{ index: 0, op: 'create_widget', id: 'w-mcp' }] }), { status: 200 });
     }
-    if (url.includes('/agent/history')) {
+    if (url.includes('/api/agent/history?')) {
       return new Response(JSON.stringify({ ok: true, room: 'team/mcp', entries: [{ version: 2, ts: 1700000000000, action: 'agent', actor: 'mcp-agent', summary: 'test' }] }), { status: 200 });
     }
     if (url.endsWith('/rollback')) {
@@ -36,10 +37,12 @@ test('MCP server handles initialize, tools/list, and tools/call (list_rooms, lis
 
   const initResp = await handleMcpJsonRpcRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }, cfg);
   const initRes = initResp?.result as any;
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   assert.equal(initRes.serverInfo.name, 'atlas-hybrid-canvas-mcp');
-  assert.equal(initRes.serverInfo.version, '0.147.0');
+  assert.equal(initRes.serverInfo.version, pkg.version);
   assert.equal(typeof initRes.instructions, 'string');
-  assert.ok(initRes.instructions.includes('37'));
+  assert.ok(initRes.instructions.includes(`${listAgentTemplates().length} 套`));
+  assert.ok(!initRes.instructions.includes('37 套'));
 
   const notifResp = await handleMcpJsonRpcRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }, cfg);
   assert.equal(notifResp, null);
@@ -72,7 +75,7 @@ test('MCP server handles initialize, tools/list, and tools/call (list_rooms, lis
   );
   const tplParsed = JSON.parse((tplResp?.result as any).content[0].text);
   assert.equal(tplParsed.ok, true);
-  assert.equal(tplParsed.templates.length, 11);
+  assert.equal(tplParsed.templates.length, listAgentTemplates().length);
 
   const inspectResp = await handleMcpJsonRpcRequest(
     { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'atlas_inspect_room', arguments: { room: 'team/mcp' } } },
@@ -99,7 +102,7 @@ test('MCP server handles initialize, tools/list, and tools/call (list_rooms, lis
   const histParsed = JSON.parse((histResp?.result as any).content[0].text);
   assert.equal(histParsed.ok, true);
   assert.equal(histParsed.entries[0].version, 2);
-  assert.ok(calls.some((c) => c.url.endsWith('/api/rooms/team/mcp/agent/history?nodeId=w-mcp')));
+  assert.ok(calls.some((c) => c.url.endsWith('/api/agent/history?room=team%2Fmcp&nodeId=w-mcp')));
 
   const rbResp = await handleMcpJsonRpcRequest(
     { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'atlas_rollback_room', arguments: { version: 1 } } },

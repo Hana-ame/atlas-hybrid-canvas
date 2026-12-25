@@ -3,7 +3,7 @@
  * @description 面向外部 AI Agent / MCP / 自动化工作流的声明式画布操作引擎（纯函数、原子批处理）。
  *
  * 支持 9 类高层语义操作（无需 Agent 手动维护全量蓝图 JSON 或 CRDT rev/fieldRevs）：
- * - 模板实例化：create_from_template（直接复用 BUILTIN_TEMPLATES 的 37 套内置控件/背景模板）
+ * - 模板实例化：create_from_template（直接复用 BUILTIN_TEMPLATES 的内置控件/背景模板）
  * - 控件节点：create_widget（支持 blocks 结构化积木）/ update_widget / delete_widget
  * - 背景注释/插图层：create_annotation / update_annotation / delete_annotation
  * - 连线拓扑：connect_edge / delete_edge
@@ -734,7 +734,7 @@ export function getAgentToolSchema() {
     {
       name: 'atlas_inspect_room',
       description:
-        '读取 Atlas Hybrid Canvas 指定房间的实时 revision、全部控件/背景/连线摘要以及 37 套可用模板清单（先同步 WS 内存态，避免读到陈旧快照）。',
+        `读取 Atlas Hybrid Canvas 指定房间的实时 revision、全部控件/背景/连线摘要以及 ${BUILTIN_TEMPLATES.length} 套可用模板清单（先同步 WS 内存态，避免读到陈旧快照）。`,
       parameters: {
         type: 'object',
         properties: {
@@ -746,7 +746,7 @@ export function getAgentToolSchema() {
     {
       name: 'atlas_canvas_ops',
       description: [
-        '在 Atlas Hybrid Canvas 指定房间内原子批量创建、修改或删除控件（支持 37 套内置模板与结构化 blocks 积木）、背景注释/插图与连线，支持 expectedRevision 乐观锁与 dryRun 预演。',
+        `在 Atlas Hybrid Canvas 指定房间内原子批量创建、修改或删除控件（支持 ${BUILTIN_TEMPLATES.length} 套内置模板与结构化 blocks 积木）、背景注释/插图与连线，支持 expectedRevision 乐观锁与 dryRun 预演。`,
         '【布局与避让】缺省 x/y 时自动调用 findNonOverlappingPosition 防重叠；显式排布请保持卡片间距 >= 40px，跨卡片连线请用 controlPoints: [{x, y}] 绕开障碍卡片。',
         '【夜间对比度】Studio Dark 夜间模式下避免深灰文字 (#1E293B) 配深色背景或纯白高反差填充；控件主题色推荐 #2563EB / #0EA5E9 / #10B981 / #F59E0B / #8B5CF6，背景注释建议浅/中色文字配合 bgOpacity: 0.15~0.35。',
         '【JS 脚本契约】script 在受信任上下文运行，支持读写 vars、动态输出 vars.contents（与 blocks 结构一致）、on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas；简单静态/表单展示优先使用 blocks，无需手写 script。',
@@ -789,7 +789,7 @@ export function getAgentToolSchema() {
                     'delete_edge',
                   ],
                 },
-                templateId: { type: 'string', description: 'create_from_template 必填：37 套内置模板 ID（可通过 atlas_list_templates 查询）' },
+                templateId: { type: 'string', description: `create_from_template 必填：${BUILTIN_TEMPLATES.length} 套内置模板 ID（可通过 atlas_list_templates 查询）` },
                 id: { type: 'string', description: '可选自定义 ID（update_*/delete_* 必填）' },
                 title: { type: 'string', description: '控件标题（create_widget 必填）' },
                 body: { type: 'string', description: '控件正文说明（支持换行）' },

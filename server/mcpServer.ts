@@ -10,13 +10,14 @@
  *
  * 暴露 6 个 MCP 工具：
  * 1. atlas_list_rooms      — 列出在线活跃与已持久化的房间路径
- * 2. atlas_list_templates  — 列出 37 套内置控件与背景模板
+ * 2. atlas_list_templates  — 列出内置控件与背景模板
  * 3. atlas_inspect_room    — 读取指定房间实时状态摘要与 revision
  * 4. atlas_apply_ops       — 原子批量创建/修改/删除控件、背景与连线（支持 expectedRevision & dryRun）
  * 5. atlas_get_history     — 读取指定房间（或指定节点）的版本历史列表
  * 6. atlas_rollback_room   — 一键回档到历史版本
  */
 
+import fs from 'node:fs';
 import readline from 'node:readline';
 import { getAgentToolSchema, listAgentTemplates } from '../src/core/runtime/agentOps';
 import { DEFAULT_ROOM_PATH, encodeRoomPathForUrl, normalizeRoomPath } from '../src/core/sync/roomPath';
@@ -43,11 +44,22 @@ export interface JsonRpcResponse {
 }
 
 const MCP_PROTOCOL_VERSION = '2024-11-05';
-const MCP_SERVER_VERSION = '0.147.0';
+function readPackageVersion(): string {
+  try {
+    const pkgUrl = new URL('../package.json', import.meta.url);
+    const parsed = JSON.parse(fs.readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
+    if (typeof parsed.version === 'string' && parsed.version.trim()) return parsed.version.trim();
+  } catch {
+    // standalone bundle without package.json: keep a safe fallback
+  }
+  return '0.161.0';
+}
+const MCP_SERVER_VERSION = readPackageVersion();
+const AGENT_TEMPLATE_COUNT = listAgentTemplates().length;
 
 export const MCP_SERVER_INSTRUCTIONS = [
-  'Atlas Hybrid Canvas v0.147.0 MCP 服务端（内置 37 套控件与背景模板，支持实时 WS 协同广播）。',
-  '推荐操作流：1) 用 atlas_list_rooms 发现房间；2) 用 atlas_inspect_room 获取最新 revision 与画布摘要；3) 如需预设组件先调用 atlas_list_templates 查询 37 套模板 ID；4) 用 atlas_apply_ops 原子提交变更（建议携带 expectedRevision，大改动可先 dryRun: true 预演）；5) 用 atlas_get_history 查看历史并用 atlas_rollback_room 按 version 回档。',
+  `Atlas Hybrid Canvas v${MCP_SERVER_VERSION} MCP 服务端（内置 ${AGENT_TEMPLATE_COUNT} 套控件与背景模板，支持实时 WS 协同广播）。`,
+  `推荐操作流：1) 用 atlas_list_rooms 发现房间；2) 用 atlas_inspect_room 获取最新 revision 与画布摘要；3) 如需预设组件先调用 atlas_list_templates 查询 ${AGENT_TEMPLATE_COUNT} 套模板 ID；4) 用 atlas_apply_ops 原子提交变更（建议携带 expectedRevision，大改动可先 dryRun: true 预演）；5) 用 atlas_get_history 查看历史并用 atlas_rollback_room 按 version 回档。`,
   '画布契约：',
   '- 布局避让：省略 x/y 时自动防重叠放置；显式布局保持卡片间距 >= 40px，跨卡连线用 controlPoints: [{x, y}] 避让障碍卡片。',
   '- 端口与连线：控件默认单端口限连 1 条边（singleEdgePerPort: true），扇出/扇入需显式设 singleEdgePerPort: false 并定义 inputPorts/outputPorts；connect_edge 支持 sourceHandle/targetHandle/label/name/dashed/strokeStyle/pathType/animated/bidirectional/controlPoints。',
@@ -65,7 +77,7 @@ export function getMcpToolsDefinition() {
     },
     {
       name: 'atlas_list_templates',
-      description: '列出 Atlas Hybrid Canvas 内置的全部 37 套控件与背景模板（含 templateId、分类与说明），供 create_from_template 使用。',
+      description: `列出 Atlas Hybrid Canvas 内置的全部 ${AGENT_TEMPLATE_COUNT} 套控件与背景模板（含 id、分类与说明），供 create_from_template 使用。`,
       inputSchema: { type: 'object', properties: {} },
     },
     {
@@ -224,10 +236,11 @@ export async function handleMcpJsonRpcRequest(
 
       if (toolName === 'atlas_get_history') {
         const room = normalizeRoomPath(typeof args.room === 'string' ? args.room : cfg.defaultRoom);
-        const encoded = encodeRoomPathForUrl(room);
         const nodeId = typeof args.nodeId === 'string' && args.nodeId.trim() ? args.nodeId.trim() : '';
-        const query = nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : '';
-        const resp = await doFetch(`${baseUrl}/api/rooms/${encoded}/agent/history${query}`, {
+        // Use the unambiguous query endpoint: /api/rooms/<room>/agent/history is shadowed by the generic room history route.
+        const params = new URLSearchParams({ room });
+        if (nodeId) params.set('nodeId', nodeId);
+        const resp = await doFetch(`${baseUrl}/api/agent/history?${params.toString()}`, {
           method: 'GET',
           headers: { 'X-Agent-Api-Key': cfg.apiKey },
         });

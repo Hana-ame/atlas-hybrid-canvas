@@ -184,6 +184,39 @@ test('E2E live server (dist-server/server.mjs): auth session, Origin check, room
   );
   assert.ok(n2HistJson.entries[0].summary.includes('创建控件'));
 
+  // 7b) Agent history query endpoint must return real room history (and support nodeId filter)
+  const agentHistRes = await fetch(`${baseUrl}/api/agent/history?room=team%2Fe2e`, {
+    headers: { 'X-Agent-Api-Key': 'e2e-agent-key-0001' },
+  });
+  assert.equal(agentHistRes.status, 200);
+  const agentHistJson = (await agentHistRes.json()) as {
+    ok: boolean;
+    room: string;
+    entries: Array<{ version: number }>;
+  };
+  assert.equal(agentHistJson.ok, true);
+  assert.equal(agentHistJson.room, 'team/e2e');
+  assert.deepEqual(
+    agentHistJson.entries.map((e) => e.version),
+    [2, 1]
+  );
+
+  const agentNodeHistRes = await fetch(`${baseUrl}/api/agent/history?room=team%2Fe2e&nodeId=n2`, {
+    headers: { 'X-Agent-Api-Key': 'e2e-agent-key-0001' },
+  });
+  assert.equal(agentNodeHistRes.status, 200);
+  const agentNodeHistJson = (await agentNodeHistRes.json()) as {
+    ok: boolean;
+    room: string;
+    entries: Array<{ version: number }>;
+  };
+  assert.equal(agentNodeHistJson.ok, true);
+  assert.equal(agentNodeHistJson.room, 'team/e2e');
+  assert.deepEqual(
+    agentNodeHistJson.entries.map((e) => e.version),
+    [2]
+  );
+
   // 8) Rollback to v1 -> verify REST returns v1 AND WS client receives replace: true without n2
   wsFrames.length = 0;
   const rbRes = await fetch(`${baseUrl}/api/rooms/team/e2e/rollback`, {

@@ -46,7 +46,7 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
       ok: true,
       roomsEndpoint: '/api/agent/rooms',
       inspectEndpoint: '/api/rooms/<roomPath>/agent/state',
-      historyEndpoint: '/api/rooms/<roomPath>/agent/history',
+      historyEndpoint: '/api/agent/history?room=<roomPath>',
       opsEndpoint: '/api/rooms/<roomPath>/ops',
       defaultOpsEndpoint: '/api/ops',
       authHeader: 'X-Agent-Api-Key',
