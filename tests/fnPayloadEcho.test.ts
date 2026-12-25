@@ -92,3 +92,41 @@ test('发送前剔除旧 fnResult，返回结果再次回显也不会把它带�
     globalThis.fetch = originalFetch;
   }
 });
+
+test('单卡负载仅携带直接邻居快照，剔除无关卡片与邻居旧 fnResult', async () => {
+  const originalFetch = globalThis.fetch;
+  const capturedBodies: Array<Record<string, any>> = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
+    return new Response(JSON.stringify({ ok: true, updatedVars: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const self = makeEntity('node-self', { value: 1 });
+    const upstream = makeEntity('node-up', { value: 60, scale: 1.5, fnResult: { huge: 'x'.repeat(400_000) } });
+    const unrelated = makeEntity('node-far', { secret: 'must-not-be-sent' });
+    const res = await runWidgetFnOnPiRunner({
+      fnPath: '/fn/atlas-canvas/neighbor',
+      nodeId: 'node-self',
+      vars: { value: 1 },
+      selfEntity: self,
+      peers: { 'node-self': self, 'node-up': upstream, 'node-far': unrelated },
+      edges: [
+        { id: 'e1', source: 'node-up', target: 'node-self', targetHandle: 'in-1' },
+        { id: 'e2', source: 'node-far', target: 'node-far2', targetHandle: 'in-1' },
+      ] as any,
+    });
+    assert.equal(res?.ok, true);
+    const body = capturedBodies[0];
+    assert.equal(body.peers['node-up'].vars.value, 60);
+    assert.equal('fnResult' in body.peers['node-up'].vars, false);
+    assert.equal('node-far' in body.peers, false);
+    assert.equal(body.edges.length, 1);
+    assert.ok(JSON.stringify(body).length < 3000, '直接邻居方案不应重新带入大负载');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

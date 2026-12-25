@@ -1,9 +1,10 @@
 import { isSafeImageUrl } from '../../core/media/mediaHelper';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { buildEdgeRuntimeSnapshots, buildPeerWidgetSnapshots, computeSemanticPropagation } from '../../core/graph/widgetScriptGraph';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { isNodeOutputPinned, markTaskNodesStale, planReactivePropagation } from '../../core/graph/reactiveGraph';
 import { findNonOverlappingPosition, type RectBox } from '../../core/graph/placement';
+import { isBoxIntersecting } from '../../canvas-engine/spatial/viewportCulling';
 import type {
   EdgeSnapshot,
   PeerWidgetSnapshot,
@@ -533,6 +534,26 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     },
     [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
   );
+
+  // 初始化所有带 script 的控件：严格等待本地叠加层恢复完成后再首次渲染，避免恢复覆盖冲掉首帧 vars.contents
+  useEffect(() => {
+    if (!overlayHydrated) return;
+    const preloadBox = threeRingBounds.domPreloadBounds;
+    for (const node of Object.values(effectiveNodes)) {
+      if (!node.script || Array.isArray(node.effectiveVars?.contents) || renderedScriptsRef.current.has(node.id)) {
+        continue;
+      }
+      const nodeBox = {
+        minX: node.x,
+        minY: node.y,
+        maxX: node.x + node.width,
+        maxY: node.y + node.height,
+      };
+      if (!isBoxIntersecting(nodeBox, preloadBox)) continue;
+      renderedScriptsRef.current.add(node.id);
+      void executeUnifiedWidgetScript(node.id, { kind: 'render' });
+    }
+  }, [overlayHydrated, effectiveNodes, threeRingBounds, executeUnifiedWidgetScript]);
 
   const handleRunScriptClick = useCallback(
     async (nodeId: string, buttonId: string) => {

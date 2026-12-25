@@ -146,13 +146,15 @@ async function postToFnEndpoint(
 }
 
 /**
- * 单卡负载：发给某张卡片自己的 /fn 函数时，只带这张卡片自己的数据与直接相连的连线，
- * 绝不附带整张画布其他卡片的快照（peers 里只有自己）。
+ * 单卡负载：发给某张卡片自己的 /fn 函数时，只带这张卡片自己的数据、直接相连的连线，
+ * 以及这些连线另一端的直接邻居快照（供 widgets.inputs()/outputs() 读取上下游变量）；
+ * 其余无关卡片一律不传，避免请求体膨胀超过 pi-runner 256KB 上限。
  */
 function buildSingleCardPayload(params: {
   nodeId: string;
   vars: Record<string, unknown>;
   selfEntity?: PeerWidgetSnapshot;
+  peers: Record<string, PeerWidgetSnapshot>;
   edges: EdgeSnapshot[];
   trigger?: ScriptTriggerEvent;
 }): {
@@ -164,8 +166,14 @@ function buildSingleCardPayload(params: {
   const vars = stripDerivedFnResultVars(params.vars);
   const selfEntity = stripDerivedFnResultEntity(params.selfEntity);
   const selfId = selfEntity?.id ?? params.nodeId;
-  const peers: Record<string, PeerWidgetSnapshot> = selfEntity ? { [selfId]: selfEntity } : {};
   const edges = params.edges.filter((e) => e.source === selfId || e.target === selfId);
+  const peers: Record<string, PeerWidgetSnapshot> = selfEntity ? { [selfId]: selfEntity } : {};
+  for (const e of edges) {
+    const neighborId = e.source === selfId ? e.target : e.source;
+    if (!neighborId || neighborId === selfId || peers[neighborId]) continue;
+    const neighbor = stripDerivedFnResultEntity(params.peers[neighborId]);
+    if (neighbor) peers[neighborId] = neighbor;
+  }
   return { vars, selfEntity, peers, edges };
 }
 
