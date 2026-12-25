@@ -100,15 +100,13 @@ test('useBlueprintHistory, useBlueprintIO, useCanvasShortcuts, useOverlaySync, a
     });
 
     useCanvasShortcuts({
-      handleUndo: capturedHistory.handleUndo,
-      handleRedo: capturedHistory.handleRedo,
-      handleDeleteSelected: () => {},
-      setSearchOpen: () => {},
-      setSearchQuery: () => {},
-      setSelectedNodeId: () => {},
-      setSelectedAnnotationId: () => {},
-      setRoomModalOpen: () => {},
-      setSaveModalOpen: () => {},
+      onToggleSearch: () => {},
+      onUndo: capturedHistory.handleUndo,
+      onRedo: capturedHistory.handleRedo,
+      onDuplicateSelected: () => {},
+      onDeleteSelected: () => {},
+      onFitView: () => {},
+      onEscape: () => {},
     });
 
     useOverlaySync(overlay, true, setOverlay, setStatus, () => {}, 'team/test');

@@ -21,6 +21,53 @@ export interface CanvasShortcutsOptions {
   onEscape?: () => void;
 }
 
+export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShortcutsOptions): void {
+  const { onToggleSearch, onUndo, onRedo, onDuplicateSelected, onDeleteSelected, onFitView, onEscape } = options;
+  const target = e.target as HTMLElement | null;
+  const tag = target?.tagName;
+  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+
+  if (key === 'escape') {
+    onEscape?.();
+    return;
+  }
+
+  if (mod && key === 'k') {
+    e.preventDefault();
+    onToggleSearch();
+    return;
+  }
+
+  if (isEditing) return;
+
+  if (mod) {
+    if (key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      onUndo();
+    } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+      e.preventDefault();
+      onRedo();
+    } else if (key === 'd' && onDuplicateSelected) {
+      e.preventDefault();
+      onDuplicateSelected();
+    }
+    return;
+  }
+
+  if ((key === 'delete' || key === 'backspace') && onDeleteSelected) {
+    e.preventDefault();
+    onDeleteSelected();
+    return;
+  }
+
+  if ((key === 'f' || key === '0') && onFitView) {
+    e.preventDefault();
+    onFitView();
+  }
+}
+
 export function useCanvasShortcuts({
   onToggleSearch,
   onUndo,
@@ -32,49 +79,9 @@ export function useCanvasShortcuts({
 }: CanvasShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-
-      if (key === 'escape') {
-        onEscape?.();
-        return;
-      }
-
-      if (mod && key === 'k') {
-        e.preventDefault();
-        onToggleSearch();
-        return;
-      }
-
-      if (isEditing) return;
-
-      if (mod) {
-        if (key === 'z' && !e.shiftKey) {
-          e.preventDefault();
-          onUndo();
-        } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
-          e.preventDefault();
-          onRedo();
-        } else if (key === 'd' && onDuplicateSelected) {
-          e.preventDefault();
-          onDuplicateSelected();
-        }
-        return;
-      }
-
-      if ((key === 'delete' || key === 'backspace') && onDeleteSelected) {
-        e.preventDefault();
-        onDeleteSelected();
-        return;
-      }
-
-      if ((key === 'f' || key === '0') && onFitView) {
-        e.preventDefault();
-        onFitView();
-      }
+      dispatchCanvasShortcutKey(e, {
+        onToggleSearch, onUndo, onRedo, onDuplicateSelected, onDeleteSelected, onFitView, onEscape,
+      });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

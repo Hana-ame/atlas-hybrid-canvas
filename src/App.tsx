@@ -274,7 +274,9 @@ function HybridCanvasWorkspace() {
     onToggleSearch: toggleSearchOpen,
     onUndo: handleUndo,
     onRedo: handleRedo,
+    onDuplicateSelected: groupOps.handleDuplicateSelectedGroup,
     onDeleteSelected: groupOps.deleteSelected,
+    onFitView: () => void rf.fitView({ padding: 0.16, duration: 240 }),
     onEscape: handleShortcutEscape,
   });
 
