@@ -22,11 +22,11 @@ export interface CanvasShortcutsOptions {
 }
 
 export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShortcutsOptions): void {
-  if (e.isComposing) return;
+  if (e.isComposing || e.defaultPrevented) return;
   const { onToggleSearch, onUndo, onRedo, onDuplicateSelected, onDeleteSelected, onFitView, onEscape } = options;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
-  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable;
+  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || target?.isContentEditable;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
 
@@ -35,9 +35,9 @@ export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShort
     return;
   }
 
-  if (mod && key === 'k') {
+  if (mod && !e.altKey && !e.shiftKey && key === 'k') {
     e.preventDefault();
-    onToggleSearch();
+    if (!e.repeat) onToggleSearch();
     return;
   }
 
@@ -50,20 +50,20 @@ export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShort
     } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
       e.preventDefault();
       onRedo();
-    } else if (key === 'd' && onDuplicateSelected) {
+    } else if (!e.altKey && !e.shiftKey && key === 'd' && onDuplicateSelected) {
       e.preventDefault();
       if (!e.repeat) onDuplicateSelected();
     }
     return;
   }
 
-  if ((key === 'delete' || key === 'backspace') && onDeleteSelected) {
+  if (!e.altKey && (key === 'delete' || key === 'backspace') && onDeleteSelected) {
     e.preventDefault();
-    onDeleteSelected();
+    if (!e.repeat) onDeleteSelected();
     return;
   }
 
-  if ((key === 'f' || key === '0') && onFitView) {
+  if (!e.altKey && !e.shiftKey && (key === 'f' || key === '0') && onFitView) {
     e.preventDefault();
     if (!e.repeat) onFitView();
   }

@@ -10,20 +10,24 @@ function makeKeyEvent(
     ctrlKey?: boolean;
     metaKey?: boolean;
     shiftKey?: boolean;
+    altKey?: boolean;
     tagName?: string;
     isContentEditable?: boolean;
     repeat?: boolean;
     isComposing?: boolean;
+    defaultPrevented?: boolean;
   } = {}
 ) {
-  let prevented = false;
+  let prevented = !!opts.defaultPrevented;
   const event = {
     key,
     ctrlKey: !!opts.ctrlKey,
     metaKey: !!opts.metaKey,
     shiftKey: !!opts.shiftKey,
+    altKey: !!opts.altKey,
     repeat: !!opts.repeat,
     isComposing: !!opts.isComposing,
+    get defaultPrevented() { return prevented; },
     target: { tagName: opts.tagName ?? 'DIV', isContentEditable: !!opts.isContentEditable },
     preventDefault() { prevented = true; },
   } as unknown as KeyboardEvent;
@@ -90,6 +94,7 @@ test('dispatchCanvasShortcutKey: 输入框/可编辑区域/select 内不触发 C
     { tagName: 'INPUT', isContentEditable: false },
     { tagName: 'TEXTAREA', isContentEditable: false },
     { tagName: 'SELECT', isContentEditable: false },
+    { tagName: 'OPTION', isContentEditable: false },
     { tagName: 'DIV', isContentEditable: true },
   ]) {
     const { calls, options } = makeOptions();
@@ -129,6 +134,37 @@ test('dispatchCanvasShortcutKey: 输入法 composition 期间不触发 Escape �
   assert.deepEqual(calls, []);
   assert.equal(esc.wasPrevented(), false);
   assert.equal(k.wasPrevented(), false);
+});
+
+test('dispatchCanvasShortcutKey: 忽略 Alt/Shift 多余修饰键组合、重复 Ctrl+K/Delete 与已 preventDefault 事件', () => {
+  const { calls, options } = makeOptions();
+  const shouldIgnore = [
+    makeKeyEvent('f', { altKey: true }),
+    makeKeyEvent('0', { altKey: true }),
+    makeKeyEvent('f', { shiftKey: true }),
+    makeKeyEvent('d', { ctrlKey: true, altKey: true }),
+    makeKeyEvent('d', { ctrlKey: true, shiftKey: true }),
+    makeKeyEvent('Delete', { altKey: true }),
+  ];
+  for (const ev of shouldIgnore) {
+    dispatchCanvasShortcutKey(ev.event, options);
+    assert.equal(ev.wasPrevented(), false);
+  }
+  for (const ev of [
+    makeKeyEvent('Escape', { defaultPrevented: true }),
+    makeKeyEvent('d', { ctrlKey: true, defaultPrevented: true }),
+  ]) {
+    dispatchCanvasShortcutKey(ev.event, options);
+  }
+  assert.deepEqual(calls, []);
+
+  const kRepeat = makeKeyEvent('k', { ctrlKey: true, repeat: true });
+  dispatchCanvasShortcutKey(kRepeat.event, options);
+  const delRepeat = makeKeyEvent('Delete', { repeat: true });
+  dispatchCanvasShortcutKey(delRepeat.event, options);
+  assert.deepEqual(calls, []);
+  assert.equal(kRepeat.wasPrevented(), true);
+  assert.equal(delRepeat.wasPrevented(), true);
 });
 
 test('App.tsx 真实绑定 Ctrl+D 复制与 F/0 适配视图回调，且 onFitView 使用稳定 useCallback 引用', () => {

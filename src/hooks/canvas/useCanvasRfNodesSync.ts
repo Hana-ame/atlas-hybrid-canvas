@@ -46,13 +46,17 @@ export function buildGroupSiblingDragEndChanges(params: {
   explicitPosIds: Set<string>;
   curNodes: Node[];
   draggingNodeIds: Set<string>;
+  handledSiblingIds?: Set<string>;
 }): NodeChange[] {
-  const { siblings, explicitPosIds, curNodes, draggingNodeIds } = params;
+  const { siblings, explicitPosIds, curNodes, draggingNodeIds, handledSiblingIds } = params;
   const changes: NodeChange[] = [];
   for (const sibId of siblings) {
     if (explicitPosIds.has(sibId)) continue;
-    draggingNodeIds.delete(sibId);
+    if (handledSiblingIds?.has(sibId)) continue;
+    const wasInRef = draggingNodeIds.delete(sibId);
     const sibNode = curNodes.find((n) => n.id === sibId);
+    if (!wasInRef && !sibNode?.dragging) continue;
+    handledSiblingIds?.add(sibId);
     changes.push({
       id: sibId,
       type: 'position',
@@ -61,6 +65,15 @@ export function buildGroupSiblingDragEndChanges(params: {
     });
   }
   return changes;
+}
+
+/** 拖拽结束时仅在取整坐标与当前生效节点不同步时才写入历史/补丁，避免无位移拖动污染撤销栈。 */
+export function shouldCommitDragFinal(
+  effectiveNode: Pick<EffectiveBlueprintNode, 'x' | 'y'> | undefined,
+  x: number,
+  y: number
+): boolean {
+  return !effectiveNode || effectiveNode.x !== x || effectiveNode.y !== y;
 }
 
 export interface UseCanvasRfNodesSyncOptions {
@@ -341,6 +354,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       const annRemovals: string[] = [];
       const safeChanges: NodeChange[] = [];
       const curNodes = rfNodesRef.current;
+      const handledSiblingEndIds = new Set<string>();
 
       for (const ch of changes) {
         if (ch.type === 'remove') {
@@ -403,19 +417,24 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
                   explicitPosIds,
                   curNodes,
                   draggingNodeIds: draggingNodeIdsRef.current,
+                  handledSiblingIds: handledSiblingEndIds,
                 })
               );
               if (pos) {
-                widgetFinals.push({ id: ch.id, x: Math.round(pos.x), y: Math.round(pos.y) });
+                const nx = Math.round(pos.x);
+                const ny = Math.round(pos.y);
+                if (shouldCommitDragFinal(effectiveNodesRef.current[ch.id], nx, ny)) {
+                  widgetFinals.push({ id: ch.id, x: nx, y: ny });
+                }
                 for (const sibId of siblings) {
                   if (explicitPosIds.has(sibId)) continue;
                   const sibNode = curNodes.find((n) => n.id === sibId);
                   if (sibNode) {
-                    widgetFinals.push({
-                      id: sibId,
-                      x: Math.round(sibNode.position.x),
-                      y: Math.round(sibNode.position.y),
-                    });
+                    const sx = Math.round(sibNode.position.x);
+                    const sy = Math.round(sibNode.position.y);
+                    if (shouldCommitDragFinal(effectiveNodesRef.current[sibId], sx, sy)) {
+                      widgetFinals.push({ id: sibId, x: sx, y: sy });
+                    }
                   }
                 }
               }
