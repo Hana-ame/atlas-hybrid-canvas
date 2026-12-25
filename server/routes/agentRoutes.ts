@@ -10,6 +10,7 @@ import type {
 } from '../../src/core/runtime/agentOps';
 import type { RoomServerHandle } from '../roomServer';
 import { computeBlueprintGhostDiff } from '../../src/core/runtime/ghostDiff';
+import { findZoneAclViolationForTransition } from '../../src/core/graph/zonePermissions';
 
 export interface AgentRoutesDeps {
   app: express.Express;
@@ -28,7 +29,15 @@ export interface AgentRoutesDeps {
   authorizeAgentOpsWrite?: (
     req: express.Request,
     roomPath: string
-  ) => { ok: boolean; status?: number; error?: string };
+  ) => {
+    ok: boolean;
+    status?: number;
+    error?: string;
+    /** 管理员 / Agent 密钥 / noAuth 绕过分区 ACL；普通成员按 actor+role 校验。 */
+    bypassZoneAcl?: boolean;
+    actor?: string;
+    role?: 'admin' | 'member' | 'guest';
+  };
   agentOps: {
     applyAgentOperations: typeof applyAgentOperationsFn;
     getAgentToolSchema: typeof getAgentToolSchemaFn;
@@ -137,12 +146,14 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
     };
     const rawOps = body.ops !== undefined ? body.ops : body.commands;
     const normalizedRoom = normalizeRoomPath(roomPath);
+    let opsAuthMeta: { bypassZoneAcl?: boolean; actor?: string; role?: 'admin' | 'member' | 'guest' } = {};
     if (authorizeAgentOpsWrite) {
       const auth = authorizeAgentOpsWrite(req, normalizedRoom);
       if (!auth.ok) {
         res.status(auth.status || 403).json({ ok: false, error: auth.error || `无权向房间 ${normalizedRoom} 下发命令` });
         return;
       }
+      opsAuthMeta = { bypassZoneAcl: auth.bypassZoneAcl, actor: auth.actor, role: auth.role };
     }
     const isDryRun = body.dryRun === true;
 
@@ -169,6 +180,17 @@ export function registerAgentRoutes(deps: AgentRoutesDeps): void {
       if (!applied.ok) {
         res.status(400).json({ ok: false, error: applied.error, failedIndex: applied.failedIndex });
         return;
+      }
+      if (!opsAuthMeta.bypassZoneAcl && opsAuthMeta.role) {
+        const violation = findZoneAclViolationForTransition(
+          currentBlueprint as any,
+          applied.blueprint as any,
+          { actor: opsAuthMeta.actor || actor, role: opsAuthMeta.role }
+        );
+        if (violation) {
+          res.status(403).json({ ok: false, error: `分区 ACL 拒绝：${violation}` });
+          return;
+        }
       }
 
       if (isDryRun) {

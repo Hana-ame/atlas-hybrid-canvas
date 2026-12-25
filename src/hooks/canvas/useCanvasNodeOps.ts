@@ -18,7 +18,7 @@ import {
 import type { CanvasNodeOpsCtx } from './canvasCtx';
 
 export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
-  const { SELF_CID, baseRef, commitInteractiveNodePatches, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef } = ctx;
+  const { SELF_CID, baseRef, commitInteractiveNodePatches, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, onCancelNodeDrag, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef } = ctx;
   const handlePatchNode = useCallback((nodeId: string, patch: Partial<EffectiveBlueprintNode>, options?: { debounceHistory?: boolean }) => {
     const cleanPatch = pickLocalNodePatch(patch);
     if (Object.keys(cleanPatch).length === 0) return;
@@ -301,6 +301,7 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
       setStatusLog(`节点「${targetNode.title}」已锁定，请先解锁再删除`);
       return;
     }
+    onCancelNodeDrag?.();
     pushHistory();
     const affectedTargets = new Set<string>();
     const nextEdgesSnap: Record<string, BlueprintEdge> = {};
@@ -350,27 +351,32 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
     });
     setInspectingNodeId((cur) => (cur === nodeId ? null : cur));
     setStatusLog('已删除控件及其关联连线');
-  }, [pushHistory, executeUnifiedWidgetScript]);
+  }, [pushHistory, executeUnifiedWidgetScript, onCancelNodeDrag]);
 
   const handleSaveAsTemplate = useCallback((node: EffectiveBlueprintNode) => {
     const name = window.prompt('为这个自定义模板起个名字：', node.title);
     if (!name) return;
     const tpl = nodeToCustomTemplate(node, name);
+    let nextTemplates: Parameters<typeof saveCustomTemplates>[0] | null = null;
     setCustomTemplates((prev) => {
       const next = [tpl, ...prev];
-      void saveCustomTemplates(next);
+      nextTemplates = next;
       return next;
     });
+    // 持久化副作用移到 updater 外：StrictMode 双调 updater 时不会重复写 IndexedDB。
+    if (nextTemplates) void saveCustomTemplates(nextTemplates);
     setTemplateDrawerOpen(true);
     setStatusLog(`已保存到「我的模板」并写入 IndexedDB：${tpl.name}`);
   }, []);
 
   const handleDeleteCustomTemplate = useCallback((tplId: string) => {
+    let nextTemplates: Parameters<typeof saveCustomTemplates>[0] | null = null;
     setCustomTemplates((prev) => {
       const next = prev.filter((t) => t.id !== tplId);
-      void saveCustomTemplates(next);
+      nextTemplates = next;
       return next;
     });
+    if (nextTemplates) void saveCustomTemplates(nextTemplates);
   }, []);
 
   const handleUpdateAnnotation = useCallback((id: string, patch: Partial<CanvasAnnotation>) => {

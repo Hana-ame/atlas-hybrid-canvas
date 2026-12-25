@@ -11,6 +11,8 @@ import {
   scheduleSaveLocalOverlay,
 } from '../src/core/sync/layeredStore.ts';
 import { createLocalRoomTransport, type LocalRoomStorageAdapter } from '../src/core/sync/roomTransport.ts';
+import { findZoneAclViolationForTransition } from '../src/core/graph/zonePermissions.ts';
+import { collectStaleGroupSiblingIds } from '../src/hooks/canvas/useCanvasRfNodesSync.ts';
 import type { BaseBlueprint } from '../src/core/types.ts';
 
 test('外部蓝图脚本统计：节点脚本与按钮脚本均计数并生成确认警告', () => {
@@ -99,6 +101,105 @@ test('runtimeVars 不能解锁底图或本地 patch 已锁定的节点，用户�
 
   const unlocked = resolveEffectiveNodes(base, { ...overlay, nodePatches: { lockedByBase: { locked: false } } });
   assert.equal(unlocked.lockedByBase.locked, false, '用户显式 patch 解锁必须生效');
+});
+
+test('defaultVars 驱动的 locked/dataLocked 也不能被 runtimeVars 解除', () => {
+  const base = {
+    version: 1,
+    nodes: {
+      lockByDefault: {
+        id: 'lockByDefault',
+        title: 'D',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 80,
+        defaultVars: { locked: true, dataLocked: true },
+        rev: 1,
+        cid: 'c1',
+      },
+      normalDefault: {
+        id: 'normalDefault',
+        title: 'E',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 80,
+        defaultVars: { locked: false, dataLocked: false },
+        rev: 1,
+        cid: 'c1',
+      },
+    },
+    edges: {},
+    annotations: {},
+  } as unknown as BaseBlueprint;
+  const overlay = createEmptyOverlay();
+  overlay.runtimeVars = {
+    lockByDefault: { locked: false, dataLocked: false },
+    normalDefault: { locked: true, dataLocked: true },
+  };
+  const resolved = resolveEffectiveNodes(base, overlay);
+  assert.equal(resolved.lockByDefault.locked, true, 'defaultVars.locked 不能被 runtimeVars 解除');
+  assert.equal(resolved.lockByDefault.dataLocked, true, 'defaultVars.dataLocked 不能被 runtimeVars 解除');
+  assert.equal(resolved.normalDefault.locked, true, 'runtimeVars 仍可锁定默认未锁节点');
+  assert.equal(resolved.normalDefault.dataLocked, true);
+});
+
+test('远端删除卡组主卡后，同组存活兄弟节点的陈旧拖拽态一并清理', () => {
+  const prevRfNodes = [
+    { id: 'main', data: { entity: { id: 'main', groupId: 'g1' } } },
+    { id: 'sib', data: { entity: { id: 'sib', groupId: 'g1' } } },
+  ] as any;
+  const effectiveNodes = {
+    sib: { id: 'sib', groupId: 'g1' },
+    other: { id: 'other', groupId: 'g2' },
+    normal: { id: 'normal' },
+  } as any;
+  const dragging = new Set(['sib', 'other']);
+  assert.deepEqual(collectStaleGroupSiblingIds(['main'], prevRfNodes, effectiveNodes, dragging), ['sib']);
+  assert.deepEqual(collectStaleGroupSiblingIds([], prevRfNodes, effectiveNodes, dragging), []);
+});
+
+test('commands 状态跃迁分区 ACL：成员不能改锁定节点/删边/改 ACL，管理员与有权限成员放行', () => {
+  const zone = {
+    id: 'zone-lock',
+    kind: 'text',
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 400,
+    text: '锁区',
+    rev: 1,
+    cid: 'admin',
+    acl: { default: { write: false }, users: { alice: { write: true } } },
+  };
+  const node = { id: 'n-in', x: 20, y: 20, width: 100, height: 80, title: 'in', rev: 1, cid: 'admin' };
+  const outside = { id: 'n-out', x: 900, y: 900, width: 100, height: 80, title: 'out', rev: 1, cid: 'admin' };
+  const before: any = { annotations: { 'zone-lock': zone }, nodes: { 'n-in': node, 'n-out': outside }, edges: {} };
+  const moved: any = { ...before, nodes: { ...before.nodes, 'n-in': { ...node, x: 30, rev: 2 } } };
+  const edgeAdded: any = {
+    ...before,
+    edges: { e1: { id: 'e1', source: 'n-in', target: 'n-out', sourceHandle: 'out', targetHandle: 'in', rev: 1 } },
+  };
+  const aclChanged: any = {
+    ...before,
+    annotations: { 'zone-lock': { ...zone, acl: { default: { write: true }, users: {} }, rev: 2 } },
+  };
+
+  assert.match(
+    String(findZoneAclViolationForTransition(before, moved, { actor: 'bob', role: 'member' })),
+    /受写锁保护的分区/
+  );
+  assert.match(
+    String(findZoneAclViolationForTransition(before, edgeAdded, { actor: 'bob', role: 'member' })),
+    /连线 e1 的端点位于受写锁保护的分区/
+  );
+  assert.match(
+    String(findZoneAclViolationForTransition(before, aclChanged, { actor: 'bob', role: 'member' })),
+    /权限策略由管理员维护/
+  );
+  assert.equal(findZoneAclViolationForTransition(before, moved, { actor: 'alice', role: 'member' }), null);
+  assert.equal(findZoneAclViolationForTransition(before, aclChanged, { actor: 'root', role: 'admin' }), null);
 });
 
 test('本地 roomTransport 写入失败时返回 507 而不是假成功', async () => {

@@ -129,6 +129,88 @@ export function canMutateZoneAnnotation(
   return resolveFlagFromPolicy(zone.acl, 'write', actorKey, roleKey);
 }
 
+type ZoneAclBlueprintLike = {
+  nodes?: Record<string, any>;
+  annotations?: Record<string, any>;
+  edges?: Record<string, any>;
+};
+
+/**
+ * 校验一次蓝图状态跃迁是否越过分区 ACL（用于 /api/commands 等批量操作入口）。
+ * 返回 null 表示允许，否则返回具体拒绝原因。
+ */
+export function findZoneAclViolationForTransition(
+  before: ZoneAclBlueprintLike,
+  after: ZoneAclBlueprintLike,
+  user: ZoneUserIdentity
+): string | null {
+  const roleKey = String(user.role || '').trim().toLowerCase();
+  if (roleKey === 'admin') return null;
+
+  const beforeNodes = before.nodes ?? {};
+  const afterNodes = after.nodes ?? {};
+  for (const id of new Set([...Object.keys(beforeNodes), ...Object.keys(afterNodes)])) {
+    const oldNode = beforeNodes[id];
+    const newNode = afterNodes[id];
+    if (JSON.stringify(oldNode ?? null) === JSON.stringify(newNode ?? null)) continue;
+    const oldAccess = evaluateZoneAccess(oldNode, before.annotations, user);
+    const newAccess = evaluateZoneAccess(newNode, after.annotations, user);
+    if (!oldAccess.canWrite || !newAccess.canWrite) {
+      return `节点 ${id} 位于受写锁保护的分区，无权修改`;
+    }
+    const workflowChanged =
+      JSON.stringify(oldNode?.workflow ?? null) !== JSON.stringify(newNode?.workflow ?? null);
+    if (workflowChanged && (!oldAccess.canRun || !newAccess.canRun)) {
+      return `节点 ${id} 位于受运行锁保护的分区，无权修改工作流`;
+    }
+  }
+
+  const beforeAnns = before.annotations ?? {};
+  const afterAnns = after.annotations ?? {};
+  for (const id of new Set([...Object.keys(beforeAnns), ...Object.keys(afterAnns)])) {
+    const oldAnn = beforeAnns[id];
+    const newAnn = afterAnns[id];
+    if (JSON.stringify(oldAnn ?? null) === JSON.stringify(newAnn ?? null)) continue;
+    if (JSON.stringify(oldAnn?.acl ?? null) !== JSON.stringify(newAnn?.acl ?? null)) {
+      return `分区 ${id} 的权限策略由管理员维护，无权改写`;
+    }
+    if (oldAnn?.acl && !canMutateZoneAnnotation(oldAnn, user)) {
+      return `分区 ${id} 已对你加写锁，无权修改`;
+    }
+    if (oldAnn) {
+      const selfAccess = evaluateZoneAccess(oldAnn, { [id]: oldAnn }, user);
+      if (!selfAccess.canWrite) {
+        return `分区 ${id} 已对你加写锁，无权修改`;
+      }
+    }
+  }
+
+  const beforeEdges = before.edges ?? {};
+  const afterEdges = after.edges ?? {};
+  for (const id of new Set([...Object.keys(beforeEdges), ...Object.keys(afterEdges)])) {
+    const oldEdge = beforeEdges[id];
+    const newEdge = afterEdges[id];
+    if (JSON.stringify(oldEdge ?? null) === JSON.stringify(newEdge ?? null)) continue;
+    if (oldEdge) {
+      for (const endpointId of [oldEdge.source, oldEdge.target]) {
+        const endpoint = beforeNodes[endpointId];
+        if (endpoint && !evaluateZoneAccess(endpoint, before.annotations, user).canWrite) {
+          return `连线 ${id} 的端点位于受写锁保护的分区，无权修改`;
+        }
+      }
+    }
+    if (newEdge) {
+      for (const endpointId of [newEdge.source, newEdge.target]) {
+        const endpoint = afterNodes[endpointId];
+        if (endpoint && !evaluateZoneAccess(endpoint, after.annotations, user).canWrite) {
+          return `连线 ${id} 的端点位于受写锁保护的分区，无权创建`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function evaluateZoneAccess(
   node: Pick<BlueprintNode, 'x' | 'y' | 'width' | 'height' | 'parentZoneId'> | undefined,
   annotations: Record<string, CanvasAnnotation> | Iterable<CanvasAnnotation> | undefined,

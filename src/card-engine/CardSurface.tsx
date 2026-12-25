@@ -228,12 +228,19 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
           >
             <button
               type="button"
-              title="复制控件"
+              disabled={!canZoneWrite || Boolean(entity.locked)}
+              title={
+                !canZoneWrite
+                  ? '分区写锁已开启，当前用户不可复制'
+                  : entity.locked
+                    ? '已锁定，解锁后可复制'
+                    : '复制控件'
+              }
               onClick={(e) => {
                 e.stopPropagation();
-                onDuplicateNode(entity.id);
+                if (canZoneWrite && !entity.locked) onDuplicateNode(entity.id);
               }}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:pointer-events-none disabled:opacity-25"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -372,12 +379,14 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (!canZoneWrite || entity.locked) return;
                             onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
                           }}
                           onKeyDown={(e) => {
                             if (e.key === ' ' || e.key === 'Enter') {
                               e.preventDefault();
                               e.stopPropagation();
+                              if (!canZoneWrite || entity.locked) return;
                               onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
                             }
                           }}

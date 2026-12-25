@@ -125,6 +125,7 @@ export type CanvasNodeOpsCtx = Pick<
   Pick<CanvasScriptRuntimeCtx, 'renderedScriptsRef' | 'setScriptLogsByNode'> & {
     commitInteractiveNodePatches: (patches: Record<string, LocalNodePatch>) => void;
     executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
+    onCancelNodeDrag?: () => void;
   };
 
 /** useCanvasEdgeOps 只碰底座与连线面板状态 */

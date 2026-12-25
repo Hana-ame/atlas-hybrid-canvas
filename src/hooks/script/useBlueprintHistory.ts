@@ -129,6 +129,7 @@ export function useBlueprintHistory(
   const handleUndo = useCallback(() => {
     const hotPrev = pastHotRef.current.pop();
     if (hotPrev) {
+      historyGenRef.current += 1;
       futureRef.current.push({
         base: safeClone(baseRef.current),
         overlay: safeClone(overlayRef.current),
@@ -142,6 +143,7 @@ export function useBlueprintHistory(
 
     const coldKey = pastColdKeysRef.current.pop();
     if (!coldKey) return;
+    historyGenRef.current += 1;
     const undoGeneration = historyGenRef.current;
     syncMeta();
     void enqueueIdb(async () => {
@@ -170,6 +172,7 @@ export function useBlueprintHistory(
   const handleRedo = useCallback(() => {
     const next = futureRef.current.pop();
     if (!next) return;
+    historyGenRef.current += 1;
     pastHotRef.current.push({
       base: safeClone(baseRef.current),
       overlay: safeClone(overlayRef.current),

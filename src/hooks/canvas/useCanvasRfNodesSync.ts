@@ -113,6 +113,33 @@ export function pruneStaleDraggingNodeIds(
   return removed;
 }
 
+/**
+ * 远端删除卡组主卡时，存活兄弟节点可能仍被标记为拖拽中（主卡的 dragging:false 不会再到达）。
+ * 依据上一轮投影中已消失节点残留的 entity.groupId，找出同组仍存活的拖拽节点一并清理，避免永久卡死拖拽态。
+ */
+export function collectStaleGroupSiblingIds(
+  staleIds: readonly string[],
+  prevRfNodes: readonly Node[],
+  effectiveNodes: Record<string, EffectiveBlueprintNode>,
+  draggingIds: ReadonlySet<string>
+): string[] {
+  if (staleIds.length === 0 || draggingIds.size === 0) return [];
+  const groupIds = new Set<string>();
+  for (const staleId of staleIds) {
+    const prev = prevRfNodes.find((n) => n.id === staleId);
+    const gid = (prev?.data as { entity?: { groupId?: unknown } } | undefined)?.entity?.groupId;
+    if (typeof gid === 'string' && gid.trim()) groupIds.add(gid);
+  }
+  if (groupIds.size === 0) return [];
+  const out: string[] = [];
+  for (const [id, node] of Object.entries(effectiveNodes)) {
+    if (!draggingIds.has(id)) continue;
+    const gid = typeof node.groupId === 'string' ? node.groupId : '';
+    if (gid && groupIds.has(gid)) out.push(id);
+  }
+  return out;
+}
+
 /** 是否存在仍然对应生效节点的拖拽 ID；只有陈旧 ID 时不应继续阻塞 chunk 重建。 */
 export function hasLiveDraggingNode(
   draggingIds: ReadonlySet<string>,
@@ -240,8 +267,18 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       effectiveNodes,
       effectiveAnnotations
     );
-    const droppedDraggingState = staleDraggingIds.length > 0;
     const staleDraggingIdSet = new Set(staleDraggingIds);
+    const staleGroupSiblingIds = collectStaleGroupSiblingIds(
+      staleDraggingIds,
+      rfNodesRef.current,
+      effectiveNodes,
+      draggingNodeIdsRef.current
+    );
+    for (const sibId of staleGroupSiblingIds) {
+      draggingNodeIdsRef.current.delete(sibId);
+      staleDraggingIdSet.add(sibId);
+    }
+    const droppedDraggingState = staleDraggingIdSet.size > 0;
 
     const visibleChunks = chunkManagerRef.current.queryVisibleChunks(threeRingBounds.domPreloadBounds);
     const visibleIds = new Set<string>();

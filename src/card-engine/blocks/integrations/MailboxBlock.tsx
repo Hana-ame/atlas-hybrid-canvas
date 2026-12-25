@@ -163,7 +163,16 @@ function MailboxBlockInner({
     };
   }, [effectiveBox, fetchMails, incomingMailRaw]);
 
+  const canClearMailbox = (() => {
+    const caps = getClientAuthCapabilities();
+    return !caps.probed || caps.canPublish;
+  })();
   const handleClear = useCallback(async () => {
+    const caps = getClientAuthCapabilities();
+    if (caps.probed && !caps.canPublish) {
+      setErrorText('当前身份无权清空共享邮件库（只读/未授权）');
+      return;
+    }
     setBusy(true);
     try {
       const resp = await fetch(`/api/mailbox?box=${encodeURIComponent(effectiveBox)}`, {
@@ -216,8 +225,8 @@ function MailboxBlockInner({
         <button
           type="button"
           onClick={() => void handleClear()}
-          disabled={busy || mails.length === 0}
-          title="清空当前邮件库"
+          disabled={busy || mails.length === 0 || !canClearMailbox}
+          title={!canClearMailbox ? '当前身份无权清空共享邮件库' : '清空当前邮件库'}
           className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 disabled:opacity-40"
         >
           <Trash2 className="h-3 w-3" />

@@ -234,7 +234,9 @@ function HybridCanvasWorkspace() {
   } = useWidgetScriptExecution(canvasCtx);
   useEffect(() => bindCordisNodeActions(nodeActions), [nodeActions]);
 
-  const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript };
+  const nodeDragCancelRef = useRef<(() => void) | null>(null);
+  const onCancelNodeDragStable = useCallback(() => nodeDragCancelRef.current?.(), []);
+  const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript, onCancelNodeDrag: onCancelNodeDragStable };
   const nodeOps = useCanvasNodeOps(nodeOpsCtx);
 
   const { onNodesChange, cancelDraggingNodeState } = useCanvasRfNodesSync({
@@ -250,6 +252,7 @@ function HybridCanvasWorkspace() {
     handleRemoveDanglingPlug: nodeOps.handleRemoveDanglingPlug, handleOpenWidgetHistory,
     handleUpdateAnnotation: nodeOps.handleUpdateAnnotation, handleDeleteAnnotation: nodeOps.handleDeleteAnnotation,
   });
+  nodeDragCancelRef.current = cancelDraggingNodeState;
 
   const edgeCtx: CanvasEdgeOpsCtx = {
     SELF_CID, baseRef, pushHistory, setBase,

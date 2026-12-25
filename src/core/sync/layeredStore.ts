@@ -512,18 +512,25 @@ export function resolveEffectiveNodes(
       hasRuntimeVars,
     };
     // 锁定保护单调：脚本 runtimeVars 不能把已锁定的节点解锁；但用户显式 patch（如解锁操作）优先。
-    const hasLockedSource = patch?.locked !== undefined || baseNode.locked !== undefined || rtVarDriven.locked !== undefined;
+    const hasLockedSource =
+      patch?.locked !== undefined ||
+      baseNode.locked !== undefined ||
+      defaultVarDriven.locked !== undefined ||
+      rtVarDriven.locked !== undefined;
     if (hasLockedSource) {
       resolved.locked = patch?.locked !== undefined
         ? Boolean(patch.locked)
-        : Boolean(baseNode.locked || rtVarDriven.locked);
+        : Boolean(baseNode.locked || defaultVarDriven.locked || rtVarDriven.locked);
     }
     const hasDataLockedSource =
-      patch?.dataLocked !== undefined || baseNode.dataLocked !== undefined || rtVarDriven.dataLocked !== undefined;
+      patch?.dataLocked !== undefined ||
+      baseNode.dataLocked !== undefined ||
+      defaultVarDriven.dataLocked !== undefined ||
+      rtVarDriven.dataLocked !== undefined;
     if (hasDataLockedSource) {
       resolved.dataLocked = patch?.dataLocked !== undefined
         ? Boolean(patch.dataLocked)
-        : Boolean(baseNode.dataLocked || rtVarDriven.dataLocked);
+        : Boolean(baseNode.dataLocked || defaultVarDriven.dataLocked || rtVarDriven.dataLocked);
     }
     result[id] = resolved;
   }

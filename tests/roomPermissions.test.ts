@@ -234,14 +234,14 @@ test('per-member distinct HttpOnly Cookies, room ACL isolation, revocation & gue
     assert.equal(alicePubB.status, 403);
 
     // 3.1 安全回归：跨房间 clone 必须校验目标房间写权限；匿名用户也不能借 clone 写房间
-    const aliceCloneCrossRoom = await httpRequest(`${baseUrl}/api/rooms/team-a/blueprint/clone`, {
+    const aliceCloneCrossRoom = await httpRequest(`${baseUrl}/api/rooms/team-a/clone`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: aliceCookieHeader },
       body: JSON.stringify({ targetRoom: 'team-b/stolen-copy' }),
     });
     assert.equal(aliceCloneCrossRoom.status, 403, 'Alice 只读 team-a 但无权写 team-b，跨房间 clone 必须被拒');
 
-    const guestClone = await httpRequest(`${baseUrl}/api/rooms/team-a/blueprint/clone`, {
+    const guestClone = await httpRequest(`${baseUrl}/api/rooms/team-a/clone`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ targetRoom: 'team-a/guest-copy' }),

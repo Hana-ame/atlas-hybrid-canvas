@@ -128,14 +128,12 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
       canvasStoreActions.setStatusLog('未能创建大模板：所选节点无效');
       return;
     }
-    setGroupTemplates((prev) => {
-      const next = [tpl, ...prev];
-      saveGroupTemplates(next);
-      return next;
-    });
+    const nextTemplates = [tpl, ...groupTemplates];
+    setGroupTemplates(nextTemplates);
+    saveGroupTemplates(nextTemplates);
     canvasStoreActions.setTemplateDrawerOpen(true);
     canvasStoreActions.setStatusLog(`已保存大模板「${tpl.name}」（${tpl.nodes.length} 组件 / ${tpl.edges.length} 连线）`);
-  }, [baseRef, effectiveNodesRef, selectedWidgetIds]);
+  }, [baseRef, effectiveNodesRef, groupTemplates, selectedWidgetIds]);
 
   const handleInstantiateGroupTemplate = useCallback(
     (tpl: GroupTemplate) => {
@@ -165,13 +163,11 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
   );
 
   const handleDeleteGroupTemplate = useCallback((id: string) => {
-    setGroupTemplates((prev) => {
-      const next = prev.filter((g) => g.id !== id);
-      saveGroupTemplates(next);
-      return next;
-    });
+    const nextTemplates = groupTemplates.filter((g) => g.id !== id);
+    setGroupTemplates(nextTemplates);
+    saveGroupTemplates(nextTemplates);
     canvasStoreActions.setStatusLog('已删除组合大模板');
-  }, []);
+  }, [groupTemplates]);
 
   const handleDuplicateSelectedGroup = useCallback(() => {
     if (selectedWidgetIds.length === 0) return;

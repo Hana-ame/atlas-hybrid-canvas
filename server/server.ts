@@ -501,7 +501,7 @@ async function startServer() {
     authorizeAgentOpsWrite: (req, roomPath) => {
       const providedAgentKey = String(req.header('x-agent-api-key') || '').trim();
       if (providedAgentKey && gateConfig.agentApiKey && gate.verifyTimingSafeKey(gateConfig.agentApiKey, providedAgentKey)) {
-        return { ok: true };
+        return { ok: true, bypassZoneAcl: true, actor: 'agent-key', role: 'admin' };
       }
       if (!gate.verifyProxyClientToken(gate.extractRequestProxyToken(req))) {
         return { ok: false, status: 401, error: '未授权访问：缺少或无效的会话凭证' };
@@ -509,7 +509,16 @@ async function startServer() {
       if (!gate.canAccessRoom(req, roomPath, 'write')) {
         return { ok: false, status: 403, error: `无权向房间 ${roomPath} 下发变更命令` };
       }
-      return { ok: true };
+      const identity = gate.resolveRequestIdentity(req);
+      if (identity.role === 'admin') {
+        return { ok: true, bypassZoneAcl: true, actor: identity.memberId || 'admin', role: 'admin' };
+      }
+      return {
+        ok: true,
+        bypassZoneAcl: false,
+        actor: identity.memberId || 'guest',
+        role: identity.role,
+      };
     },
     agentOps: {
       applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent,

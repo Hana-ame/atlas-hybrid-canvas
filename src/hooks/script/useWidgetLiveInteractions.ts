@@ -71,7 +71,7 @@ export function useWidgetLiveInteractions(
       prevVarsSnapshot?: Record<string, unknown>,
       skipScriptDispatch = false
     ) => {
-      const runNow = () => {
+      const runNow = (): Promise<void> | undefined => {
         const plan = planLiveVarPropagation(
           nodeId,
           nextVars,
@@ -102,10 +102,11 @@ export function useWidgetLiveInteractions(
 
         // 实时输入/拖动中让节点自身脚本响应 varsChanged，并刷新下游已连线脚本节点；
         // 若调用方已通过 triggerClickId 派发 click（如 timer onTick），则跳过重复脚本执行，避免自身和下游双跑。
+        let selfScriptPromise: Promise<void> | undefined;
         if (!skipScriptDispatch) {
           const prevEntity = effectiveNodesRef.current[nodeId];
           if (prevEntity?.script) {
-            void executeUnifiedWidgetScript(
+            selfScriptPromise = executeUnifiedWidgetScript(
               nodeId,
               {
                 kind: 'varsChanged',
@@ -131,6 +132,7 @@ export function useWidgetLiveInteractions(
             }
           }
         }
+        return selfScriptPromise;
       };
 
       if (immediate) {
@@ -140,8 +142,7 @@ export function useWidgetLiveInteractions(
           delete livePropagateTimersRef.current[nodeId];
         }
         delete pendingLivePropagateRef.current[nodeId];
-        runNow();
-        return;
+        return runNow();
       }
 
       if (!livePropagateTimersRef.current[nodeId]) {
@@ -155,8 +156,9 @@ export function useWidgetLiveInteractions(
           }
         }, 32);
       } else {
-        pendingLivePropagateRef.current[nodeId] = runNow;
+        pendingLivePropagateRef.current[nodeId] = () => { runNow(); };
       }
+      return undefined;
     },
     [executeUnifiedWidgetScript, persistNodeVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
@@ -170,10 +172,27 @@ export function useWidgetLiveInteractions(
       const changedKeys = changedPatchKeys(prevVars, nextVars, keys);
       if (changedKeys.length === 0) return;
       persistNodeVars(nodeId, nextVars);
-      propagateLiveVars(nodeId, nextVars, changedKeys, false, prevVars);
       // 实时输入变化即触发开启 autoRunOnChange 的声明式按钮；传入最新 vars，避免 React 尚未重渲染时读到旧值。
+      // 同卡同时含 script（varsChanged）与 autoRun 按钮时，先等自身脚本落盘再以最新 vars 顺序触发按钮，
+      // 避免脚本与按钮并发各自基于旧快照整对象覆盖 runtimeVars（H-STATE-1）。
+      const curEntity = effectiveNodesRef.current[nodeId];
+      const hasOwnScript = Boolean(curEntity?.script);
+      const hasOwnAutoRun = findAutoRunButtonsForNode(curEntity).length > 0;
+      if (hasOwnScript && hasOwnAutoRun && triggerAutoRunButtonsForNode) {
+        const selfScriptPromise = propagateLiveVars(nodeId, nextVars, changedKeys, true, prevVars);
+        void (async () => {
+          try {
+            await selfScriptPromise;
+          } catch {
+            // 脚本失败不阻断声明式自动按钮，按钮自身会记录错误
+          }
+          const latestVars = overlayRef.current.runtimeVars[nodeId] ?? nextVars;
+          await triggerAutoRunButtonsForNode(nodeId, 0, latestVars);
+        })();
+        return;
+      }
+      propagateLiveVars(nodeId, nextVars, changedKeys, false, prevVars);
       // 若本节点自身就有 autoRun 按钮，handleRunButton 成功后会沿出站连线级联下游自动按钮，不再重复直刷下游。
-      const hasOwnAutoRun = findAutoRunButtonsForNode(effectiveNodesRef.current[nodeId]).length > 0;
       if (triggerAutoRunButtonsForNode) {
         void triggerAutoRunButtonsForNode(nodeId, 0, nextVars);
       }
@@ -181,7 +200,7 @@ export function useWidgetLiveInteractions(
         void triggerDownstreamAutoRunButtons(nodeId, 0);
       }
     },
-    [persistNodeVars, propagateLiveVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons, effectiveNodesRef]
+    [persistNodeVars, propagateLiveVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons, effectiveNodesRef, overlayRef]
   );
 
   const commitVars = useCallback(
