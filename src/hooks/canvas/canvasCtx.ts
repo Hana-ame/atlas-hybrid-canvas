@@ -126,6 +126,7 @@ export type CanvasNodeOpsCtx = Pick<
     commitInteractiveNodePatches: (patches: Record<string, LocalNodePatch>) => void;
     executeUnifiedWidgetScript: ExecuteUnifiedWidgetScript;
     onCancelNodeDrag?: () => void;
+    customTemplatesRef: MutableRefObject<BlueprintTemplate[]>;
   };
 
 /** useCanvasEdgeOps 只碰底座与连线面板状态 */

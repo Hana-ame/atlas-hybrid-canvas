@@ -79,6 +79,8 @@ function HybridCanvasWorkspace() {
   const [base, setBase] = useState<BaseBlueprint>(() => createEmptyBlueprint());
   const [overlay, setOverlay] = useState<LocalOverlayState>(() => createEmptyOverlay());
   const [customTemplates, setCustomTemplates] = useState<BlueprintTemplate[]>([]);
+  const customTemplatesRef = useRef<BlueprintTemplate[]>(customTemplates);
+  customTemplatesRef.current = customTemplates;
   const [builtinTemplates, setBuiltinTemplates] = useState<BlueprintTemplate[]>(() => [BLANK_WIDGET_TEMPLATE]);
   const [roomWsUrl, setRoomWsUrl] = useState(() => defaultRoomWsUrl());
   const [chunkSyncTick, setChunkSyncTick] = useState(0);
@@ -236,7 +238,7 @@ function HybridCanvasWorkspace() {
 
   const nodeDragCancelRef = useRef<(() => void) | null>(null);
   const onCancelNodeDragStable = useCallback(() => nodeDragCancelRef.current?.(), []);
-  const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript, onCancelNodeDrag: onCancelNodeDragStable };
+  const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript, onCancelNodeDrag: onCancelNodeDragStable, customTemplatesRef };
   const nodeOps = useCanvasNodeOps(nodeOpsCtx);
 
   const { onNodesChange, cancelDraggingNodeState } = useCanvasRfNodesSync({

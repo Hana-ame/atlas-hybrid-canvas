@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   buildBlueprintImportScriptWarning,
   summarizeBlueprintExecutableScripts,
@@ -143,6 +144,18 @@ test('defaultVars 驱动的 locked/dataLocked 也不能被 runtimeVars 解除', 
   assert.equal(resolved.lockByDefault.dataLocked, true, 'defaultVars.dataLocked 不能被 runtimeVars 解除');
   assert.equal(resolved.normalDefault.locked, true, 'runtimeVars 仍可锁定默认未锁节点');
   assert.equal(resolved.normalDefault.dataLocked, true);
+});
+
+test('自定义模板保存/删除用 ref 同步计算 next 并落盘，不依赖 React 19 异步 updater', () => {
+  const src = fs.readFileSync(new URL('../src/hooks/canvas/useCanvasNodeOps.ts', import.meta.url), 'utf8');
+  const start = src.indexOf('const handleSaveAsTemplate');
+  const end = src.indexOf('const handleUpdateAnnotation', start);
+  assert.ok(start > 0 && end > start, '应能定位模板保存/删除实现');
+  const block = src.slice(start, end);
+  assert.doesNotMatch(block, /let nextTemplates/, '不能再依赖 setState updater 内回填局部变量');
+  assert.match(block, /customTemplatesRef\.current = nextTemplates/);
+  assert.match(block, /setCustomTemplates\(nextTemplates\)/);
+  assert.match(block, /void saveCustomTemplates\(nextTemplates\)/);
 });
 
 test('远端删除卡组主卡后，同组存活兄弟节点的陈旧拖拽态一并清理', () => {

@@ -18,7 +18,7 @@ import {
 import type { CanvasNodeOpsCtx } from './canvasCtx';
 
 export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
-  const { SELF_CID, baseRef, commitInteractiveNodePatches, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, onCancelNodeDrag, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef } = ctx;
+  const { SELF_CID, baseRef, commitInteractiveNodePatches, customTemplatesRef, edgesRef, effectiveNodesRef, executeUnifiedWidgetScript, onCancelNodeDrag, pushHistory, renderedScriptsRef, setBase, setChunkSyncTick, setCustomTemplates, setInspectingNodeId, setOverlay, setScriptLogsByNode, setStatusLog, setTemplateDrawerOpen, textEditHistoryTimerRef } = ctx;
   const handlePatchNode = useCallback((nodeId: string, patch: Partial<EffectiveBlueprintNode>, options?: { debounceHistory?: boolean }) => {
     const cleanPatch = pickLocalNodePatch(patch);
     if (Object.keys(cleanPatch).length === 0) return;
@@ -357,27 +357,22 @@ export function useCanvasNodeOps(ctx: CanvasNodeOpsCtx) {
     const name = window.prompt('为这个自定义模板起个名字：', node.title);
     if (!name) return;
     const tpl = nodeToCustomTemplate(node, name);
-    let nextTemplates: Parameters<typeof saveCustomTemplates>[0] | null = null;
-    setCustomTemplates((prev) => {
-      const next = [tpl, ...prev];
-      nextTemplates = next;
-      return next;
-    });
-    // 持久化副作用移到 updater 外：StrictMode 双调 updater 时不会重复写 IndexedDB。
-    if (nextTemplates) void saveCustomTemplates(nextTemplates);
+    // React 19 的 setState(updater) 不在当前事件栈同步执行，不能依赖 updater 内回填变量；
+    // 通过 customTemplatesRef 同步计算 next 并分别 set + 持久化（与 useCanvasGroupOps 对齐），StrictMode 下也只写一次 IndexedDB。
+    const nextTemplates = [tpl, ...customTemplatesRef.current];
+    customTemplatesRef.current = nextTemplates;
+    setCustomTemplates(nextTemplates);
+    void saveCustomTemplates(nextTemplates);
     setTemplateDrawerOpen(true);
     setStatusLog(`已保存到「我的模板」并写入 IndexedDB：${tpl.name}`);
-  }, []);
+  }, [customTemplatesRef, setCustomTemplates, setTemplateDrawerOpen, setStatusLog]);
 
   const handleDeleteCustomTemplate = useCallback((tplId: string) => {
-    let nextTemplates: Parameters<typeof saveCustomTemplates>[0] | null = null;
-    setCustomTemplates((prev) => {
-      const next = prev.filter((t) => t.id !== tplId);
-      nextTemplates = next;
-      return next;
-    });
-    if (nextTemplates) void saveCustomTemplates(nextTemplates);
-  }, []);
+    const nextTemplates = customTemplatesRef.current.filter((t) => t.id !== tplId);
+    customTemplatesRef.current = nextTemplates;
+    setCustomTemplates(nextTemplates);
+    void saveCustomTemplates(nextTemplates);
+  }, [customTemplatesRef, setCustomTemplates]);
 
   const handleUpdateAnnotation = useCallback((id: string, patch: Partial<CanvasAnnotation>) => {
     pushHistory();

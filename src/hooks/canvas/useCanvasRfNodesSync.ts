@@ -128,13 +128,13 @@ export function collectStaleGroupSiblingIds(
   for (const staleId of staleIds) {
     const prev = prevRfNodes.find((n) => n.id === staleId);
     const gid = (prev?.data as { entity?: { groupId?: unknown } } | undefined)?.entity?.groupId;
-    if (typeof gid === 'string' && gid.trim()) groupIds.add(gid);
+    if (typeof gid === 'string' && gid.trim()) groupIds.add(gid.trim());
   }
   if (groupIds.size === 0) return [];
   const out: string[] = [];
   for (const [id, node] of Object.entries(effectiveNodes)) {
     if (!draggingIds.has(id)) continue;
-    const gid = typeof node.groupId === 'string' ? node.groupId : '';
+    const gid = typeof node.groupId === 'string' ? node.groupId.trim() : '';
     if (gid && groupIds.has(gid)) out.push(id);
   }
   return out;
