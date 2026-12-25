@@ -130,3 +130,49 @@ test('单卡负载仅携带直接邻居快照，剔除无关卡片与邻居旧 f
     globalThis.fetch = originalFetch;
   }
 });
+
+test('varsComplete=true 的控件脚本响应整体替换旧 vars，允许 delete 重置字段', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        varsComplete: true,
+        updatedVars: { modeIdx: 0, expanded: false, titleDraft: '', contents: [{ type: 'text', text: '已重置' }] },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )) as typeof fetch;
+
+  try {
+    const vars = {
+      modeIdx: 2,
+      expanded: true,
+      title: '终端模式',
+      type: 'TERM',
+      color: '#1E293B',
+      width: 480,
+      height: 270,
+      pos: { x: 1040, y: 1005 },
+      contents: [],
+    };
+    const entity = makeEntity('node-reset', vars);
+    const res = await runWidgetFnOnPiRunner({
+      fnPath: '/fn/atlas-canvas/reset-check',
+      nodeId: 'node-reset',
+      vars,
+      selfEntity: entity,
+      peers: { 'node-reset': entity },
+      edges: [],
+    });
+    assert.equal(res?.ok, true);
+    assert.equal('title' in res!.updatedVars, false, '旧 title 不应被 fallback 合并回来');
+    assert.equal('type' in res!.updatedVars, false);
+    assert.equal('color' in res!.updatedVars, false);
+    assert.equal('width' in res!.updatedVars, false);
+    assert.equal('height' in res!.updatedVars, false);
+    assert.equal('pos' in res!.updatedVars, false);
+    assert.equal((res!.updatedVars.contents as Array<{ text?: string }>)[0]?.text, '已重置');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

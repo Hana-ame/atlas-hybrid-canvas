@@ -352,3 +352,57 @@ test('validateSingleEdgePerPort() enforces 1 edge per port by default and allows
   });
   assert.equal(optOut.ok, true);
 });
+
+test('点击回调修改 vars 宽高/坐标后，重跑的顶层代码读到同步后的 ctx.entity 且响应标记 varsComplete', async () => {
+  const code = `
+const w = ctx.entity.width;
+const h = ctx.entity.height;
+const x = ctx.entity.x;
+const y = ctx.entity.y;
+const t = ctx.entity.title;
+vars.contents = [{ type: 'text', text: w + 'x' + h + '@' + x + ',' + y + ':' + t }];
+on('grow', () => {
+  vars.width = 480;
+  vars.height = 270;
+  vars.pos = { x: 1040, y: 1005 };
+  vars.title = '告警模式';
+});
+`;
+  const res = await runWorkerBootstrapInNode({
+    code,
+    initialVars: { contents: [] },
+    selfEntity: { id: 'n-morph', title: '基础标题', label: '基础标题', body: '', x: 960, y: 1005, width: 380, height: 205, color: '#0D9488', vars: {} },
+    peers: {},
+    edges: [],
+    trigger: { kind: 'click', buttonId: 'grow' },
+  });
+  assert.equal(res.ok, true, String(res.error || ''));
+  assert.equal(res.varsComplete, true, '完整 vars 快照必须带 varsComplete 标记，避免前端把已删字段合并回来');
+  const updated = res.updatedVars as Record<string, unknown>;
+  assert.equal(updated.width, 480);
+  assert.equal(updated.height, 270);
+  assert.deepEqual(updated.pos, { x: 1040, y: 1005 });
+  assert.equal(updated.title, '告警模式');
+  const text = (updated.contents as Array<{ text?: string }>)[0]?.text;
+  assert.equal(text, '480x270@1040,1005:告警模式', '重跑顶层时 ctx.entity 必须已同步为 handler 修改后的新尺寸/坐标/标题');
+
+  // 重置写回基础值后同样立即反映
+  const resetCode =
+    code +
+    `\non('reset', () => { vars.width = 380; vars.height = 205; vars.pos = { x: 960, y: 1005 }; vars.title = '基础标题'; });`;
+  const resetRes = await runWorkerBootstrapInNode({
+    code: resetCode,
+    initialVars: updated,
+    selfEntity: { id: 'n-morph', title: '告警模式', label: '告警模式', body: '', x: 1040, y: 1005, width: 480, height: 270, color: '#0D9488', vars: updated },
+    peers: {},
+    edges: [],
+    trigger: { kind: 'click', buttonId: 'reset' },
+  });
+  assert.equal(resetRes.ok, true, String(resetRes.error || ''));
+  const resetUpdated = resetRes.updatedVars as Record<string, unknown>;
+  assert.equal(resetUpdated.width, 380);
+  assert.equal(resetUpdated.height, 205);
+  assert.deepEqual(resetUpdated.pos, { x: 960, y: 1005 });
+  assert.equal(resetUpdated.title, '基础标题');
+  assert.equal((resetUpdated.contents as Array<{ text?: string }>)[0]?.text, '380x205@960,1005:基础标题');
+});

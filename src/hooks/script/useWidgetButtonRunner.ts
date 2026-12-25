@@ -79,8 +79,14 @@ export function useWidgetButtonRunner(
   } = ctx;
 
   const runningButtonKeysRef = useRef<Set<string>>(new Set());
+  const pendingButtonRunsRef = useRef<
+    Map<string, { nodeId: string; btn: WidgetButtonSpec; cascadeDepth: number; varsOverride?: Record<string, unknown> }>
+  >(new Map());
+  const handleRunButtonRef = useRef<
+    (nodeId: string, btn: WidgetButtonSpec, cascadeDepth?: number, varsOverride?: Record<string, unknown>) => Promise<void>
+  >(async () => {});
 
-  const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec, cascadeDepth = 0) => {
+  const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec, cascadeDepth = 0, varsOverride?: Record<string, unknown>) => {
     if (cascadeDepth > 4) return;
     const entity = effectiveNodesRef.current[nodeId];
     if (!entity) return;
@@ -93,7 +99,11 @@ export function useWidgetButtonRunner(
       return;
     }
     const key = `${nodeId}:${btn.id}`;
-    if (runningButtonKeysRef.current.has(key)) return;
+    if (runningButtonKeysRef.current.has(key)) {
+      // 同一自动运行按钮在途时保留最后一次输入触发，等本次结束立刻用最新 vars 重跑，避免快速输入只跑中间值。
+      pendingButtonRunsRef.current.set(key, { nodeId, btn, cascadeDepth, varsOverride });
+      return;
+    }
     runningButtonKeysRef.current.add(key);
     setBusyButtonKey(key);
 
@@ -105,7 +115,7 @@ export function useWidgetButtonRunner(
       if (btn.actionType === 'script' && (btn.code || btn.fnPath)) {
         const peers = buildPeerSnapshots(effectiveNodesRef.current);
         const edgesSnap = buildEdgeSnapshots(edgesRef.current);
-        const liveVars = overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
+        const liveVars = varsOverride ?? overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
         const res = await runUnifiedScript({
           code: btn.code ?? '',
           fnPath: btn.fnPath,
@@ -205,11 +215,21 @@ export function useWidgetButtonRunner(
     } finally {
       runningButtonKeysRef.current.delete(key);
       setBusyButtonKey(null);
+      const pending = pendingButtonRunsRef.current.get(key);
+      if (pending) {
+        pendingButtonRunsRef.current.delete(key);
+        void handleRunButtonRef.current(pending.nodeId, pending.btn, pending.cascadeDepth, pending.varsOverride);
+      }
     }
   }, []);
+  handleRunButtonRef.current = handleRunButton;
 
   const triggerDownstreamAutoRunButtons = useCallback(
-    async (sourceNodeId: string, cascadeDepth = 0) => {
+    async (
+      sourceNodeId: string,
+      cascadeDepth = 0,
+      varsOverridesByNode?: Record<string, Record<string, unknown>>
+    ) => {
       if (cascadeDepth >= 4) return;
       const outgoingByTarget = groupOutgoingEdgesByTarget(edgesRef.current, sourceNodeId);
       const tasks: Promise<void>[] = [];
@@ -217,7 +237,7 @@ export function useWidgetButtonRunner(
         const dstNode = effectiveNodesRef.current[dstId];
         const autoButtons = findAutoRunButtonsForIncomingEdges(dstNode, incomingEdges);
         for (const autoBtn of autoButtons) {
-          tasks.push(handleRunButton(dstId, autoBtn, cascadeDepth + 1));
+          tasks.push(handleRunButton(dstId, autoBtn, cascadeDepth + 1, varsOverridesByNode?.[dstId]));
         }
       }
       if (tasks.length > 0) {
@@ -228,12 +248,12 @@ export function useWidgetButtonRunner(
   );
 
   const triggerAutoRunButtonsForNode = useCallback(
-    async (nodeId: string, cascadeDepth = 0) => {
+    async (nodeId: string, cascadeDepth = 0, varsOverride?: Record<string, unknown>) => {
       if (cascadeDepth >= 4) return;
       const node = effectiveNodesRef.current[nodeId];
       const autoButtons = findAutoRunButtonsForNode(node);
       if (autoButtons.length === 0) return;
-      await Promise.all(autoButtons.map((autoBtn) => handleRunButton(nodeId, autoBtn, cascadeDepth + 1)));
+      await Promise.all(autoButtons.map((autoBtn) => handleRunButton(nodeId, autoBtn, cascadeDepth + 1, varsOverride)));
     },
     [effectiveNodesRef, handleRunButton]
   );

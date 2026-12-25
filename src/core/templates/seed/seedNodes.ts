@@ -399,15 +399,16 @@ on('nudgeRight', () => {
   vars.pos = { x: (ctx.entity.x ?? 960) + 80, y: ctx.entity.y ?? 1005 };
 });
 on('resetAll', () => {
+  // 显式写回基础值而不是 delete：worker 拿不到 blueprint 原始默认值，delete 后无法在本次重跑里恢复 ctx.entity。
   vars.modeIdx = 0;
   vars.expanded = false;
   vars.titleDraft = '';
-  delete vars.type;
-  delete vars.title;
-  delete vars.color;
-  delete vars.width;
-  delete vars.height;
-  delete vars.pos;
+  vars.type = '形态';
+  vars.title = '④ vars 驱动形态演示';
+  vars.color = '#0D9488';
+  vars.width = 380;
+  vars.height = 205;
+  vars.pos = { x: 960, y: 1005 };
   delete vars.x;
   delete vars.y;
 });`,
@@ -1376,7 +1377,7 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
       x: 40,
       y: 1770,
       width: 435,
-      height: 285,
+      height: 410,
       title: 'e.g. textarea + onChange + onValidateConnect + broadcast',
       body: '演示 onChange 响应式联动、onValidateConnect 连线校验与 broadcast 广播。',
       category: '脚本API',

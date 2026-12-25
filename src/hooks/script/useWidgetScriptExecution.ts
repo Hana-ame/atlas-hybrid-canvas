@@ -45,6 +45,7 @@ function findDeclaredButtonBlock(rawContents: unknown, buttonId: string): Record
 export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
   const { SELF_CID, appendNodeLogs, baseRef, edgesRef, effectiveNodes, effectiveNodesRef, overlayHydrated, overlayRef, pushHistory, renderedScriptsRef, roomStatusRef, setBase, setBusyButtonKey, setChunkSyncTick, setOverlay, setStatusLog, threeRingBounds, validateConnectionByWidgetsRef } = ctx;
   const executeUnifiedWidgetScriptRef = useRef<ExecuteUnifiedWidgetScriptFn>(async () => {});
+  const scriptRunSeqRef = useRef<Record<string, number>>({});
 
   const buildPeerSnapshots = useCallback(
     (
@@ -113,6 +114,8 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       const selfEntity = peers[nodeId];
       const inputVars = overrideVars ?? overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
       const fnPath = inputVars.fnPath ?? entity.effectiveVars?.fnPath;
+      const runSeq = (scriptRunSeqRef.current[nodeId] ?? 0) + 1;
+      scriptRunSeqRef.current[nodeId] = runSeq;
       const res = await runUnifiedScript({
         code: entity.script,
         nodeId,
@@ -123,6 +126,10 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         trigger,
         fnPath,
       });
+      // 实时输入可能连续发出多次 varsChanged；只允许最后一次的结果落盘，避免旧响应覆盖新 vars / onChange 派生值。
+      if ((trigger.kind === 'render' || trigger.kind === 'varsChanged') && scriptRunSeqRef.current[nodeId] !== runSeq) {
+        return;
+      }
 
       const triggerTag =
         trigger.kind === 'click'

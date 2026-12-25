@@ -6,6 +6,7 @@ import { useCallback, useRef } from 'react';
 import type { CommitVarsOptions } from '../../core/runtime/canvasNodeActions';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
 import { planLiveVarPropagation } from '../../core/graph/widgetScriptGraph';
+import { changedPatchKeys } from '../../core/graph/varsDelta';
 import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
 import type { LocalNodePatch } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
@@ -15,7 +16,11 @@ export function useWidgetLiveInteractions(
   ctx: CanvasScriptExecutionCtx,
   executeUnifiedWidgetScript: ExecuteUnifiedWidgetScriptFn,
   triggerDownstreamAutoRunButtons?: (sourceNodeId: string, cascadeDepth?: number) => Promise<void>,
-  triggerAutoRunButtonsForNode?: (nodeId: string, cascadeDepth?: number) => Promise<void>
+  triggerAutoRunButtonsForNode?: (
+    nodeId: string,
+    cascadeDepth?: number,
+    varsOverride?: Record<string, unknown>
+  ) => Promise<void>
 ) {
   const {
     SELF_CID,
@@ -49,7 +54,13 @@ export function useWidgetLiveInteractions(
   );
 
   const propagateLiveVars = useCallback(
-    (nodeId: string, nextVars: Record<string, unknown>, changedKeys: string[], immediate = false) => {
+    (
+      nodeId: string,
+      nextVars: Record<string, unknown>,
+      changedKeys: string[],
+      immediate = false,
+      prevVarsSnapshot?: Record<string, unknown>
+    ) => {
       const runNow = () => {
         const plan = planLiveVarPropagation(
           nodeId,
@@ -85,7 +96,11 @@ export function useWidgetLiveInteractions(
         if (prevEntity?.script) {
           void executeUnifiedWidgetScript(
             nodeId,
-            { kind: 'varsChanged', prevVars: prevEntity.effectiveVars, changedKeys },
+            {
+              kind: 'varsChanged',
+              prevVars: prevVarsSnapshot ?? prevEntity.effectiveVars,
+              changedKeys,
+            },
             nextVars,
             0,
             undefined,
@@ -140,17 +155,19 @@ export function useWidgetLiveInteractions(
       if (keys.length === 0) return;
       const prevVars = overlayRef.current.runtimeVars[nodeId] ?? effectiveNodesRef.current[nodeId]?.effectiveVars ?? {};
       const nextVars = { ...prevVars, ...patch };
+      const changedKeys = changedPatchKeys(prevVars, nextVars, keys);
+      if (changedKeys.length === 0) return;
       persistNodeVars(nodeId, nextVars);
-      setOverlay((prev) => ({
-        ...prev,
-        runtimeVars: {
-          ...prev.runtimeVars,
-          [nodeId]: nextVars,
-        },
-      }));
-      propagateLiveVars(nodeId, nextVars, keys, false);
+      propagateLiveVars(nodeId, nextVars, changedKeys, false, prevVars);
+      // 实时输入变化即触发开启 autoRunOnChange 的声明式按钮；传入最新 vars，避免 React 尚未重渲染时读到旧值。
+      if (triggerAutoRunButtonsForNode) {
+        void triggerAutoRunButtonsForNode(nodeId, 0, nextVars);
+      }
+      if (triggerDownstreamAutoRunButtons) {
+        void triggerDownstreamAutoRunButtons(nodeId, 0);
+      }
     },
-    [persistNodeVars, propagateLiveVars]
+    [persistNodeVars, propagateLiveVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
 
   const commitVars = useCallback(
@@ -159,32 +176,25 @@ export function useWidgetLiveInteractions(
       if (opts?.respectDataLock && curEntity?.dataLocked && patch.dataLocked !== false) {
         return;
       }
-      pushHistory();
       const keys = Object.keys(patch);
       const baseVars = overlayRef.current.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {};
       const nextVars = keys.length > 0 ? { ...baseVars, ...patch } : baseVars;
-      if (keys.length > 0) {
+      const changedKeys = changedPatchKeys(baseVars, nextVars, keys);
+      if (changedKeys.length === 0 && !opts?.triggerClickId) {
+        return;
+      }
+      pushHistory();
+      if (changedKeys.length > 0) {
         persistNodeVars(nodeId, nextVars);
-        setOverlay((prev) => ({
-          ...prev,
-          runtimeVars: {
-            ...prev.runtimeVars,
-            [nodeId]: {
-              ...(prev.runtimeVars[nodeId] ?? curEntity?.effectiveVars ?? {}),
-              ...patch,
-            },
-          },
-        }));
       }
       // 图片按钮 / 定时器等控件的点击回调：把 triggerClickId 交给节点统一脚本的 on(buttonId) 处理
       if (opts?.triggerClickId && curEntity?.script) {
         void executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId: opts.triggerClickId }, nextVars);
       }
       const propagation = opts?.propagation ?? 'render';
-      const hasInputChange = keys.some((k) => k !== 'contents');
-      if (propagation === 'live' && keys.length > 0) {
-        propagateLiveVars(nodeId, nextVars, keys, true);
-      } else if (propagation === 'render' && keys.length > 0) {
+      if (propagation === 'live' && changedKeys.length > 0) {
+        propagateLiveVars(nodeId, nextVars, changedKeys, true, baseVars);
+      } else if (propagation === 'render' && changedKeys.length > 0) {
         const downstreamIds = getReactiveTargetNodeIds(edgesRef.current, nodeId).filter((dstId) =>
           Boolean(effectiveNodesRef.current[dstId]?.script)
         );
@@ -194,9 +204,9 @@ export function useWidgetLiveInteractions(
           });
         }
       }
-      if (hasInputChange) {
+      if (changedKeys.length > 0) {
         if (triggerAutoRunButtonsForNode) {
-          void triggerAutoRunButtonsForNode(nodeId, 0);
+          void triggerAutoRunButtonsForNode(nodeId, 0, nextVars);
         }
         if (triggerDownstreamAutoRunButtons) {
           void triggerDownstreamAutoRunButtons(nodeId, 0);

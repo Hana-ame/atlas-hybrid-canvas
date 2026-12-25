@@ -95,7 +95,7 @@ function normalizeFnResponse(
   fallbackVars: Record<string, unknown>
 ): SandboxExecutionResult {
   const payload = (data && typeof data === 'object' ? data : null) as
-    | (Partial<SandboxExecutionResult> & { error?: string; result?: unknown })
+    | (Partial<SandboxExecutionResult> & { error?: string; result?: unknown; varsComplete?: boolean })
     | null;
   if (!payload) {
     return emptyResult(fallbackVars, `/fn 接口返回非法响应 (HTTP ${resp.status})`);
@@ -104,8 +104,20 @@ function normalizeFnResponse(
     payload.updatedVars && typeof payload.updatedVars === 'object' && !Array.isArray(payload.updatedVars)
       ? (payload.updatedVars as Record<string, unknown>)
       : null;
+  // 控件脚本 /fn 返回的是完整 vars 快照（varsComplete=true）：必须整体替换而不是与旧 vars 合并，
+  // 否则脚本 `delete vars.title/width/pos` 后旧值会被 fallback 合并回来，重置类操作失效。
+  const keepDerivedFnResult =
+    payload.varsComplete === true &&
+    safeUpdatedVars !== null &&
+    fallbackVars &&
+    Object.prototype.hasOwnProperty.call(fallbackVars, 'fnResult') &&
+    !Object.prototype.hasOwnProperty.call(safeUpdatedVars, 'fnResult');
   const nextVars = safeUpdatedVars
-    ? { ...fallbackVars, ...safeUpdatedVars }
+    ? payload.varsComplete === true
+      ? keepDerivedFnResult
+        ? { ...safeUpdatedVars, fnResult: fallbackVars.fnResult }
+        : safeUpdatedVars
+      : { ...fallbackVars, ...safeUpdatedVars }
     : payload.result !== undefined
       ? { ...fallbackVars, fnResult: stripNestedFnResult(payload.result) }
       : fallbackVars;

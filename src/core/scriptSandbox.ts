@@ -200,6 +200,50 @@ export function buildWidgetScriptBootstrapCode(): string {
       const ctx = {
         entity: selfEntity || { id: 'self', title: '控件', label: '控件', body: '', x: 0, y: 0, width: 280, height: 180, color: '#2563EB', vars: {} },
       };
+      const toFiniteNum = (v) => {
+        if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+        if (typeof v === 'string' && v.trim() !== '') {
+          const n = Number(v);
+          return Number.isFinite(n) ? n : null;
+        }
+        return null;
+      };
+      // 事件回调/onChange 改完 vars 后重跑顶层代码前，把保留属性同步回 ctx.entity，
+      // 否则脚本读到的是点击前的旧宽高/旧坐标/旧标题（形变卡会出现“慢一拍”）。
+      const syncEntityFromVars = () => {
+        const e = ctx.entity;
+        if (!e) return;
+        e.vars = vars;
+        if (typeof vars.title === 'string') e.title = vars.title;
+        const rawType = typeof vars.type === 'string' ? vars.type : typeof vars.category === 'string' ? vars.category : undefined;
+        if (rawType !== undefined) {
+          e.category = rawType;
+          e.type = rawType;
+        }
+        if (typeof vars.color === 'string' && vars.color.trim()) e.color = vars.color.trim();
+        const w = toFiniteNum(vars.width);
+        if (w !== null) e.width = Math.max(180, Math.min(1400, Math.round(w)));
+        const h = toFiniteNum(vars.height);
+        if (h !== null) e.height = Math.max(100, Math.min(1200, Math.round(h)));
+        if (vars.pos && typeof vars.pos === 'object') {
+          if (Array.isArray(vars.pos) && vars.pos.length >= 2) {
+            const px = toFiniteNum(vars.pos[0]);
+            const py = toFiniteNum(vars.pos[1]);
+            if (px !== null) e.x = Math.round(px);
+            if (py !== null) e.y = Math.round(py);
+          } else {
+            const p = vars.pos;
+            const px = toFiniteNum(p.x);
+            const py = toFiniteNum(p.y);
+            if (px !== null) e.x = Math.round(px);
+            if (py !== null) e.y = Math.round(py);
+          }
+        }
+        const vx = toFiniteNum(vars.x);
+        if (vx !== null) e.x = Math.round(vx);
+        const vy = toFiniteNum(vars.y);
+        if (vy !== null) e.y = Math.round(vy);
+      };
       const cloneChannelVal = (v) => {
         if (v === null || v === undefined || typeof v !== 'object') return v;
         try { return JSON.parse(JSON.stringify(v)); } catch { return v; }
@@ -581,6 +625,7 @@ export function buildWidgetScriptBootstrapCode(): string {
       };
 
       const runUserCode = async () => {
+        syncEntityFromVars();
         changeHandlers = Object.create(null);
         const fn = new AsyncFunction(
           'vars', 'ctx', 'lib', 'log', 'canvas', 'widgets', 'emit', 'broadcast', 'emitDownstream', 'on', 'onSubmit', 'onChange', 'onValidateConnect',
@@ -678,7 +723,7 @@ export function buildWidgetScriptBootstrapCode(): string {
           if (k === 'input' || k === 'output') continue;
           plainVars[k] = vars[k];
         }
-        _post({ ok: true, updatedVars: plainVars, annotationOps, widgetOps, emitOps, edgeOps, logs });
+        _post({ ok: true, varsComplete: true, updatedVars: plainVars, annotationOps, widgetOps, emitOps, edgeOps, logs });
       } catch (err) {
         _post({
           ok: false,
