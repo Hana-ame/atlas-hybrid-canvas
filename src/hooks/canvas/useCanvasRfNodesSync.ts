@@ -277,6 +277,14 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       }
     }
 
+    // 在 setRfNodes updater 外读取并消费待选中集合：StrictMode 开发态会双调 updater，不能在 updater 内改 ref
+    const rawPendingSelect = pendingSelectNodeIdsRef.current;
+    const pendingSelect =
+      rawPendingSelect && Array.from(rawPendingSelect).some((id) => visibleIds.has(id))
+        ? rawPendingSelect
+        : null;
+    if (pendingSelect) pendingSelectNodeIdsRef.current = null;
+
     // 统计每个节点上真正落在有效端口上的连线，节点壳据此默认只显示已连接的输入/输出端口
     const connectedPortsByNode = new Map<string, { input: Set<string>; output: Set<string> }>();
     for (const edge of Object.values(edgesRef.current)) {
@@ -390,8 +398,6 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
         });
       }
 
-      const pendingSelect = pendingSelectNodeIdsRef.current;
-      if (pendingSelect) pendingSelectNodeIdsRef.current = null;
       let projected = pendingSelect ? applyPendingNodeSelection(next, pendingSelect) : next;
       if (droppedDraggingState) projected = clearDraggingNodeState(projected);
       return markDraggingNodeClasses(projected, draggingNodeIdsRef.current);

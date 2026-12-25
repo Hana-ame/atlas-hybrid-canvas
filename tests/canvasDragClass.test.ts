@@ -203,4 +203,13 @@ test('拖拽取消/陈旧清理已接入真实调用路径：groupOps 取消拖�
   assert.match(groupOpsSrc, /pendingSelectNodeIdsRef\.current = createdIdSet/);
   assert.match(appSrc, /cancelDraggingNodeState/);
   assert.match(appSrc, /effectiveAnnotationsRef, pendingSelectNodeIdsRef/);
+  // StrictMode 双调 setState updater 安全：待选中集合必须在 setRfNodes updater 外读取并清空
+  const pendingReadAt = syncSrc.indexOf('const rawPendingSelect = pendingSelectNodeIdsRef.current;');
+  const pendingClearAt = syncSrc.indexOf('if (pendingSelect) pendingSelectNodeIdsRef.current = null;', pendingReadAt);
+  const projectionSetAt = syncSrc.indexOf('setRfNodes((prev) => {', pendingReadAt);
+  const pendingApplyAt = syncSrc.indexOf('applyPendingNodeSelection(next, pendingSelect)', projectionSetAt);
+  assert.ok(
+    pendingReadAt > 0 && pendingClearAt > pendingReadAt && projectionSetAt > pendingClearAt && pendingApplyAt > projectionSetAt,
+    'pendingSelectNodeIdsRef 不能在 setRfNodes updater 内读取/清空，否则 StrictMode 双调 updater 会丢失选中'
+  );
 });
