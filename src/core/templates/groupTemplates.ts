@@ -162,11 +162,23 @@ export function instantiateGroupTemplate(
   cid: string
 ): { nodes: BlueprintNode[]; edges: BlueprintEdge[] } {
   const keyToId = new Map<string, string>();
+  const groupIdMap = new Map<string, string>();
   const nodes: BlueprintNode[] = tpl.nodes.map((item) => {
     const id = makeUid('w');
     keyToId.set(item.key, id);
+    const { groupId: rawGroupId, ...nodeWithoutGroupId } = item.node;
+    const oldGroupId = rawGroupId?.trim();
+    let nextGroupId: string | undefined;
+    if (oldGroupId) {
+      nextGroupId = groupIdMap.get(oldGroupId);
+      if (!nextGroupId) {
+        nextGroupId = makeUid('grp');
+        groupIdMap.set(oldGroupId, nextGroupId);
+      }
+    }
     return {
-      ...item.node,
+      ...nodeWithoutGroupId,
+      ...(nextGroupId ? { groupId: nextGroupId } : {}),
       id,
       x: Math.round(originX + item.dx),
       y: Math.round(originY + item.dy),
