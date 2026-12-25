@@ -270,13 +270,14 @@ function HybridCanvasWorkspace() {
     storeAct.setQuickAddPos(null);
   }, [edgeOps.setEditingEdgeLabelId]);
   const toggleSearchOpen = useCallback(() => storeAct.setSearchOpen((v) => !v), []);
+  const handleFitViewShortcut = useCallback(() => void rf.fitView({ padding: 0.16, duration: 240 }), [rf]);
   useCanvasShortcuts({
     onToggleSearch: toggleSearchOpen,
     onUndo: handleUndo,
     onRedo: handleRedo,
     onDuplicateSelected: groupOps.handleDuplicateSelectedGroup,
     onDeleteSelected: groupOps.deleteSelected,
-    onFitView: () => void rf.fitView({ padding: 0.16, duration: 240 }),
+    onFitView: handleFitViewShortcut,
     onEscape: handleShortcutEscape,
   });
 

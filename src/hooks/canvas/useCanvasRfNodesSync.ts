@@ -37,6 +37,32 @@ export function markDraggingNodeClasses(nodes: Node[], draggingIds: Set<string>)
   });
 }
 
+/**
+ * 卡组主节点拖拽结束时，为所有未显式拖动的兄弟节点生成 dragging:false 清理变更，
+ * 同时从 draggingNodeIdsRef 中移除它们，避免 React Flow 的 node.dragging 永久残留。
+ */
+export function buildGroupSiblingDragEndChanges(params: {
+  siblings: string[];
+  explicitPosIds: Set<string>;
+  curNodes: Node[];
+  draggingNodeIds: Set<string>;
+}): NodeChange[] {
+  const { siblings, explicitPosIds, curNodes, draggingNodeIds } = params;
+  const changes: NodeChange[] = [];
+  for (const sibId of siblings) {
+    if (explicitPosIds.has(sibId)) continue;
+    draggingNodeIds.delete(sibId);
+    const sibNode = curNodes.find((n) => n.id === sibId);
+    changes.push({
+      id: sibId,
+      type: 'position',
+      ...(sibNode ? { position: sibNode.position } : {}),
+      dragging: false,
+    });
+  }
+  return changes;
+}
+
 export interface UseCanvasRfNodesSyncOptions {
   SELF_CID: string;
   lod: LODLevel;
@@ -120,6 +146,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
 
   useEffect(() => {
     if (lod === 'macro' || !chunkManagerRef.current) {
+      draggingNodeIdsRef.current.clear();
       setRfNodes((prev) => (prev.length === 0 ? prev : []));
       return;
     }
@@ -317,6 +344,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
 
       for (const ch of changes) {
         if (ch.type === 'remove') {
+          draggingNodeIdsRef.current.delete(ch.id);
           if (ch.id.startsWith('ann-node:')) {
             annRemovals.push(ch.id.slice('ann-node:'.length));
             safeChanges.push(ch);
@@ -359,17 +387,28 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
             draggingNodeIdsRef.current.delete(ch.id);
             const node = curNodes.find((n) => n.id === ch.id);
             const pos = ch.position ?? node?.position;
-            if (pos) {
-              const x = Math.round(pos.x);
-              const y = Math.round(pos.y);
-              if (ch.id.startsWith('ann-node:')) {
-                annFinals.push({ id: ch.id.slice('ann-node:'.length), x, y });
-              } else {
-                widgetFinals.push({ id: ch.id, x, y });
-                const siblings = getGroupSiblingIds(effectiveNodesRef.current, ch.id);
+            if (ch.id.startsWith('ann-node:')) {
+              if (pos) {
+                annFinals.push({
+                  id: ch.id.slice('ann-node:'.length),
+                  x: Math.round(pos.x),
+                  y: Math.round(pos.y),
+                });
+              }
+            } else {
+              const siblings = getGroupSiblingIds(effectiveNodesRef.current, ch.id);
+              safeChanges.push(
+                ...buildGroupSiblingDragEndChanges({
+                  siblings,
+                  explicitPosIds,
+                  curNodes,
+                  draggingNodeIds: draggingNodeIdsRef.current,
+                })
+              );
+              if (pos) {
+                widgetFinals.push({ id: ch.id, x: Math.round(pos.x), y: Math.round(pos.y) });
                 for (const sibId of siblings) {
                   if (explicitPosIds.has(sibId)) continue;
-                  draggingNodeIdsRef.current.delete(sibId);
                   const sibNode = curNodes.find((n) => n.id === sibId);
                   if (sibNode) {
                     widgetFinals.push({

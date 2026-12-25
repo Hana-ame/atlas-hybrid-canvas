@@ -6,7 +6,15 @@ import type { CanvasShortcutsOptions } from '../src/hooks/canvas/useCanvasShortc
 
 function makeKeyEvent(
   key: string,
-  opts: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; tagName?: string; isContentEditable?: boolean } = {}
+  opts: {
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    shiftKey?: boolean;
+    tagName?: string;
+    isContentEditable?: boolean;
+    repeat?: boolean;
+    isComposing?: boolean;
+  } = {}
 ) {
   let prevented = false;
   const event = {
@@ -14,6 +22,8 @@ function makeKeyEvent(
     ctrlKey: !!opts.ctrlKey,
     metaKey: !!opts.metaKey,
     shiftKey: !!opts.shiftKey,
+    repeat: !!opts.repeat,
+    isComposing: !!opts.isComposing,
     target: { tagName: opts.tagName ?? 'DIV', isContentEditable: !!opts.isContentEditable },
     preventDefault() { prevented = true; },
   } as unknown as KeyboardEvent;
@@ -75,10 +85,11 @@ test('dispatchCanvasShortcutKey: Ctrl/Cmd+D 复制、F/0 适配视图、删除/�
   assert.equal(calls.at(-1), 'escape');
 });
 
-test('dispatchCanvasShortcutKey: 输入框/可编辑区域内不触发 Ctrl+D、F/0、Delete', () => {
+test('dispatchCanvasShortcutKey: 输入框/可编辑区域/select 内不触发 Ctrl+D、F/0、Delete', () => {
   for (const target of [
     { tagName: 'INPUT', isContentEditable: false },
     { tagName: 'TEXTAREA', isContentEditable: false },
+    { tagName: 'SELECT', isContentEditable: false },
     { tagName: 'DIV', isContentEditable: true },
   ]) {
     const { calls, options } = makeOptions();
@@ -95,12 +106,38 @@ test('dispatchCanvasShortcutKey: 输入框/可编辑区域内不触发 Ctrl+D、
   }
 });
 
-test('App.tsx 真实绑定 Ctrl+D 复制与 F/0 适配视图回调', () => {
+test('dispatchCanvasShortcutKey: 长按 repeat 不重复触发 Ctrl+D 与 F/0', () => {
+  const { calls, options } = makeOptions();
+  const dRepeat = makeKeyEvent('d', { ctrlKey: true, repeat: true });
+  dispatchCanvasShortcutKey(dRepeat.event, options);
+  const fRepeat = makeKeyEvent('f', { repeat: true });
+  dispatchCanvasShortcutKey(fRepeat.event, options);
+  const zeroRepeat = makeKeyEvent('0', { repeat: true });
+  dispatchCanvasShortcutKey(zeroRepeat.event, options);
+  assert.deepEqual(calls, []);
+  assert.equal(dRepeat.wasPrevented(), true);
+  assert.equal(fRepeat.wasPrevented(), true);
+  assert.equal(zeroRepeat.wasPrevented(), true);
+});
+
+test('dispatchCanvasShortcutKey: 输入法 composition 期间不触发 Escape 与 Ctrl+K', () => {
+  const { calls, options } = makeOptions();
+  const esc = makeKeyEvent('Escape', { tagName: 'INPUT', isComposing: true });
+  dispatchCanvasShortcutKey(esc.event, options);
+  const k = makeKeyEvent('k', { ctrlKey: true, tagName: 'INPUT', isComposing: true });
+  dispatchCanvasShortcutKey(k.event, options);
+  assert.deepEqual(calls, []);
+  assert.equal(esc.wasPrevented(), false);
+  assert.equal(k.wasPrevented(), false);
+});
+
+test('App.tsx 真实绑定 Ctrl+D 复制与 F/0 适配视图回调，且 onFitView 使用稳定 useCallback 引用', () => {
   const appSrc = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const block = appSrc.match(/useCanvasShortcuts\(\{[\s\S]*?\n  \}\);/);
   assert.ok(block, 'App.tsx 应包含 useCanvasShortcuts 调用块');
   assert.match(block[0], /onDuplicateSelected:\s*groupOps\.handleDuplicateSelectedGroup/);
-  assert.match(block[0], /onFitView:\s*\(\)\s*=>\s*void rf\.fitView\(/);
+  assert.match(block[0], /onFitView:\s*handleFitViewShortcut/);
   assert.match(block[0], /onDeleteSelected:\s*groupOps\.deleteSelected/);
   assert.match(block[0], /onToggleSearch:\s*toggleSearchOpen/);
+  assert.match(appSrc, /const handleFitViewShortcut = useCallback\(\(\) => void rf\.fitView\(\{ padding: 0\.16, duration: 240 \}\), \[rf\]\)/);
 });

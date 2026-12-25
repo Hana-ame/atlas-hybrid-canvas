@@ -22,10 +22,11 @@ export interface CanvasShortcutsOptions {
 }
 
 export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShortcutsOptions): void {
+  if (e.isComposing) return;
   const { onToggleSearch, onUndo, onRedo, onDuplicateSelected, onDeleteSelected, onFitView, onEscape } = options;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
-  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable;
+  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
 
@@ -51,7 +52,7 @@ export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShort
       onRedo();
     } else if (key === 'd' && onDuplicateSelected) {
       e.preventDefault();
-      onDuplicateSelected();
+      if (!e.repeat) onDuplicateSelected();
     }
     return;
   }
@@ -64,7 +65,7 @@ export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShort
 
   if ((key === 'f' || key === '0') && onFitView) {
     e.preventDefault();
-    onFitView();
+    if (!e.repeat) onFitView();
   }
 }
 
