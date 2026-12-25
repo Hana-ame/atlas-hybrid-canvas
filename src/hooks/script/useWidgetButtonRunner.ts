@@ -145,6 +145,15 @@ export function useWidgetButtonRunner(
             { level: 'log', message: outcomeLog },
           ]);
         }
+        // 同步刷新 overlayRef.current：随后 handleRunButton 沿出站连线级联下游 autoRun 时，
+        // 下游读到的是本次 /fn 返回的最新 vars，而不是 React 尚未渲染的旧叠加层。
+        overlayRef.current = {
+          ...overlayRef.current,
+          runtimeVars: {
+            ...overlayRef.current.runtimeVars,
+            [nodeId]: res.updatedVars,
+          },
+        };
         setOverlay((prev) => {
           const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
           for (const op of res.annotationOps) {

@@ -158,6 +158,15 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
 
       // 1) 更新自身 runtimeVars、画板背景注释覆盖与边通道寄存器（edgeRuntime）
+      // 同步刷新 overlayRef.current：同一事件循环里紧随其后的读取（如 submit 后的下游 autoRun）必须拿到最新 vars，
+      // 不能等 React 异步 setOverlay 渲染提交。
+      overlayRef.current = {
+        ...overlayRef.current,
+        runtimeVars: {
+          ...overlayRef.current.runtimeVars,
+          [nodeId]: res.updatedVars,
+        },
+      };
       setOverlay((prev) => {
         const nextAnnOverrides = { ...(prev.annotationOverrides ?? {}) };
         for (const op of res.annotationOps) {
@@ -489,6 +498,13 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
       }
 
       if (Object.keys(changedTargetVars).length > 0) {
+        overlayRef.current = {
+          ...overlayRef.current,
+          runtimeVars: {
+            ...overlayRef.current.runtimeVars,
+            ...changedTargetVars,
+          },
+        };
         setOverlay((prev) => ({
           ...prev,
           runtimeVars: {
