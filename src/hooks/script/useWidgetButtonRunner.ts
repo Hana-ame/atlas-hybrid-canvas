@@ -26,6 +26,15 @@ export type ExecuteUnifiedWidgetScriptFn = (
   edgesOverride?: Record<string, BlueprintEdge>
 ) => Promise<void>;
 
+type PendingButtonRun = {
+  nodeId: string;
+  btn: WidgetButtonSpec;
+  cascadeDepth: number;
+  varsOverride?: Record<string, unknown>;
+  skipCascade: boolean;
+  waiters: Array<(ok: boolean) => void>;
+};
+
 function stringifyLogValue(value: unknown): string {
   try {
     const text = JSON.stringify(value);
@@ -79,30 +88,50 @@ export function useWidgetButtonRunner(
   } = ctx;
 
   const runningButtonKeysRef = useRef<Set<string>>(new Set());
-  const pendingButtonRunsRef = useRef<
-    Map<string, { nodeId: string; btn: WidgetButtonSpec; cascadeDepth: number; varsOverride?: Record<string, unknown> }>
-  >(new Map());
+  const pendingButtonRunsRef = useRef<Map<string, PendingButtonRun>>(new Map());
   const handleRunButtonRef = useRef<
-    (nodeId: string, btn: WidgetButtonSpec, cascadeDepth?: number, varsOverride?: Record<string, unknown>) => Promise<void>
+    (nodeId: string, btn: WidgetButtonSpec, cascadeDepth?: number, varsOverride?: Record<string, unknown>, skipCascade?: boolean) => Promise<boolean>
+  >(async () => false);
+  const triggerAutoRunButtonsForNodeRef = useRef<
+    (nodeId: string, cascadeDepth?: number, varsOverride?: Record<string, unknown>) => Promise<void>
+  >(async () => {});
+  const triggerDownstreamAutoRunButtonsRef = useRef<
+    (sourceNodeId: string, cascadeDepth?: number, varsOverridesByNode?: Record<string, Record<string, unknown>>) => Promise<void>
   >(async () => {});
 
-  const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec, cascadeDepth = 0, varsOverride?: Record<string, unknown>) => {
-    if (cascadeDepth > 4) return;
+  const handleRunButton = useCallback(async (nodeId: string, btn: WidgetButtonSpec, cascadeDepth = 0, varsOverride?: Record<string, unknown>, skipCascade = false): Promise<boolean> => {
+    if (cascadeDepth > 4) return false;
     const entity = effectiveNodesRef.current[nodeId];
-    if (!entity) return;
+    if (!entity) return false;
     const caps = getClientAuthCapabilities();
     const zoneAccess = evaluateZoneAccess(entity, ctx.baseRef.current.annotations, {
       role: caps.probed && !caps.canPublish ? 'guest' : 'member',
     });
     if (!zoneAccess.canRun) {
       setStatusLog('该分区已对你加运行锁（run lock），无权运行此节点');
-      return;
+      return false;
     }
     const key = `${nodeId}:${btn.id}`;
     if (runningButtonKeysRef.current.has(key)) {
-      // 同一自动运行按钮在途时保留最后一次输入触发，等本次结束立刻用最新 vars 重跑，避免快速输入只跑中间值。
-      pendingButtonRunsRef.current.set(key, { nodeId, btn, cascadeDepth, varsOverride });
-      return;
+      // 同一自动运行按钮在途时保留最后一次输入触发，等本次结束立刻用最新 vars 重跑，
+      // 避免快速输入只跑中间值；等待该重跑完成的调用方拿到同一个最终结果，级联不会丢。
+      const existing = pendingButtonRunsRef.current.get(key);
+      if (existing) {
+        existing.varsOverride = varsOverride;
+        existing.cascadeDepth = cascadeDepth;
+        existing.skipCascade = skipCascade;
+        return new Promise<boolean>((resolve) => existing.waiters.push(resolve));
+      }
+      return new Promise<boolean>((resolve) => {
+        pendingButtonRunsRef.current.set(key, {
+          nodeId,
+          btn,
+          cascadeDepth,
+          varsOverride,
+          skipCascade,
+          waiters: [resolve],
+        });
+      });
     }
     runningButtonKeysRef.current.add(key);
     setBusyButtonKey(key);
@@ -110,7 +139,7 @@ export function useWidgetButtonRunner(
     try {
       if (btn.actionType === 'script' && !getClientAuthCapabilities().canRunScripts) {
         setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
-        return;
+        return false;
       }
       if (btn.actionType === 'script' && (btn.code || btn.fnPath)) {
         const liveVars = varsOverride ?? overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
@@ -131,7 +160,7 @@ export function useWidgetButtonRunner(
             { level: 'error', message: res.error || '脚本运行失败' },
           ]);
           setStatusLog(`沙箱拦截/报错：${res.error}`);
-          return;
+          return false;
         }
         const outcomeLog = buildButtonOutcomeLog(liveVars, res.updatedVars);
         if (res.logs.length > 0) {
@@ -181,16 +210,16 @@ export function useWidgetButtonRunner(
         if (res.annotationOps.length > 0 || touchedLayoutOrStyle) {
           setChunkSyncTick((t) => t + 1);
         }
-        // 唯一级联路径：按出站连线触发下游开启了 autoRunOnChange 的按钮
+        // 唯一级联路径：按出站连线触发下游开启了 autoRunOnChange 的卡片。
+        // 同一目标卡的全部 autoRun 按钮由 triggerAutoRunButtonsForNode 并发跑完后统一级联一次，
+        // 避免本卡多个自动按钮各自向下游扇出，导致下游被重复执行。
         const fanoutTasks: Array<Promise<void>> = [];
-        if (cascadeDepth < 4) {
+        if (!skipCascade && cascadeDepth < 4) {
           const outgoingByTarget = groupOutgoingEdgesByTarget(edgesRef.current, nodeId);
           for (const [dstId, incomingEdges] of outgoingByTarget.entries()) {
             const dstNode = effectiveNodesRef.current[dstId];
-            const autoButtons = findAutoRunButtonsForIncomingEdges(dstNode, incomingEdges);
-            for (const autoBtn of autoButtons) {
-              fanoutTasks.push(handleRunButton(dstId, autoBtn, cascadeDepth + 1));
-            }
+            if (findAutoRunButtonsForIncomingEdges(dstNode, incomingEdges).length === 0) continue;
+            fanoutTasks.push(triggerAutoRunButtonsForNodeRef.current(dstId, cascadeDepth));
           }
         }
         if (fanoutTasks.length > 0) {
@@ -198,6 +227,7 @@ export function useWidgetButtonRunner(
         }
         const compactOutcome = outcomeLog.length > 180 ? `${outcomeLog.slice(0, 180)}…` : outcomeLog;
         setStatusLog(res.logs.length > 0 ? `输出：${res.logs.join(' | ')}` : compactOutcome);
+        return true;
       } else if (btn.actionType === 'proxy_http' && btn.proxyUrl) {
         const data = await executeHttpButtonAction(btn);
         const outcome = data.ok
@@ -222,18 +252,43 @@ export function useWidgetButtonRunner(
           : `${route}请求失败：${data.error}`;
         appendNodeLogs(nodeId, `btn:${btn.label}`, [{ level: data.ok ? 'log' : 'error', message }]);
         setStatusLog(message);
+        return data.ok;
       }
+      return false;
     } finally {
       runningButtonKeysRef.current.delete(key);
       setBusyButtonKey(null);
       const pending = pendingButtonRunsRef.current.get(key);
       if (pending) {
         pendingButtonRunsRef.current.delete(key);
-        void handleRunButtonRef.current(pending.nodeId, pending.btn, pending.cascadeDepth, pending.varsOverride);
+        void handleRunButtonRef.current(pending.nodeId, pending.btn, pending.cascadeDepth, pending.varsOverride, pending.skipCascade)
+          .then((ok) => {
+            for (const resolve of pending.waiters) resolve(ok);
+          })
+          .catch(() => {
+            for (const resolve of pending.waiters) resolve(false);
+          });
       }
     }
   }, []);
   handleRunButtonRef.current = handleRunButton;
+
+  const triggerAutoRunButtonsForNode = useCallback(
+    async (nodeId: string, cascadeDepth = 0, varsOverride?: Record<string, unknown>) => {
+      if (cascadeDepth >= 4) return;
+      const node = effectiveNodesRef.current[nodeId];
+      const autoButtons = findAutoRunButtonsForNode(node);
+      if (autoButtons.length === 0) return;
+      // 本卡所有自动按钮并发跑完后，若至少一个成功，再统一向下游级联一次。
+      const results = await Promise.all(
+        autoButtons.map((autoBtn) => handleRunButton(nodeId, autoBtn, cascadeDepth + 1, varsOverride, true))
+      );
+      if (!results.some(Boolean)) return;
+      await triggerDownstreamAutoRunButtonsRef.current(nodeId, cascadeDepth + 1);
+    },
+    [effectiveNodesRef, handleRunButton]
+  );
+  triggerAutoRunButtonsForNodeRef.current = triggerAutoRunButtonsForNode;
 
   const triggerDownstreamAutoRunButtons = useCallback(
     async (
@@ -246,28 +301,16 @@ export function useWidgetButtonRunner(
       const tasks: Promise<void>[] = [];
       for (const [dstId, incomingEdges] of outgoingByTarget.entries()) {
         const dstNode = effectiveNodesRef.current[dstId];
-        const autoButtons = findAutoRunButtonsForIncomingEdges(dstNode, incomingEdges);
-        for (const autoBtn of autoButtons) {
-          tasks.push(handleRunButton(dstId, autoBtn, cascadeDepth + 1, varsOverridesByNode?.[dstId]));
-        }
+        if (findAutoRunButtonsForIncomingEdges(dstNode, incomingEdges).length === 0) continue;
+        tasks.push(triggerAutoRunButtonsForNode(dstId, cascadeDepth, varsOverridesByNode?.[dstId]));
       }
       if (tasks.length > 0) {
         await Promise.all(tasks);
       }
     },
-    [edgesRef, effectiveNodesRef, handleRunButton]
+    [edgesRef, effectiveNodesRef, triggerAutoRunButtonsForNode]
   );
-
-  const triggerAutoRunButtonsForNode = useCallback(
-    async (nodeId: string, cascadeDepth = 0, varsOverride?: Record<string, unknown>) => {
-      if (cascadeDepth >= 4) return;
-      const node = effectiveNodesRef.current[nodeId];
-      const autoButtons = findAutoRunButtonsForNode(node);
-      if (autoButtons.length === 0) return;
-      await Promise.all(autoButtons.map((autoBtn) => handleRunButton(nodeId, autoBtn, cascadeDepth + 1, varsOverride)));
-    },
-    [effectiveNodesRef, handleRunButton]
-  );
+  triggerDownstreamAutoRunButtonsRef.current = triggerDownstreamAutoRunButtons;
 
   return { handleRunButton, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons };
 }

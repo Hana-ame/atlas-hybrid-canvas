@@ -8,6 +8,7 @@ import { useCanvasShortcuts } from '../src/hooks/canvas/useCanvasShortcuts.ts';
 import { useOverlaySync } from '../src/hooks/room/useOverlaySync.ts';
 import { useRoomCollaboration } from '../src/hooks/room/useRoomCollaboration.ts';
 import { useWidgetLiveInteractions } from '../src/hooks/script/useWidgetLiveInteractions.ts';
+import { useWidgetButtonRunner } from '../src/hooks/script/useWidgetButtonRunner.ts';
 import { createEmptyOverlay, getOverlayStorageKey, saveLocalOverlay, subscribeCrossTabOverlay } from '../src/core/sync/layeredStore.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import type { BaseBlueprint, LocalOverlayState } from '../src/core/types.ts';
@@ -350,4 +351,158 @@ test('setVarsLive 自身有 autoRun 按钮时只走自身级联，不再重复�
   } finally {
     (globalThis as any).window = prevWindow;
   }
+});
+
+test('单卡多个 autoRunOnChange 按钮跑完后只向下游级联一次', async () => {
+  const ranLogs: string[] = [];
+  let api: ReturnType<typeof useWidgetButtonRunner> | null = null;
+  const nodeSrc = {
+    id: 'src', title: 'src',
+    effectiveVars: {
+      draft: 'x',
+      contents: [
+        { type: 'button', id: 'a1', label: 'a1', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true },
+        { type: 'button', id: 'a2', label: 'a2', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true },
+      ],
+    },
+    defaultVars: {},
+  } as any;
+  const nodeDst = {
+    id: 'dst', title: 'dst',
+    effectiveVars: {
+      draft: 'x',
+      contents: [
+        { type: 'button', id: 'd1', label: 'd1', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true },
+      ],
+    },
+    defaultVars: {},
+  } as any;
+  const edges = {
+    e1: { id: 'e1', source: 'src', target: 'dst', sourceHandle: 'out-1', targetHandle: 'in-1' },
+  } as any;
+  const overlayRef = {
+    current: { runtimeVars: { src: { draft: 'x' }, dst: { draft: 'x' } } as Record<string, Record<string, unknown>> },
+  };
+
+  function Harness() {
+    const ctx: any = {
+      SELF_CID: 'cid-test',
+      appendNodeLogs: (nodeId: string, tag: string) => { ranLogs.push(`${nodeId}:${tag}`); },
+      baseRef: { current: { annotations: {} } },
+      edgesRef: { current: edges },
+      effectiveNodesRef: { current: { src: nodeSrc, dst: nodeDst } },
+      overlayRef,
+      roomStatusRef: { current: 'disconnected' },
+      setBase: () => {},
+      setBusyButtonKey: () => {},
+      setChunkSyncTick: () => {},
+      setOverlay: () => {},
+      setStatusLog: () => {},
+    };
+    api = useWidgetButtonRunner(
+      ctx,
+      { current: async () => {} },
+      (nodes, overrides) => {
+        const out: Record<string, any> = {};
+        for (const [id, node] of Object.entries(nodes)) {
+          out[id] = { id, title: (node as any).title, vars: overrides?.[id]?.vars ?? (node as any).effectiveVars };
+        }
+        return out;
+      },
+      () => []
+    );
+    return React.createElement('div');
+  }
+
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.ok(api);
+  await api!.triggerAutoRunButtonsForNode('src', 0, { draft: 'x' });
+  assert.deepEqual(
+    ranLogs.filter((x) => x.startsWith('src:')),
+    ['src:btn:a1', 'src:btn:a2'],
+    '源卡两个 autoRun 按钮应各自执行一次'
+  );
+  assert.deepEqual(
+    ranLogs.filter((x) => x.startsWith('dst:')),
+    ['dst:btn:d1'],
+    '下游卡的 autoRun 按钮应在源卡两个自动按钮都结束后只级联一次'
+  );
+});
+
+test('单卡多 autoRun 按钮快速重复触发时会等待在途重跑且下游仍只按批次级联', async () => {
+  const ranLogs: string[] = [];
+  let api: ReturnType<typeof useWidgetButtonRunner> | null = null;
+  const nodeSrc = {
+    id: 'src', title: 'src',
+    effectiveVars: {
+      draft: 'x',
+      contents: [
+        { type: 'button', id: 'a1', label: 'a1', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true },
+        { type: 'button', id: 'a2', label: 'a2', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true },
+      ],
+    },
+    defaultVars: {},
+  } as any;
+  const nodeDst = {
+    id: 'dst', title: 'dst',
+    effectiveVars: {
+      draft: 'x',
+      contents: [
+        { type: 'button', id: 'd1', label: 'd1', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true },
+      ],
+    },
+    defaultVars: {},
+  } as any;
+  const edges = {
+    e1: { id: 'e1', source: 'src', target: 'dst', sourceHandle: 'out-1', targetHandle: 'in-1' },
+  } as any;
+  const overlayRef = {
+    current: { runtimeVars: { src: { draft: 'x' }, dst: { draft: 'x' } } as Record<string, Record<string, unknown>> },
+  };
+
+  function Harness() {
+    const ctx: any = {
+      SELF_CID: 'cid-test',
+      appendNodeLogs: (nodeId: string, tag: string) => { ranLogs.push(`${nodeId}:${tag}`); },
+      baseRef: { current: { annotations: {} } },
+      edgesRef: { current: edges },
+      effectiveNodesRef: { current: { src: nodeSrc, dst: nodeDst } },
+      overlayRef,
+      roomStatusRef: { current: 'disconnected' },
+      setBase: () => {},
+      setBusyButtonKey: () => {},
+      setChunkSyncTick: () => {},
+      setOverlay: () => {},
+      setStatusLog: () => {},
+    };
+    api = useWidgetButtonRunner(
+      ctx,
+      { current: async () => {} },
+      (nodes, overrides) => {
+        const out: Record<string, any> = {};
+        for (const [id, node] of Object.entries(nodes)) {
+          out[id] = { id, title: (node as any).title, vars: overrides?.[id]?.vars ?? (node as any).effectiveVars };
+        }
+        return out;
+      },
+      () => []
+    );
+    return React.createElement('div');
+  }
+
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.ok(api);
+  const first = api!.triggerAutoRunButtonsForNode('src', 0, { draft: 'first' });
+  const second = api!.triggerAutoRunButtonsForNode('src', 0, { draft: 'second' });
+  await Promise.all([first, second]);
+  assert.equal(
+    ranLogs.filter((x) => x.startsWith('src:btn:')).length,
+    4,
+    '两次触发各让源卡两个自动按钮跑一轮（第二轮为在途重跑）'
+  );
+  assert.equal(
+    ranLogs.filter((x) => x.startsWith('dst:btn:')).length,
+    2,
+    '每个触发批次只向下游级联一次，不能按源卡自动按钮数扇出成 4 次'
+  );
 });
