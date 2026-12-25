@@ -5,6 +5,7 @@
 import { useCallback, useRef } from 'react';
 import type { CommitVarsOptions } from '../../core/runtime/canvasNodeActions';
 import { getReactiveTargetNodeIds } from '../../core/graph/edgeGraph';
+import { findAutoRunButtonsForNode } from '../../core/graph/autoRunButtons';
 import { planLiveVarPropagation } from '../../core/graph/widgetScriptGraph';
 import { changedPatchKeys } from '../../core/graph/varsDelta';
 import { applyNodePatchesToBase, applyNodePatchesToOverlay } from '../../core/sync/layeredStore';
@@ -171,14 +172,16 @@ export function useWidgetLiveInteractions(
       persistNodeVars(nodeId, nextVars);
       propagateLiveVars(nodeId, nextVars, changedKeys, false, prevVars);
       // 实时输入变化即触发开启 autoRunOnChange 的声明式按钮；传入最新 vars，避免 React 尚未重渲染时读到旧值。
+      // 若本节点自身就有 autoRun 按钮，handleRunButton 成功后会沿出站连线级联下游自动按钮，不再重复直刷下游。
+      const hasOwnAutoRun = findAutoRunButtonsForNode(effectiveNodesRef.current[nodeId]).length > 0;
       if (triggerAutoRunButtonsForNode) {
         void triggerAutoRunButtonsForNode(nodeId, 0, nextVars);
       }
-      if (triggerDownstreamAutoRunButtons) {
+      if (!hasOwnAutoRun && triggerDownstreamAutoRunButtons) {
         void triggerDownstreamAutoRunButtons(nodeId, 0);
       }
     },
-    [persistNodeVars, propagateLiveVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
+    [persistNodeVars, propagateLiveVars, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons, effectiveNodesRef]
   );
 
   const commitVars = useCallback(
@@ -229,10 +232,11 @@ export function useWidgetLiveInteractions(
         }
       }
       if (changedKeys.length > 0 && !opts?.skipAutoRun) {
+        const hasOwnAutoRun = findAutoRunButtonsForNode(curEntity).length > 0;
         if (triggerAutoRunButtonsForNode) {
           void triggerAutoRunButtonsForNode(nodeId, 0, nextVars);
         }
-        if (triggerDownstreamAutoRunButtons) {
+        if (!hasOwnAutoRun && triggerDownstreamAutoRunButtons) {
           void triggerDownstreamAutoRunButtons(nodeId, 0);
         }
       }
@@ -242,16 +246,17 @@ export function useWidgetLiveInteractions(
 
   const handleScriptInputSubmit = useCallback(
     async (nodeId: string, inputId: string, value: string) => {
+      // 无脚本节点没有 submit 回调；输入变动时 setVarsLive 已触发 autoRunOnChange，回车/失焦提交不再重复触发按钮。
+      const entity = effectiveNodesRef.current[nodeId];
+      if (!entity?.script) return;
       const latestVars = overlayRef.current.runtimeVars[nodeId];
       await executeUnifiedWidgetScript(nodeId, { kind: 'submit', inputId, value }, latestVars);
-      if (triggerAutoRunButtonsForNode) {
-        await triggerAutoRunButtonsForNode(nodeId, 0, latestVars);
-      }
+      // 自身 autoRun 按钮已由输入变动触发；此处只补 submit 脚本执行后的下游级联。
       if (triggerDownstreamAutoRunButtons) {
         await triggerDownstreamAutoRunButtons(nodeId, 0);
       }
     },
-    [executeUnifiedWidgetScript, overlayRef, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
+    [effectiveNodesRef, executeUnifiedWidgetScript, overlayRef, triggerDownstreamAutoRunButtons]
   );
 
   const commitInteractiveNodePatches = useCallback((patches: Record<string, LocalNodePatch>) => {

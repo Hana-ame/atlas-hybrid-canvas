@@ -262,3 +262,92 @@ test('commitVars({ propagation: live, triggerClickId }) 对有 script 节点只�
   commitVars!('timer-1', { timerEnabled: false }, { propagation: 'render', skipAutoRun: true });
   assert.deepEqual(downstreamAutoRuns, ['timer-1'], 'skipAutoRun: true 时暂停定时不应误触发下游 autoRunOnChange');
 });
+
+test('setVarsLive 自身有 autoRun 按钮时只走自身级联，不再重复直刷下游；无脚本节点 submit 不重复触发 autoRun', async () => {
+  const scriptCalls: unknown[][] = [];
+  const ownAutoRuns: string[] = [];
+  const downstreamAutoRuns: string[] = [];
+  const overlayRef = {
+    current: {
+      runtimeVars: { s1: { input: 'latest' } } as Record<string, Record<string, unknown>>,
+    },
+  };
+  const ownAutoBtn = {
+    type: 'button', id: 'runBtn', label: '自动 /fn', fnPath: '/fn/atlas-canvas/smoke', autoRunOnChange: true,
+  };
+  const nodeOwn = {
+    id: 'own', title: 'own',
+    effectiveVars: { input: 'a', contents: [ownAutoBtn] },
+    defaultVars: {},
+  } as any;
+  const nodePlain = {
+    id: 'plain', title: 'plain',
+    effectiveVars: { input: 'b', contents: [{ type: 'input', id: 'inputBox', bind: 'input' }] },
+    defaultVars: {},
+  } as any;
+  const nodeScript = {
+    id: 's1', title: 's1', script: "onSubmit('inp', () => {});",
+    effectiveVars: { input: 'old' }, defaultVars: {},
+  } as any;
+  let api: ReturnType<typeof useWidgetLiveInteractions> | null = null;
+
+  function Harness() {
+    const ctx: any = {
+      SELF_CID: 'cid-test',
+      edgesRef: { current: {} },
+      effectiveNodesRef: { current: { own: nodeOwn, plain: nodePlain, s1: nodeScript } },
+      overlayRef,
+      persistCurrentBlueprint: () => {},
+      pushHistory: () => {},
+      roomStatusRef: { current: 'disconnected' },
+      setBase: () => {},
+      setChunkSyncTick: () => {},
+      setOverlay: () => {},
+      setStatusLog: () => {},
+    };
+    api = useWidgetLiveInteractions(
+      ctx,
+      async (...args: unknown[]) => {
+        scriptCalls.push(args);
+      },
+      async (srcId: string) => {
+        downstreamAutoRuns.push(srcId);
+      },
+      async (srcId: string) => {
+        if (srcId === 'own') ownAutoRuns.push(srcId);
+      }
+    );
+    return React.createElement('div');
+  }
+
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.ok(api);
+  const prevWindow = (globalThis as any).window;
+  (globalThis as any).window = { setTimeout: () => 0, clearTimeout: () => {} };
+  try {
+  api!.setVarsLive('own', { input: 'next' });
+  assert.deepEqual(ownAutoRuns, ['own']);
+  assert.deepEqual(downstreamAutoRuns, [], '自身 autoRun 按钮的 handleRunButton 会级联下游，不应再显式触发一次');
+
+  api!.setVarsLive('plain', { input: 'next2' });
+  assert.deepEqual(ownAutoRuns, ['own']);
+  assert.deepEqual(downstreamAutoRuns, ['plain'], '自身无 autoRun 按钮时仍应触发下游 autoRunOnChange');
+
+  // 无脚本节点回车 submit：输入变动已触发过 autoRun，submit 不应重复触发任何按钮
+  await api!.handleScriptInputSubmit('plain', 'inputBox', 'alpha');
+  assert.deepEqual(scriptCalls, []);
+  assert.deepEqual(ownAutoRuns, ['own']);
+  assert.deepEqual(downstreamAutoRuns, ['plain']);
+
+  // 有脚本节点回车 submit：执行 submit 脚本并透传最新 vars，只补下游级联，不再重复跑自身 autoRun
+  await api!.handleScriptInputSubmit('s1', 'inp', 'alpha');
+  assert.equal(scriptCalls.length, 1);
+  assert.equal(scriptCalls[0][0], 's1');
+  assert.deepEqual(scriptCalls[0][1], { kind: 'submit', inputId: 'inp', value: 'alpha' });
+  assert.deepEqual(scriptCalls[0][2], { input: 'latest' });
+  assert.deepEqual(downstreamAutoRuns, ['plain', 's1']);
+  assert.deepEqual(ownAutoRuns, ['own']);
+  } finally {
+    (globalThis as any).window = prevWindow;
+  }
+});
