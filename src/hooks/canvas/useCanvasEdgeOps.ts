@@ -78,7 +78,15 @@ export function useCanvasEdgeOps(ctx: CanvasEdgeOpsCtx) {
 
   const handleUpdateEdge = useCallback(
     (edgeId: string, patch: Partial<BlueprintEdge>) => {
-      if (!baseRef.current.edges[edgeId]) return;
+      const existing = baseRef.current.edges[edgeId];
+      if (!existing) return;
+      const labelChanged =
+        Object.prototype.hasOwnProperty.call(patch, 'label') &&
+        (existing.label ?? '') !== (patch.label ?? '');
+      const otherChanged = Object.keys(patch).some(
+        (key) => key !== 'label' && existing[key as keyof BlueprintEdge] !== patch[key as keyof BlueprintEdge]
+      );
+      if (!labelChanged && !otherChanged) return;
       pushHistory();
       setBase((prev) => {
         const cur = prev.edges[edgeId];

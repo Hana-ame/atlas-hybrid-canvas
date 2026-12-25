@@ -122,6 +122,7 @@ function HybridCanvasWorkspace() {
   effectiveNodesRef.current = effectiveNodes;
   const effectiveAnnotationsRef = useRef(effectiveAnnotations);
   effectiveAnnotationsRef.current = effectiveAnnotations;
+  const pendingSelectNodeIdsRef = useRef<Set<string> | null>(null);
   const validateConnectionByWidgetsRef = useRef<
     (source: string, target: string, fromPort: string, toPort: string, activeEdgeMap: Record<string, BlueprintEdge>) => Promise<{ ok: boolean; reason?: string }>
   >(async () => ({ ok: true }));
@@ -236,10 +237,10 @@ function HybridCanvasWorkspace() {
   const nodeOpsCtx: CanvasNodeOpsCtx = { ...canvasCtx, commitInteractiveNodePatches, executeUnifiedWidgetScript };
   const nodeOps = useCanvasNodeOps(nodeOpsCtx);
 
-  const { onNodesChange } = useCanvasRfNodesSync({
+  const { onNodesChange, cancelDraggingNodeState } = useCanvasRfNodesSync({
     SELF_CID, lod, viewportBucketKey, renderVersion, threeRingBounds,
     chunkManagerRef, draggingNodeIdsRef, edgesRef, rfNodesRef, effectiveNodesRef,
-    effectiveNodes, effectiveAnnotations, annotationEditMode: tb.annotationEditMode,
+    effectiveNodes, effectiveAnnotations, effectiveAnnotationsRef, pendingSelectNodeIdsRef, annotationEditMode: tb.annotationEditMode,
     widgetHistoryNodeId: tb.widgetHistoryNodeId, widgetHistory, widgetHistoryLoading, busyButtonKey: tb.busyButtonKey,
     setRfNodes, setBase, setChunkSyncTick, pushHistory, commitInteractiveNodePatches,
     handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleResetNodeLocal,
@@ -262,6 +263,7 @@ function HybridCanvasWorkspace() {
     selfCid: SELF_CID, rf, rfNodes, rfNodesRef, baseRef, effectiveNodesRef,
     selectedEdgeIds: edgeOps.selectedEdgeIds, setSelectedEdgeIds: edgeOps.setSelectedEdgeIds,
     setBase, setRfNodes, setChunkSyncTick, pushHistory,
+    pendingSelectNodeIdsRef, onCancelNodeDrag: cancelDraggingNodeState,
   });
 
   const handleShortcutEscape = useCallback(() => {

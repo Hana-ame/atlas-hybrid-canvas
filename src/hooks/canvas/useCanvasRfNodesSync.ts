@@ -76,6 +76,73 @@ export function shouldCommitDragFinal(
   return !effectiveNode || effectiveNode.x !== x || effectiveNode.y !== y;
 }
 
+/** 注释节点拖拽结束同样只在真实位移时提交，避免无位移点击污染历史。 */
+export function buildAnnotationDragFinal(
+  annotations: Record<string, Pick<CanvasAnnotation, 'id' | 'x' | 'y'>>,
+  annId: string,
+  x: number,
+  y: number
+): { id: string; x: number; y: number } | null {
+  const ann = annotations[annId];
+  if (!ann) return null;
+  if (ann.x === x && ann.y === y) return null;
+  return { id: annId, x, y };
+}
+
+function isDraggingTargetAlive(
+  id: string,
+  nodes: Record<string, unknown>,
+  annotations: Record<string, unknown>
+): boolean {
+  if (id.startsWith('ann-node:')) return Boolean(annotations[id.slice('ann-node:'.length)]);
+  return Boolean(nodes[id]);
+}
+
+/** 清理已从生效数据中消失的拖拽 ID，防止删除/导入后拖拽状态永久泄漏。 */
+export function pruneStaleDraggingNodeIds(
+  draggingIds: Set<string>,
+  nodes: Record<string, unknown>,
+  annotations: Record<string, unknown>
+): string[] {
+  const removed: string[] = [];
+  for (const id of Array.from(draggingIds)) {
+    if (isDraggingTargetAlive(id, nodes, annotations)) continue;
+    draggingIds.delete(id);
+    removed.push(id);
+  }
+  return removed;
+}
+
+/** 是否存在仍然对应生效节点的拖拽 ID；只有陈旧 ID 时不应继续阻塞 chunk 重建。 */
+export function hasLiveDraggingNode(
+  draggingIds: ReadonlySet<string>,
+  nodes: Record<string, unknown>,
+  annotations: Record<string, unknown>
+): boolean {
+  for (const id of draggingIds) {
+    if (isDraggingTargetAlive(id, nodes, annotations)) return true;
+  }
+  return false;
+}
+
+/** 取消拖拽会话：清掉节点上的 dragging 标志与拖拽类名。 */
+export function clearDraggingNodeState(nodes: Node[]): Node[] {
+  const cleaned = nodes.map((n) => (n.dragging ? { ...n, dragging: false } : n));
+  return markDraggingNodeClasses(cleaned, new Set());
+}
+
+/** 将新创建节点（复制/模板）标记为选中；其余节点选中态由调用方先清理。 */
+export function applyPendingNodeSelection(nodes: Node[], pendingIds: ReadonlySet<string>): Node[] {
+  if (pendingIds.size === 0) return nodes;
+  let changed = false;
+  const next = nodes.map((n) => {
+    if (!pendingIds.has(n.id) || n.selected) return n;
+    changed = true;
+    return { ...n, selected: true };
+  });
+  return changed ? next : nodes;
+}
+
 export interface UseCanvasRfNodesSyncOptions {
   SELF_CID: string;
   lod: LODLevel;
@@ -89,6 +156,8 @@ export interface UseCanvasRfNodesSyncOptions {
   effectiveNodesRef: MutableRefObject<Record<string, EffectiveBlueprintNode>>;
   effectiveNodes: Record<string, EffectiveBlueprintNode>;
   effectiveAnnotations: Record<string, CanvasAnnotation>;
+  effectiveAnnotationsRef: MutableRefObject<Record<string, CanvasAnnotation>>;
+  pendingSelectNodeIdsRef: MutableRefObject<Set<string> | null>;
   annotationEditMode: boolean;
   widgetHistoryNodeId: string | null;
   widgetHistory: RoomHistoryEntryItem[];
@@ -130,6 +199,8 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
     effectiveNodesRef,
     effectiveNodes,
     effectiveAnnotations,
+    effectiveAnnotationsRef,
+    pendingSelectNodeIdsRef,
     annotationEditMode,
     widgetHistoryNodeId,
     widgetHistory,
@@ -163,6 +234,14 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       setRfNodes((prev) => (prev.length === 0 ? prev : []));
       return;
     }
+
+    const staleDraggingIds = pruneStaleDraggingNodeIds(
+      draggingNodeIdsRef.current,
+      effectiveNodes,
+      effectiveAnnotations
+    );
+    const droppedDraggingState = staleDraggingIds.length > 0;
+    if (droppedDraggingState) draggingNodeIdsRef.current.clear();
 
     const visibleChunks = chunkManagerRef.current.queryVisibleChunks(threeRingBounds.domPreloadBounds);
     const visibleIds = new Set<string>();
@@ -311,13 +390,21 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
         });
       }
 
-      return next;
+      const pendingSelect = pendingSelectNodeIdsRef.current;
+      if (pendingSelect) pendingSelectNodeIdsRef.current = null;
+      let projected = pendingSelect ? applyPendingNodeSelection(next, pendingSelect) : next;
+      if (droppedDraggingState) projected = clearDraggingNodeState(projected);
+      return markDraggingNodeClasses(projected, draggingNodeIdsRef.current);
     });
+    if (droppedDraggingState) setChunkSyncTick((t) => t + 1);
   }, [
     lod,
     viewportBucketKey,
     effectiveNodes,
     effectiveAnnotations,
+    effectiveAnnotationsRef,
+    pendingSelectNodeIdsRef,
+    setChunkSyncTick,
     annotationEditMode,
     handleRunButton,
     nodeActions,
@@ -403,11 +490,13 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
             const pos = ch.position ?? node?.position;
             if (ch.id.startsWith('ann-node:')) {
               if (pos) {
-                annFinals.push({
-                  id: ch.id.slice('ann-node:'.length),
-                  x: Math.round(pos.x),
-                  y: Math.round(pos.y),
-                });
+                const annFinal = buildAnnotationDragFinal(
+                  effectiveAnnotationsRef.current,
+                  ch.id.slice('ann-node:'.length),
+                  Math.round(pos.x),
+                  Math.round(pos.y)
+                );
+                if (annFinal) annFinals.push(annFinal);
               }
             } else {
               const siblings = getGroupSiblingIds(effectiveNodesRef.current, ch.id);
@@ -475,6 +564,7 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
       commitInteractiveNodePatches,
       draggingNodeIdsRef,
       effectiveNodesRef,
+      effectiveAnnotationsRef,
       handleDeleteAnnotation,
       handleDeleteNode,
       pushHistory,
@@ -485,5 +575,13 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
     ]
   );
 
-  return { onNodesChange };
+  const cancelDraggingNodeState = useCallback(() => {
+    draggingNodeIdsRef.current.clear();
+    setRfNodes((prev) => {
+      const cleaned = clearDraggingNodeState(prev);
+      return cleaned.length === prev.length && cleaned.every((n, i) => n === prev[i]) ? prev : cleaned;
+    });
+  }, [draggingNodeIdsRef, setRfNodes]);
+
+  return { onNodesChange, cancelDraggingNodeState };
 }

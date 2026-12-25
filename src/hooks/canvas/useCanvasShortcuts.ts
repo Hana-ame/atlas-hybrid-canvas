@@ -44,10 +44,10 @@ export function dispatchCanvasShortcutKey(e: KeyboardEvent, options: CanvasShort
   if (isEditing) return;
 
   if (mod) {
-    if (key === 'z' && !e.shiftKey) {
+    if (key === 'z' && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       onUndo();
-    } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+    } else if ((key === 'y' || (key === 'z' && e.shiftKey)) && !e.altKey) {
       e.preventDefault();
       onRedo();
     } else if (!e.altKey && !e.shiftKey && key === 'd' && onDuplicateSelected) {

@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { applyNodeChanges, type Node } from '@xyflow/react';
 import {
+  applyPendingNodeSelection,
+  buildAnnotationDragFinal,
   buildGroupSiblingDragEndChanges,
+  clearDraggingNodeState,
+  hasLiveDraggingNode,
   markDraggingNodeClasses,
+  pruneStaleDraggingNodeIds,
   shouldCommitDragFinal,
 } from '../src/hooks/canvas/useCanvasRfNodesSync.ts';
 
@@ -142,4 +147,60 @@ test('shouldCommitDragFinal: 无位移拖动不写入历史，坐标变化或节
   assert.equal(shouldCommitDragFinal({ x: 10, y: 20 }, 11, 20), true);
   assert.equal(shouldCommitDragFinal({ x: 10, y: 20 }, 10, 21), true);
   assert.equal(shouldCommitDragFinal(undefined, 10, 20), true);
+});
+
+test('拖拽状态泄漏防护：陈旧 ID 可裁剪/判活，取消拖拽可清标志与类名', () => {
+  const ref = new Set(['alive', 'gone', 'ann-node:ann-alive', 'ann-node:ann-gone']);
+  const removed = pruneStaleDraggingNodeIds(ref, { alive: {} }, { 'ann-alive': {} });
+  assert.deepEqual(removed.sort(), ['ann-node:ann-gone', 'gone'].sort());
+  assert.deepEqual([...ref].sort(), ['alive', 'ann-node:ann-alive'].sort());
+  assert.equal(hasLiveDraggingNode(ref, { alive: {} }, { 'ann-alive': {} }), true);
+  assert.equal(hasLiveDraggingNode(new Set(['gone', 'ann-node:ann-gone']), { alive: {} }, { 'ann-alive': {} }), false);
+  assert.equal(hasLiveDraggingNode(new Set(['ann-node:ann-alive']), {}, { 'ann-alive': {} }), true);
+
+  const nodes = [
+    { id: 'a', position: { x: 0, y: 0 }, data: {}, dragging: true, className: 'foo atlas-node-dragging' },
+    { id: 'b', position: { x: 0, y: 0 }, data: {}, dragging: false, className: 'foo atlas-node-dragging' },
+    { id: 'c', position: { x: 0, y: 0 }, data: {}, dragging: false, className: 'foo' },
+  ] as any[];
+  const cleared = clearDraggingNodeState(nodes);
+  assert.equal((cleared[0] as any).dragging, false);
+  assert.equal(cleared[0].className, 'foo');
+  assert.equal(cleared[1].className, 'foo');
+  assert.equal(cleared[2].className, 'foo');
+});
+
+test('applyPendingNodeSelection: 仅把待选中新节点标为 selected 并保留其他节点引用', () => {
+  const nodes = [
+    { id: 'old', position: { x: 0, y: 0 }, data: {}, selected: true },
+    { id: 'new1', position: { x: 0, y: 0 }, data: {} },
+    { id: 'new2', position: { x: 0, y: 0 }, data: {}, selected: false },
+  ] as any[];
+  const out = applyPendingNodeSelection(nodes, new Set(['new1', 'new2']));
+  assert.equal(out[0], nodes[0]);
+  assert.equal((out[1] as any).selected, true);
+  assert.equal((out[2] as any).selected, true);
+  assert.equal(applyPendingNodeSelection(nodes, new Set()), nodes);
+});
+
+test('buildAnnotationDragFinal: 注释无位移拖动不写历史，坐标变化才提交，缺失注释忽略', () => {
+  const anns = { a1: { id: 'a1', x: 10, y: 20 } };
+  assert.equal(buildAnnotationDragFinal(anns, 'a1', 10, 20), null);
+  assert.deepEqual(buildAnnotationDragFinal(anns, 'a1', 11, 20), { id: 'a1', x: 11, y: 20 });
+  assert.deepEqual(buildAnnotationDragFinal(anns, 'a1', 10, 25), { id: 'a1', x: 10, y: 25 });
+  assert.equal(buildAnnotationDragFinal(anns, 'missing', 0, 0), null);
+});
+
+test('拖拽取消/陈旧清理已接入真实调用路径：groupOps 取消拖拽、viewport 判活、注释提交走 no-op 检查', () => {
+  const syncSrc = fs.readFileSync(new URL('../src/hooks/canvas/useCanvasRfNodesSync.ts', import.meta.url), 'utf8');
+  const viewportSrc = fs.readFileSync(new URL('../src/hooks/canvas/useCanvasViewport.ts', import.meta.url), 'utf8');
+  const groupOpsSrc = fs.readFileSync(new URL('../src/hooks/canvas/useCanvasGroupOps.ts', import.meta.url), 'utf8');
+  const appSrc = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(syncSrc, /buildAnnotationDragFinal\(/);
+  assert.match(syncSrc, /pruneStaleDraggingNodeIds\(/);
+  assert.match(viewportSrc, /hasLiveDraggingNode\(draggingNodeIdsRef\.current/);
+  assert.match(groupOpsSrc, /onCancelNodeDrag\?\.\(\)/);
+  assert.match(groupOpsSrc, /pendingSelectNodeIdsRef\.current = createdIdSet/);
+  assert.match(appSrc, /cancelDraggingNodeState/);
+  assert.match(appSrc, /effectiveAnnotationsRef, pendingSelectNodeIdsRef/);
 });

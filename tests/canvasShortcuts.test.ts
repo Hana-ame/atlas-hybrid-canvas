@@ -145,6 +145,9 @@ test('dispatchCanvasShortcutKey: 忽略 Alt/Shift 多余修饰键组合、重复
     makeKeyEvent('d', { ctrlKey: true, altKey: true }),
     makeKeyEvent('d', { ctrlKey: true, shiftKey: true }),
     makeKeyEvent('Delete', { altKey: true }),
+    makeKeyEvent('z', { ctrlKey: true, altKey: true }),
+    makeKeyEvent('y', { metaKey: true, altKey: true }),
+    makeKeyEvent('z', { ctrlKey: true, shiftKey: true, altKey: true }),
   ];
   for (const ev of shouldIgnore) {
     dispatchCanvasShortcutKey(ev.event, options);

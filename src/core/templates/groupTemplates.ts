@@ -80,6 +80,9 @@ export function cloneNodePreset(
   delete rest.effectiveVars;
   delete rest.hasLocalOverride;
   delete rest.hasRuntimeVars;
+  const normalizedGroupId = typeof rest.groupId === 'string' ? rest.groupId.trim() : '';
+  if (normalizedGroupId) rest.groupId = normalizedGroupId;
+  else delete rest.groupId;
   return {
     ...(rest as Omit<BlueprintNode, 'id' | 'x' | 'y' | 'rev' | 'cid'>),
     defaultVars: structuredClone(
@@ -167,7 +170,7 @@ export function instantiateGroupTemplate(
     const id = makeUid('w');
     keyToId.set(item.key, id);
     const { groupId: rawGroupId, ...nodeWithoutGroupId } = item.node;
-    const oldGroupId = rawGroupId?.trim();
+    const oldGroupId = typeof rawGroupId === 'string' ? rawGroupId.trim() : '';
     let nextGroupId: string | undefined;
     if (oldGroupId) {
       nextGroupId = groupIdMap.get(oldGroupId);

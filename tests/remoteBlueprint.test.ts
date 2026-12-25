@@ -68,6 +68,27 @@ test('normalizeBlueprintPayload strips prototype pollution keys and clamps inval
   assert.equal(res.blueprint.nodes.n1.defaultVars.ok, 1);
 });
 
+test('normalizeBlueprintPayload sanitizes groupId: trims valid strings and drops non-string/blank values', () => {
+  const raw = {
+    version: 2,
+    chunkSize: 512,
+    nodes: {
+      a: { x: 0, y: 0, groupId: '  grp-a  ' },
+      b: { x: 10, y: 0, groupId: 123 },
+      c: { x: 20, y: 0, groupId: '   ' },
+    },
+    edges: {},
+    annotations: {},
+  };
+  const res = normalizeBlueprintPayload(raw);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.blueprint.nodes.a.groupId, 'grp-a');
+  assert.equal(res.blueprint.nodes.b.groupId, undefined);
+  assert.equal(res.blueprint.nodes.c.groupId, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(res.blueprint.nodes.b, 'groupId'), false);
+});
+
 test('fetchRemoteBlueprint enforces redirect:error, credentials:omit, size cap, and returns normalized blueprint', async () => {
   let capturedInit: RequestInit | undefined;
   const sampleBlueprint = {

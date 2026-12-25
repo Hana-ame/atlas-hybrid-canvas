@@ -104,6 +104,46 @@ test('卡组编组/解组：多张卡片共享 groupId 共同拖动，保持各�
   assert.equal(ungrouped.nextNodes.c.groupId, undefined);
 });
 
+test('groupCardsInMap: 同一毫秒 stamp 不产生 groupId 碰撞，两个独立卡组互不联动', () => {
+  const mk = (id: string): BlueprintNode => ({
+    id, x: 0, y: 0, width: 240, height: 160, title: id, body: '', color: '#2563EB',
+    defaultVars: {}, buttons: [], rev: 1, cid: 'c1',
+  });
+  const nodes: Record<string, BlueprintNode> = { a: mk('a'), b: mk('b'), c: mk('c'), d: mk('d') };
+  const first = groupCardsInMap(nodes, ['a', 'b'], 'c1', 'same-stamp');
+  assert.ok(first);
+  assert.equal(first.groupId, 'grp-same-stamp');
+  const second = groupCardsInMap(first.nextNodes, ['c', 'd'], 'c1', 'same-stamp');
+  assert.ok(second);
+  assert.equal(second.groupId, 'grp-same-stamp-1');
+  assert.notEqual(first.groupId, second.groupId);
+  assert.deepEqual(getGroupSiblingIds(second.nextNodes, 'a'), ['b']);
+  assert.deepEqual(getGroupSiblingIds(second.nextNodes, 'c'), ['d']);
+  // 解除第一组不影响第二组
+  const ungrouped = ungroupCardsInMap(second.nextNodes, ['a'], 'c1');
+  assert.ok(ungrouped);
+  assert.equal(ungrouped.nextNodes.a.groupId, undefined);
+  assert.equal(ungrouped.nextNodes.c.groupId, 'grp-same-stamp-1');
+  assert.equal(ungrouped.nextNodes.d.groupId, 'grp-same-stamp-1');
+});
+
+test('groupCardsInMap/ungroupCardsInMap: 重复选中 ID 去重，非字符串或空白 groupId 不崩溃并按未分组处理', () => {
+  const mk = (id: string, groupId?: unknown): BlueprintNode => ({
+    id, x: 0, y: 0, width: 240, height: 160, title: id, body: '', color: '#2563EB',
+    groupId, defaultVars: {}, buttons: [], rev: 1, cid: 'c1',
+  } as BlueprintNode);
+  const nodes: Record<string, BlueprintNode> = { a: mk('a'), b: mk('b'), c: mk('c', 123), w: mk('w', '   ') };
+  assert.equal(groupCardsInMap(nodes, ['a', 'a'], 'c1', 'stamp'), null);
+  assert.doesNotThrow(() => getGroupSiblingIds(nodes, 'c'));
+  assert.deepEqual(getGroupSiblingIds(nodes, 'c'), []);
+  assert.deepEqual(getGroupSiblingIds(nodes, 'w'), []);
+  assert.equal(ungroupCardsInMap(nodes, ['c', 'w'], 'c1'), null);
+  const fresh = groupCardsInMap(nodes, ['a', 'b'], 'c1', 'stamp');
+  assert.ok(fresh);
+  assert.equal(fresh.groupId, 'grp-stamp');
+  assert.equal(fresh.count, 2);
+});
+
 test('按钮级自动运行 onchange：只要输入有变化即触发级联（不区分端口过滤）', () => {
   const targetNode = {
     dataLocked: false,

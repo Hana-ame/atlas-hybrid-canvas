@@ -29,6 +29,8 @@ export interface UseCanvasGroupOpsParams {
   setRfNodes: Dispatch<SetStateAction<Node[]>>;
   setChunkSyncTick: Dispatch<SetStateAction<number>>;
   pushHistory: () => void;
+  pendingSelectNodeIdsRef: MutableRefObject<Set<string> | null>;
+  onCancelNodeDrag?: () => void;
 }
 
 export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
@@ -45,6 +47,8 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     setRfNodes,
     setChunkSyncTick,
     pushHistory,
+    pendingSelectNodeIdsRef,
+    onCancelNodeDrag,
   } = p;
 
   const multiSelectMode = useCanvasStore((s) => s.multiSelectMode);
@@ -192,10 +196,13 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
       for (const e of created.edges) nextEdges[e.id] = e;
       return { ...prev, version: prev.version + 1, nodes: nextNodes, edges: nextEdges };
     });
-    setRfNodes((prev) => prev.map((n) => ({ ...n, selected: createdIdSet.has(n.id) })));
+    pendingSelectNodeIdsRef.current = createdIdSet;
+    setRfNodes((prev) =>
+      prev.some((n) => n.selected) ? prev.map((n) => (n.selected ? { ...n, selected: false } : n)) : prev
+    );
     setChunkSyncTick((t) => t + 1);
     canvasStoreActions.setStatusLog(`已整体复制 ${created.nodes.length} 个组件与 ${created.edges.length} 条内部连线`);
-  }, [baseRef, effectiveNodesRef, pushHistory, selectedWidgetIds, selfCid, setBase, setChunkSyncTick, setRfNodes]);
+  }, [baseRef, effectiveNodesRef, pendingSelectNodeIdsRef, pushHistory, selectedWidgetIds, selfCid, setBase, setChunkSyncTick, setRfNodes]);
 
   const handleDeleteSelectedGroup = useCallback(() => {
     if (selectedWidgetIds.length === 0) return;
@@ -204,6 +211,7 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
       canvasStoreActions.setStatusLog('所选组件均已锁定，请先解锁后再删除');
       return;
     }
+    onCancelNodeDrag?.();
     pushHistory();
     setBase((prev) => {
       const nextNodes = { ...prev.nodes };
@@ -218,7 +226,7 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     if (curInspecting && targetSet.has(curInspecting)) canvasStoreActions.setInspectingNodeId(null);
     setChunkSyncTick((t) => t + 1);
     canvasStoreActions.setStatusLog(`已整体删除 ${targetSet.size} 个组件及关联连线`);
-  }, [effectiveNodesRef, pushHistory, selectedWidgetIds, setBase, setChunkSyncTick]);
+  }, [effectiveNodesRef, onCancelNodeDrag, pushHistory, selectedWidgetIds, setBase, setChunkSyncTick]);
 
   const deleteSelected = useCallback(() => {
     const selectedNodes = rfNodesRef.current.filter((n) => n.selected);
@@ -241,6 +249,7 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     const wSet = new Set(widgetIds);
     const aSet = new Set(annIds);
     const eSet = new Set(edgeIds);
+    onCancelNodeDrag?.();
     pushHistory();
     setBase((prev) => {
       const nextNodes = { ...prev.nodes };
@@ -270,12 +279,16 @@ export function useCanvasGroupOps(p: UseCanvasGroupOpsParams) {
     if (aSet.size > 0) parts.push(`${aSet.size} 个注释`);
     if (eSet.size > 0) parts.push(`${eSet.size} 条连线`);
     canvasStoreActions.setStatusLog(`已删除 ${parts.join('、')}`);
-  }, [baseRef, effectiveNodesRef, pushHistory, rfNodesRef, selectedEdgeIds, setBase, setChunkSyncTick, setSelectedEdgeIds]);
+  }, [baseRef, effectiveNodesRef, onCancelNodeDrag, pushHistory, rfNodesRef, selectedEdgeIds, setBase, setChunkSyncTick, setSelectedEdgeIds]);
 
 
 
   const hasGroupedSelection = useMemo(
-    () => selectedWidgetIds.some((id) => Boolean(effectiveNodesRef.current[id]?.groupId)),
+    () =>
+      selectedWidgetIds.some((id) => {
+        const gid = effectiveNodesRef.current[id]?.groupId;
+        return typeof gid === 'string' && gid.trim().length > 0;
+      }),
     [effectiveNodesRef, selectedWidgetIds]
   );
 

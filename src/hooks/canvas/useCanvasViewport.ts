@@ -11,6 +11,7 @@ import { ChunkTileCache } from '../../canvas-engine/spatial/chunkTileCache';
 import { computeThreeRingBounds } from '../../canvas-engine/spatial/viewportCulling';
 import type { CanvasAnnotation, EffectiveBlueprintNode, LODLevel } from '../../core/types';
 import { canvasStoreActions } from '../../store/canvasStore';
+import { hasLiveDraggingNode } from './useCanvasRfNodesSync';
 
 export interface UseCanvasViewportParams {
   baseVersion: number;
@@ -109,7 +110,7 @@ export function useCanvasViewport(p: UseCanvasViewportParams) {
       isFirstEffectRef.current = false;
       return;
     }
-    if (draggingNodeIdsRef.current.size > 0) return;
+    if (hasLiveDraggingNode(draggingNodeIdsRef.current, effectiveNodesRef.current, effectiveAnnotationsRef.current)) return;
     chunkManagerRef.current?.rebuild(effectiveNodesRef.current, effectiveAnnotationsRef.current);
     setRenderVersion((v) => v + 1);
   }, [baseVersion, effectiveAnnotations, lod, annotationEditMode, chunkSyncTick, draggingNodeIdsRef, effectiveNodesRef, effectiveAnnotationsRef]);

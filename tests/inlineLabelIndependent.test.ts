@@ -191,4 +191,8 @@ test('独立⑤：源码级守护——无原生弹窗、IME 组合期不提交�
   const normalizedAt = edgeOpsSrc.indexOf('const normalized', fnAt);
   const pushAt = edgeOpsSrc.indexOf('pushHistory()', fnAt);
   assert.ok(normalizedAt > 0 && pushAt > normalizedAt, '必须先归一化比对，相等时不得压撤销栈');
+  const updateAt = edgeOpsSrc.indexOf('const handleUpdateEdge = useCallback');
+  const noopGuardAt = edgeOpsSrc.indexOf('if (!labelChanged && !otherChanged) return;', updateAt);
+  const updatePushAt = edgeOpsSrc.indexOf('pushHistory()', updateAt);
+  assert.ok(updateAt > 0 && noopGuardAt > updateAt && updatePushAt > noopGuardAt, '连线属性更新无变化时不得压撤销栈');
 });

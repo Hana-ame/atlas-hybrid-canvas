@@ -6,18 +6,23 @@
  */
 import type { BlueprintNode } from '../types';
 
+/** groupId 只接受非空字符串；历史脏数据 / 非字符串按未分组处理 */
+function normalizeGroupId(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 /** 查找与指定节点同属一个卡组、且未锁定的其他成员节点 ID */
 export function getGroupSiblingIds(
   nodes: Record<string, Pick<BlueprintNode, 'id' | 'groupId' | 'locked'>>,
   nodeId: string
 ): string[] {
   const cur = nodes[nodeId];
-  const gid = cur?.groupId?.trim();
+  const gid = normalizeGroupId(cur?.groupId);
   if (!gid) return [];
   const siblings: string[] = [];
   for (const [id, n] of Object.entries(nodes)) {
     if (id === nodeId || n.locked) continue;
-    if (n.groupId?.trim() === gid) siblings.push(id);
+    if (normalizeGroupId(n.groupId) === gid) siblings.push(id);
   }
   return siblings;
 }
@@ -29,9 +34,17 @@ export function groupCardsInMap(
   selfCid: string,
   stamp = Date.now().toString(36)
 ): { groupId: string; count: number; nextNodes: Record<string, BlueprintNode> } | null {
-  const validIds = selectedIds.filter((id) => Boolean(nodes[id]));
+  const validIds = Array.from(new Set(selectedIds.filter((id) => Boolean(nodes[id]))));
   if (validIds.length < 2) return null;
-  const groupId = `grp-${stamp}`;
+  const baseId = `grp-${stamp}`;
+  const usedGroupIds = new Set<string>();
+  for (const n of Object.values(nodes)) {
+    const gid = normalizeGroupId(n.groupId);
+    if (gid) usedGroupIds.add(gid);
+  }
+  let groupId = baseId;
+  let suffix = 1;
+  while (usedGroupIds.has(groupId)) groupId = `${baseId}-${suffix++}`;
   const nextNodes: Record<string, BlueprintNode> = { ...nodes };
   for (const id of validIds) {
     const cur = nextNodes[id];
@@ -48,7 +61,7 @@ export function ungroupCardsInMap(
 ): { count: number; nextNodes: Record<string, BlueprintNode> } | null {
   const targetGroups = new Set<string>();
   for (const id of selectedIds) {
-    const gid = nodes[id]?.groupId?.trim();
+    const gid = normalizeGroupId(nodes[id]?.groupId);
     if (gid) targetGroups.add(gid);
   }
   if (targetGroups.size === 0) return null;
@@ -56,7 +69,7 @@ export function ungroupCardsInMap(
   let count = 0;
   const nextNodes: Record<string, BlueprintNode> = { ...nodes };
   for (const [id, cur] of Object.entries(nodes)) {
-    const gid = cur.groupId?.trim();
+    const gid = normalizeGroupId(cur.groupId);
     if (gid && targetGroups.has(gid)) {
       const updated = { ...cur, rev: cur.rev + 1, cid: selfCid };
       delete updated.groupId;

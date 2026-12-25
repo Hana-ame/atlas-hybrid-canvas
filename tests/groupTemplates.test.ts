@@ -69,3 +69,21 @@ test('instantiateGroupTemplate: 多个不同卡组分别重映射，保持组内
   assert.notEqual(ids[0], 'grp-1');
   assert.notEqual(ids[2], 'grp-2');
 });
+
+test('instantiateGroupTemplate: 脏模板中的非字符串/空白 groupId 不抛错并按未分组处理', () => {
+  const tpl = {
+    id: 'tpl-dirty', name: 'dirty', createdAt: 0, width: 200, height: 100,
+    nodes: [
+      { key: 'n0', dx: 0, dy: 0, node: makeNode('a', 0, 123 as any) },
+      { key: 'n1', dx: 10, dy: 0, node: makeNode('b', 10, '   ') },
+      { key: 'n2', dx: 20, dy: 0, node: makeNode('c', 20, ' grp-x ') },
+    ],
+    edges: [],
+  };
+  const out = instantiateGroupTemplate(tpl as any, 0, 0, 'cid');
+  assert.equal(out.nodes.length, 3);
+  assert.equal((out.nodes[0] as any).groupId, undefined);
+  assert.equal((out.nodes[1] as any).groupId, undefined);
+  assert.ok((out.nodes[2] as any).groupId);
+  assert.notEqual((out.nodes[2] as any).groupId, 'grp-x');
+});

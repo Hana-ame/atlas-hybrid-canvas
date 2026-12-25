@@ -139,7 +139,7 @@ export function normalizeBlueprintPayload(raw: unknown): NormalizeBlueprintResul
   const safeNodes: Record<string, BlueprintNode> = {};
   for (const [nid, node] of Object.entries(envelope.nodes)) {
     const revNum = toFiniteNumber(node.rev);
-    safeNodes[nid] = {
+    const normalizedNode: BlueprintNode = {
       ...node,
       id: typeof node.id === 'string' && node.id ? node.id : nid,
       x: toFiniteNumber(node.x) ?? 0,
@@ -153,6 +153,10 @@ export function normalizeBlueprintPayload(raw: unknown): NormalizeBlueprintResul
       rev: revNum !== null ? revNum : 1,
       cid: typeof node.cid === 'string' ? node.cid : 'imported',
     };
+    const normalizedGroupId = typeof node.groupId === 'string' ? node.groupId.trim() : '';
+    if (normalizedGroupId) normalizedNode.groupId = normalizedGroupId;
+    else delete normalizedNode.groupId;
+    safeNodes[nid] = normalizedNode;
   }
 
   const safeAnnotations: Record<string, CanvasAnnotation> = {};
