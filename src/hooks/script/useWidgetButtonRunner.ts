@@ -113,9 +113,9 @@ export function useWidgetButtonRunner(
         return;
       }
       if (btn.actionType === 'script' && (btn.code || btn.fnPath)) {
-        const peers = buildPeerSnapshots(effectiveNodesRef.current);
-        const edgesSnap = buildEdgeSnapshots(edgesRef.current);
         const liveVars = varsOverride ?? overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
+        const peers = buildPeerSnapshots(effectiveNodesRef.current, { [nodeId]: { vars: liveVars } });
+        const edgesSnap = buildEdgeSnapshots(edgesRef.current);
         const res = await runUnifiedScript({
           code: btn.code ?? '',
           fnPath: btn.fnPath,

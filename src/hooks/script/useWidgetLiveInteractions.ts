@@ -42,6 +42,14 @@ export function useWidgetLiveInteractions(
   // 节点运行结果只写入本地叠加层的 runtimeVars，不覆写后端权威的 defaultVars（本地运行值由「保存到后端」按钮统一发布）
   const persistNodeVars = useCallback(
     (nodeId: string, vars: Record<string, unknown>) => {
+      const merged = { ...(overlayRef.current.runtimeVars[nodeId] ?? {}), ...vars };
+      overlayRef.current = {
+        ...overlayRef.current,
+        runtimeVars: {
+          ...overlayRef.current.runtimeVars,
+          [nodeId]: merged,
+        },
+      };
       setOverlay((prev) => ({
         ...prev,
         runtimeVars: {
@@ -50,7 +58,7 @@ export function useWidgetLiveInteractions(
         },
       }));
     },
-    [setOverlay]
+    [overlayRef, setOverlay]
   );
 
   const propagateLiveVars = useCallback(
@@ -59,7 +67,8 @@ export function useWidgetLiveInteractions(
       nextVars: Record<string, unknown>,
       changedKeys: string[],
       immediate = false,
-      prevVarsSnapshot?: Record<string, unknown>
+      prevVarsSnapshot?: Record<string, unknown>,
+      skipScriptDispatch = false
     ) => {
       const runNow = () => {
         const plan = planLiveVarPropagation(
@@ -91,32 +100,34 @@ export function useWidgetLiveInteractions(
         }
 
         // 实时输入/拖动中让节点自身脚本响应 varsChanged，并刷新下游已连线脚本节点；
-        // 声明式 /fn 按钮仍只在失焦/松手/提交的 commitVars 中由 autoRunOnChange 触发。
-        const prevEntity = effectiveNodesRef.current[nodeId];
-        if (prevEntity?.script) {
-          void executeUnifiedWidgetScript(
-            nodeId,
-            {
-              kind: 'varsChanged',
-              prevVars: prevVarsSnapshot ?? prevEntity.effectiveVars,
-              changedKeys,
-            },
-            nextVars,
-            0,
-            undefined,
-            plan.activeEdges
-          );
-        }
-        for (const dstId of plan.downstreamNodeIds) {
-          if (effectiveNodesRef.current[dstId]?.script) {
+        // 若调用方已通过 triggerClickId 派发 click（如 timer onTick），则跳过重复脚本执行，避免自身和下游双跑。
+        if (!skipScriptDispatch) {
+          const prevEntity = effectiveNodesRef.current[nodeId];
+          if (prevEntity?.script) {
             void executeUnifiedWidgetScript(
-              dstId,
-              { kind: 'render' },
-              plan.mergedTargetVars[dstId],
-              1,
-              { [nodeId]: { vars: nextVars } },
+              nodeId,
+              {
+                kind: 'varsChanged',
+                prevVars: prevVarsSnapshot ?? prevEntity.effectiveVars,
+                changedKeys,
+              },
+              nextVars,
+              0,
+              undefined,
               plan.activeEdges
             );
+          }
+          for (const dstId of plan.downstreamNodeIds) {
+            if (effectiveNodesRef.current[dstId]?.script) {
+              void executeUnifiedWidgetScript(
+                dstId,
+                { kind: 'render' },
+                plan.mergedTargetVars[dstId],
+                1,
+                { [nodeId]: { vars: nextVars } },
+                plan.activeEdges
+              );
+            }
           }
         }
       };
@@ -192,8 +203,9 @@ export function useWidgetLiveInteractions(
         void executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId: opts.triggerClickId }, nextVars);
       }
       const propagation = opts?.propagation ?? 'render';
+      const clickAlreadyDispatched = Boolean(opts?.triggerClickId && curEntity?.script);
       if (propagation === 'live' && changedKeys.length > 0) {
-        propagateLiveVars(nodeId, nextVars, changedKeys, true, baseVars);
+        propagateLiveVars(nodeId, nextVars, changedKeys, true, baseVars, clickAlreadyDispatched);
       } else if (propagation === 'render' && changedKeys.length > 0) {
         if (curEntity?.script) {
           // 有脚本的控件走统一 varsChanged：自身脚本按最新 vars 重渲染，并由执行器统一做反应式下游传播。
@@ -216,7 +228,7 @@ export function useWidgetLiveInteractions(
           }
         }
       }
-      if (changedKeys.length > 0) {
+      if (changedKeys.length > 0 && !opts?.skipAutoRun) {
         if (triggerAutoRunButtonsForNode) {
           void triggerAutoRunButtonsForNode(nodeId, 0, nextVars);
         }
@@ -230,15 +242,16 @@ export function useWidgetLiveInteractions(
 
   const handleScriptInputSubmit = useCallback(
     async (nodeId: string, inputId: string, value: string) => {
-      await executeUnifiedWidgetScript(nodeId, { kind: 'submit', inputId, value });
+      const latestVars = overlayRef.current.runtimeVars[nodeId];
+      await executeUnifiedWidgetScript(nodeId, { kind: 'submit', inputId, value }, latestVars);
       if (triggerAutoRunButtonsForNode) {
-        await triggerAutoRunButtonsForNode(nodeId, 0);
+        await triggerAutoRunButtonsForNode(nodeId, 0, latestVars);
       }
       if (triggerDownstreamAutoRunButtons) {
         await triggerDownstreamAutoRunButtons(nodeId, 0);
       }
     },
-    [executeUnifiedWidgetScript, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
+    [executeUnifiedWidgetScript, overlayRef, triggerAutoRunButtonsForNode, triggerDownstreamAutoRunButtons]
   );
 
   const commitInteractiveNodePatches = useCallback((patches: Record<string, LocalNodePatch>) => {

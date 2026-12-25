@@ -169,10 +169,10 @@ export const CONTROL_BLOCK_RENDERERS: {
         lastNow={curNow}
         accentColor={block.accentColor || entity.color}
         onToggle={(nextEnabled) =>
-          actions.commitVars(entity.id, { [enabledKey]: nextEnabled }, { propagation: 'render' })
+          actions.commitVars(entity.id, { [enabledKey]: nextEnabled }, { propagation: 'render', skipAutoRun: true })
         }
         onIntervalChange={(nextSec) =>
-          actions.commitVars(entity.id, { [intervalKey]: nextSec }, { propagation: 'render' })
+          actions.commitVars(entity.id, { [intervalKey]: nextSec }, { propagation: 'render', skipAutoRun: true })
         }
         onTick={(nextTick, isoNow) =>
           actions.commitVars(

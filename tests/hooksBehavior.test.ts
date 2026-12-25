@@ -198,3 +198,67 @@ test('commitVars(propagation: render) 对有 script 的节点派发自身 varsCh
   });
   assert.deepEqual(calls[0][2], { timerEnabled: true });
 });
+
+
+test('commitVars({ propagation: live, triggerClickId }) 对有 script 节点只派发一次 click 不双跑 varsChanged，且同步更新 overlayRef', () => {
+  const calls: unknown[][] = [];
+  const downstreamAutoRuns: string[] = [];
+  const overlayRef = { current: { runtimeVars: {} as Record<string, Record<string, unknown>> } };
+  const scriptNode = {
+    id: 'timer-1',
+    title: 'timer-1',
+    script: "on('t1', () => {});",
+    effectiveVars: { tick: 0 },
+  } as any;
+  const downstream = {
+    id: 'n2',
+    title: 'n2',
+    script: '// downstream',
+    effectiveVars: {},
+  } as any;
+  let commitVars: ReturnType<typeof useWidgetLiveInteractions>['commitVars'] | null = null;
+
+  function Harness() {
+    const ctx: any = {
+      SELF_CID: 'cid-test',
+      edgesRef: {
+        current: {
+          e1: { id: 'e1', source: 'timer-1', target: 'n2', sourceHandle: 'out-1', targetHandle: 'in-1' },
+        },
+      },
+      effectiveNodesRef: { current: { 'timer-1': scriptNode, n2: downstream } },
+      overlayRef,
+      persistCurrentBlueprint: () => {},
+      pushHistory: () => {},
+      roomStatusRef: { current: 'disconnected' },
+      setBase: () => {},
+      setChunkSyncTick: () => {},
+      setOverlay: () => {},
+      setStatusLog: () => {},
+    };
+    const api = useWidgetLiveInteractions(
+      ctx,
+      async (...args: unknown[]) => {
+        calls.push(args);
+      },
+      async (srcId: string) => {
+        downstreamAutoRuns.push(srcId);
+      }
+    );
+    commitVars = api.commitVars;
+    return React.createElement('div');
+  }
+
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.ok(commitVars);
+  // 1) timer tick: live + triggerClickId -> only 1 click dispatch (no duplicate varsChanged / downstream render)
+  commitVars!('timer-1', { tick: 1, now: '2026-12-25T12:00:00Z' }, { propagation: 'live', triggerClickId: 't1' });
+  assert.equal(calls.length, 1, 'live + triggerClickId 不应同时触发 click 与 varsChanged 双跑');
+  assert.deepEqual(calls[0][1], { kind: 'click', buttonId: 't1' });
+  assert.equal(overlayRef.current.runtimeVars['timer-1']?.tick, 1, 'overlayRef 应同步更新以便下游立即读到最新值');
+  assert.deepEqual(downstreamAutoRuns, ['timer-1'], 'timer tick 应正常触发下游 autoRunOnChange');
+
+  // 2) timer pause / interval config with skipAutoRun: true -> must NOT trigger downstream autoRunOnChange
+  commitVars!('timer-1', { timerEnabled: false }, { propagation: 'render', skipAutoRun: true });
+  assert.deepEqual(downstreamAutoRuns, ['timer-1'], 'skipAutoRun: true 时暂停定时不应误触发下游 autoRunOnChange');
+});

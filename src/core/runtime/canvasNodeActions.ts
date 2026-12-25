@@ -18,6 +18,8 @@ export interface CommitVarsOptions {
   readonly triggerClickId?: string;
   /** 是否遵守节点的 `dataLocked` 数据锁（批量外部写入如 poller/agent/mailbox 传 true） */
   readonly respectDataLock?: boolean;
+  /** 是否跳过 autoRunOnChange 按钮级联（用于定时器开关/间隔配置等非触发态变更） */
+  readonly skipAutoRun?: boolean;
 }
 
 export interface CanvasNodeActions {
