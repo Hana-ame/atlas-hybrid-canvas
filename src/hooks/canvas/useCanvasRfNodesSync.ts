@@ -24,6 +24,19 @@ import type {
   RoomHistoryEntryItem,
 } from '../../core/types';
 
+const DRAGGING_NODE_CLASS = 'atlas-node-dragging';
+
+/** 为手动拖动中的节点（含卡组兄弟节点）维护独立类名，避免依赖 React Flow 内部 dragging 类失效时仍套用 transform 过渡。 */
+export function markDraggingNodeClasses(nodes: Node[], draggingIds: Set<string>): Node[] {
+  return nodes.map((node) => {
+    const existing = node.className ?? '';
+    const base = existing.split(/\s+/).filter((c) => c && c !== DRAGGING_NODE_CLASS).join(' ');
+    const wanted = draggingIds.has(node.id) ? (base ? `${base} ${DRAGGING_NODE_CLASS}` : DRAGGING_NODE_CLASS) : base;
+    if (wanted === existing) return node;
+    return { ...node, className: wanted || undefined };
+  });
+}
+
 export interface UseCanvasRfNodesSyncOptions {
   SELF_CID: string;
   lod: LODLevel;
@@ -372,7 +385,8 @@ export function useCanvasRfNodesSync(opts: UseCanvasRfNodesSyncOptions) {
         }
       }
 
-      setRfNodes((prev) => applyNodeChanges(safeChanges, prev));
+      const draggingIdsSnapshot = new Set(draggingNodeIdsRef.current);
+      setRfNodes((prev) => markDraggingNodeClasses(applyNodeChanges(safeChanges, prev), draggingIdsSnapshot));
 
       for (const wid of widgetRemovals) handleDeleteNode(wid);
       for (const aid of annRemovals) handleDeleteAnnotation(aid);

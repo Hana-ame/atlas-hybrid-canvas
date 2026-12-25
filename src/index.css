@@ -113,10 +113,11 @@ body {
 }
 
 /* Smooth programmatic position changes (e.g. pos.x +80 / reset / undo) without lagging manual drags */
-.react-flow__node.react-flow__node-widget:not(.dragging) {
+.react-flow__node.react-flow__node-widget:not(.dragging):not(.atlas-node-dragging) {
   transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
-.react-flow__node.react-flow__node-widget.dragging {
+.react-flow__node.react-flow__node-widget.dragging,
+.react-flow__node.react-flow__node-widget.atlas-node-dragging {
   transition: none !important;
 }
 
