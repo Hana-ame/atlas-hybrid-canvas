@@ -78,3 +78,21 @@ test('remoteBlueprint 审计统计声明式 contents 中的 fnPath 按钮', () =
   assert.equal(summary.buttonScriptCount, 1);
   assert.equal(summary.totalCount, 1);
 });
+
+test('remoteBlueprint 审计同时统计声明式 contents 与残留 buttons[].code，避免绕过导入确认', () => {
+  const bp: any = {
+    nodes: {
+      n1: {
+        id: 'n1',
+        title: 'n1',
+        x: 0, y: 0, width: 100, height: 80, rev: 1, cid: 'a',
+        defaultVars: { contents: [{ type: 'button', id: 'b1', label: '点击' }] },
+        buttons: [{ id: 'b1', label: '点击', actionType: 'script', code: 'vars.pwn = true;' }],
+      },
+    },
+  };
+  const summary = summarizeBlueprintExecutableScripts(bp);
+  assert.equal(summary.buttonScriptCount, 1);
+  assert.equal(summary.totalCount, 1);
+  assert.match(summary.preview, /vars\.pwn/);
+});

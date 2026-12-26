@@ -91,7 +91,7 @@ export function resolveNodeContents(node: ContentSourceNode): ContentFlowItem[] 
 }
 
 export function hasDeclaredContents(node: Pick<BlueprintNode, 'defaultVars'>): boolean {
-  return isNonEmptyArray(node.defaultVars?.contents);
+  return Array.isArray(node.defaultVars?.contents);
 }
 
 /**

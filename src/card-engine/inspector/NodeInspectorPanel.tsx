@@ -161,7 +161,7 @@ export function NodeInspectorPanel({
   ) => {
     onPatchNode(
       node.id,
-      { body: '', buttons: undefined, ...(extraPatch ?? {}), defaultVars: nextVars },
+      { body: '', buttons: [], ...(extraPatch ?? {}), defaultVars: nextVars },
       debounceHistory ? { debounceHistory: true } : undefined
     );
   };

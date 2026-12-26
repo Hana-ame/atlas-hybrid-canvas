@@ -502,7 +502,7 @@ export function resolveEffectiveNodes(
       ...(rtVars ?? {}),
     };
     // 声明式 defaultVars.contents 是唯一真相：即使本地叠加层里残留旧 runtimeVars.contents 也不得覆盖。
-    if (Array.isArray(declaredContents) && declaredContents.length > 0) {
+    if (Array.isArray(declaredContents)) {
       effectiveVars.contents = declaredContents;
     }
     const defaultVarDriven = extractVarDrivenProps(mergedDefaultVars);

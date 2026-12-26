@@ -40,6 +40,7 @@ export function summarizeBlueprintExecutableScripts(blueprint: BaseBlueprint): B
       nodeScriptCount += 1;
       if (!preview) preview = node.script.trim().replace(/\s+/g, ' ').slice(0, 160);
     }
+    const seenButtonKeys = new Set<string>();
     const scanButtonBlocks = (items: unknown) => {
       if (!Array.isArray(items)) return;
       for (const item of items) {
@@ -50,18 +51,25 @@ export function summarizeBlueprintExecutableScripts(blueprint: BaseBlueprint): B
         if (!item || typeof item !== 'object') continue;
         const block = item as Record<string, unknown>;
         if (block.type === 'button' && (block.fnPath || block.autoRunOnChange)) {
+          const key = block.id !== undefined ? `id:${String(block.id)}` : '';
+          if (key && seenButtonKeys.has(key)) continue;
+          if (key) seenButtonKeys.add(key);
           buttonScriptCount += 1;
         }
       }
     };
     if (Array.isArray(node.defaultVars?.contents) || Array.isArray((node as any).effectiveVars?.contents)) {
       scanButtonBlocks(resolveNodeContents(node as any));
-    } else {
-      for (const btn of node.buttons ?? []) {
-        if (btn.actionType === 'script' && (btn.code?.trim() || btn.fnPath?.trim())) {
-          buttonScriptCount += 1;
-          if (!preview && btn.code?.trim()) preview = btn.code.trim().replace(/\s+/g, ' ').slice(0, 160);
-        }
+    }
+    // 旧 buttons 即使节点已有声明式 contents 也必须在导入前计入，
+    // 因为 normalizeLegacyNodeModel 会把其中的内联 code 合并进统一脚本。
+    for (const btn of node.buttons ?? []) {
+      if (btn.actionType === 'script' && (btn.code?.trim() || btn.fnPath?.trim())) {
+        const key = `id:${String(btn.id ?? '')}`;
+        if (seenButtonKeys.has(key)) continue;
+        seenButtonKeys.add(key);
+        buttonScriptCount += 1;
+        if (!preview && btn.code?.trim()) preview = btn.code.trim().replace(/\s+/g, ' ').slice(0, 160);
       }
     }
   }
