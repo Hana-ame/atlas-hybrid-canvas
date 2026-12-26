@@ -97,6 +97,7 @@ export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
   },
   {
     id: 'tpl-pi-agent',
+    experimental: true,
     name: 'Pi Agent 运行卡',
     description: '连接 pi-runner 桥接服务，支持公开受限输入口模式与管理员完全权限（多轮/插话/中断/审批）模式',
     group: '核心',

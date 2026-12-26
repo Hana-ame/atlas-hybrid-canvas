@@ -111,17 +111,17 @@ const sections = {
   ],
   agent: [
     {
-      title: '1) 纯正文 Markdown 卡（不写 vars.contents 时显示 body）',
+      title: '1) 纯内容 Markdown 卡（blocks 声明待办清单）',
       code: [
-        "- [ ] 未完成任务（画布可直接点击勾选并实时同步）",
-        "- [x] 已完成任务"
+        "blocks: [{ type: 'text', text: '- [ ] 未完成任务（画布可直接点击勾选并实时同步）\\n- [x] 已完成任务' }]"
       ].join('\n')
     },
     {
-      title: '2) buttons[] 静态按钮：沙箱脚本 / 安全 HTTP 代理',
+      title: '2) blocks 按钮：统一脚本 on(id) / fnPath',
       code: [
-        "{ id: 'b1', label: '+1', actionType: 'script', code: \"lib.inc('c', 1);\" }",
-        "{ id: 'b2', label: 'GET', actionType: 'proxy_http', proxyMethod: 'GET', proxyUrl: 'https://httpbin.org/get' }"
+        "blocks: [{ type: 'button', id: 'b1', label: '+1', variant: 'primary' }, { type: 'button', id: 'b2', label: 'GET', fnPath: '/fn/...' }]",
+        "// 统一脚本只处理事件，不写 vars.contents",
+        "on('b1', async () => { lib.inc('c', 1); });"
       ].join('\n')
     },
     {

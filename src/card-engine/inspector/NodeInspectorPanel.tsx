@@ -134,13 +134,9 @@ export function NodeInspectorPanel({
   if (!node) return null;
 
   const activeContents = resolveNodeContents(node);
-  const legacyBodyText = activeContents.length === 0 && node.body.trim() ? node.body : '';
-  const bodyAsTextComponent: ContentFlowItem | null = legacyBodyText
-    ? ({ type: 'text', text: legacyBodyText } as ContentFlowItem)
-    : null;
-  const flowItems: ContentFlowItem[] = bodyAsTextComponent ? [bodyAsTextComponent] : activeContents;
+  const flowItems: ContentFlowItem[] = activeContents;
   const flowGrid = toFlowGrid(flowItems);
-  const canDragBlocks = !bodyAsTextComponent;
+  const canDragBlocks = true;
 
   const resolvedSelectedPath: FlowPath | null =
     findPathByBlockKey(flowGrid, selectedKey);
@@ -165,7 +161,7 @@ export function NodeInspectorPanel({
   ) => {
     onPatchNode(
       node.id,
-      { ...(extraPatch ?? {}), defaultVars: nextVars },
+      { body: '', buttons: undefined, ...(extraPatch ?? {}), defaultVars: nextVars },
       debounceHistory ? { debounceHistory: true } : undefined
     );
   };
@@ -207,22 +203,6 @@ export function NodeInspectorPanel({
       name: resolvedName,
     };
 
-    if (bodyAsTextComponent && resolvedSelectedPath[0] === 0 && resolvedSelectedPath[1] === 0) {
-      const promotedBlock: Record<string, unknown> = {
-        ...prevBlock,
-        ...effectivePatch,
-      };
-      const nextContents: ContentFlowItem[] = [promotedBlock as never];
-      const syncedVars = syncBlockPatchToDefaultVars(
-        { ...node.defaultVars, contents: nextContents },
-        prevBlock,
-        promotedBlock
-      );
-      const nextBody = 'text' in patch ? String(patch.text ?? '') : node.body;
-      commitDefaultVars({ ...syncedVars, contents: nextContents }, debounceHistory, { body: nextBody });
-      return;
-    }
-
     const next = patchFlowBlock(flowItems, resolvedSelectedPath, effectivePatch);
     const nextGrid = toFlowGrid(next);
     const nextBlock =
@@ -240,11 +220,6 @@ export function NodeInspectorPanel({
   };
 
   const handleRemoveBlock = (path: FlowPath) => {
-    if (bodyAsTextComponent && path[0] === 0 && path[1] === 0) {
-      onPatchNode(node.id, { body: '' });
-      setSelectedKey(null);
-      return;
-    }
     const removed = flowGrid[path[0]]?.[path[1]] as unknown as Record<string, unknown> | undefined;
     const next = deleteFlowBlock(flowItems, path);
     const cleanedVars = removed

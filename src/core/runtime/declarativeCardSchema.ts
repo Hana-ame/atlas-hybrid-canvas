@@ -6,7 +6,7 @@
  * 自动经由 `controlContractRegistry`（URL/安全校验）编译为标准 `BlueprintNode`。
  */
 
-import type { BlueprintNode, ContentFlowItem, NodePortSpec, WidgetButtonSpec } from '../types';
+import type { BlueprintNode, ContentFlowItem, NodePortSpec } from '../types';
 import { validateControlBlocks } from './controlContractRegistry';
 
 const BLOCKED_VAR_KEYS = new Set([
@@ -205,17 +205,13 @@ export function compileDeclarativeCardSpec(
     }
   }
 
-  const buttons: WidgetButtonSpec[] = [];
+  const actionHandlers: string[] = [];
   for (const act of s.actions ?? []) {
-    if (act && typeof act.id === 'string' && act.id.trim() && act.code) {
-      buttons.push({
-        id: act.id.trim(),
-        label: act.label,
-        actionType: act.actionType ?? 'script',
-        code: act.code,
-      });
-    }
+    if (!act || typeof act.id !== 'string' || !act.id.trim() || !act.code || !act.code.trim()) continue;
+    actionHandlers.push(`on(${JSON.stringify(act.id.trim())}, async () => {\n${act.code}\n});`);
   }
+  const baseScript = typeof s.script === 'string' ? s.script.trim() : '';
+  const compiledScript = [baseScript, ...actionHandlers].filter(Boolean).join('\n');
 
   const id = (opts?.id || s.id || `decl-${Date.now().toString(36)}`).trim();
   const width =
@@ -238,8 +234,7 @@ export function compileDeclarativeCardSpec(
     defaultVars,
     ...(inputPorts.length > 0 ? { inputPorts } : {}),
     ...(outputPorts.length > 0 ? { outputPorts } : {}),
-    ...(buttons.length > 0 ? { buttons } : {}),
-    ...(typeof s.script === 'string' && s.script.trim() ? { script: s.script } : {}),
+    ...(compiledScript ? { script: compiledScript } : {}),
     ...(s.computeMode === 'reactive' || s.computeMode === 'task' ? { computeMode: s.computeMode } : {}),
     ...(typeof s.parentZoneId === 'string' && s.parentZoneId.trim()
       ? { parentZoneId: s.parentZoneId.trim() }

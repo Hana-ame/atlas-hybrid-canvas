@@ -4,7 +4,7 @@
 
 | 部署形态 | 统一脚本执行位置 | 默认行为 |
 | --- | --- | --- |
-| 有后端（`VITE_BACKEND_WS_URL=/ws` 或开发服务） | `POST /fn/<nodeId>`（`pi-runner` / `ATLAS_FN_UPSTREAM`） | 浏览器不执行自定义 JS |
+| 有后端（`VITE_BACKEND_WS_URL=/ws`、`auto` 或开发服务内置后端） | 统一脚本部署为 `/fn/atlas-canvas/u_<hash>.js` 后调用 `POST /fn/atlas-canvas/u_<hash>`；显式 `fnPath` 直接调用 `/fn/<folder>/<name>` | 浏览器不执行自定义 JS |
 | 纯静态页（GitHub Pages 等） | 浏览器 `Blob` Web Worker | `worker` 模式，无主线程 DOM/全局访问 |
 | 受信任静态部署（显式开启） | 主线程直跑 | 仅 `VITE_ATLAS_CANVAS_JS_MODE=unrestricted` 或 `VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true` 时启用 |
 

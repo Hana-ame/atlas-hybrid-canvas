@@ -131,7 +131,7 @@ export function executeBootstrapInMainThread(
  * [AUDIT-NOTE / INTENTIONAL DESIGN]
  * 本执行器是有意设计的非沙箱多线程全权限通道（配置 `VITE_ATLAS_CANVAS_JS_MODE=worker` 时启用）：
  * 直接通过同源 `blob:` Worker 运行而不做 API 剥离，以允许受信任的画布脚本在独立线程中
- * 直接访问同源 `/api/*` 与 `IndexedDB` 而不阻塞主线程 UI。默认 `unrestricted` 模式在主线程直跑。
+ * 直接访问同源 `/api/*` 与 `IndexedDB` 而不阻塞主线程 UI。默认静态回退为 `worker` 模式。
  */
 export function executeBootstrapInDirectWorker(
   bootstrapCode: string,

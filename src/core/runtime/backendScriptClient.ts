@@ -271,6 +271,12 @@ export async function runUnifiedScript(params: {
   scopeKey?: string;
 }): Promise<SandboxExecutionResult> {
   if (!hasBackend()) {
+    if (params.fnPath && !params.code.trim()) {
+      return emptyResult(
+        params.vars,
+        '当前为纯静态模式，无法调用后端 /fn；该按钮需要连接后端函数服务，或改用统一脚本在隔离 Worker 中执行'
+      );
+    }
     return runInIsolatedWorker(params.code, params.vars, {
       selfEntity: params.selfEntity,
       peers: params.peers,

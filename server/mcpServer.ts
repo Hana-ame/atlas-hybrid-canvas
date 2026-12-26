@@ -64,7 +64,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '- 布局避让：省略 x/y 时自动防重叠放置；显式布局保持卡片间距 >= 40px，跨卡连线用 controlPoints: [{x, y}] 避让障碍卡片。',
   '- 端口与连线：控件默认单端口限连 1 条边（singleEdgePerPort: true），扇出/扇入需显式设 singleEdgePerPort: false 并定义 inputPorts/outputPorts；connect_edge 支持 sourceHandle/targetHandle/label/name/dashed/strokeStyle/pathType/animated/bidirectional/controlPoints。',
   '- 夜间对比度：Studio Dark 模式下避免深灰字配深底或刺眼纯白填充，推荐高对比主题色（#2563EB / #0EA5E9 / #10B981 / #F59E0B / #8B5CF6）与背景注释 bgOpacity 0.15~0.35（支持 shape: "rect" | "circle"）。',
-  '- 结构化积木与 JS 契约：优先用 blocks（自动写入 defaultVars.contents）拼装 text/button/input/slider/pad2d/image/video/pdf/api_poller 等；需自定义逻辑时写 script，可访问 vars / vars.contents / on / onSubmit / emit / broadcast / widgets / canvas。',
+  '- 结构化积木与统一脚本契约：界面统一用 blocks 声明（自动写入 defaultVars.contents）拼装 text/button/input/slider/pad2d/image/video/pdf/api_poller 等；按钮放 blocks 中并用 fnPath 或统一脚本 on(id) 处理；script 只处理变量与事件，不要再写 vars.contents。',
 ].join('\n');
 
 export function getMcpToolsDefinition() {

@@ -17,8 +17,9 @@
 
 模板抽屉默认只展示核心模板；以下能力标记为 `experimental`，点击抽屉里的「显示实验功能」后才会出现（也可用 URL `?experimental=1`、`localStorage['atlas:experimental']='1'` 或构建变量 `VITE_ATLAS_EXPERIMENTAL=true` 打开）：
 
-- Mailbox 共享邮件库 / 邮件拼装集线器 / 邮件筛选器：依赖 `/fn` 状态持久化与外部上游，面向特定工作流，尚未进入默认核心路径。
-- 集成卡（Pi Agent、Git Gateway、Fetch 执行卡）：依赖外部进程与网络环境，建议按部署场景按需启用。
+- Mailbox 共享邮件库（`tpl-mailbox`）：依赖 `/fn` 状态持久化与外部上游，面向特定工作流，尚未进入默认核心路径。
+- Pi Agent 运行卡（`tpl-pi-agent`）：依赖外部 `pi-runner` 桥接服务，按部署环境按需开启。
+- 外部蓝图导入与第三方集成能力：依赖外部进程、网络与明确信任确认。
 
 ## 不做什么（边界）
 

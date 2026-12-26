@@ -33,7 +33,7 @@ export interface AgentRoutesDeps {
     ok: boolean;
     status?: number;
     error?: string;
-    /** 管理员 / Agent 密钥 / noAuth 绕过分区 ACL；普通成员按 actor+role 校验。 */
+    /** 管理员 / Agent 密钥 / 无门禁模式绕过分区 ACL；普通成员按 actor+role 校验。 */
     bypassZoneAcl?: boolean;
     actor?: string;
     role?: 'admin' | 'member' | 'guest';

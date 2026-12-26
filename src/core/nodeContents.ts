@@ -53,6 +53,7 @@ export function migrateLegacyBodyAndButtons(node: Pick<BlueprintNode, 'id' | 'bo
           id: btn.id,
           label: btn.label,
           variant: btn.variant,
+          ...(btn.fnPath ? { fnPath: btn.fnPath } : {}),
         };
     items.push(block);
   }
@@ -78,7 +79,8 @@ export function synthesizeLegacyButtonScript(buttons: WidgetButtonSpec[] | undef
  */
 export function resolveNodeContents(node: ContentSourceNode): ContentFlowItem[] {
   const declared = node.defaultVars?.contents;
-  if (isNonEmptyArray(declared)) {
+  // 显式声明过 contents（包括空数组 []，表示用户清空了组件）即以声明为准，不再回退旧字段。
+  if (Array.isArray(declared)) {
     return declared as ContentFlowItem[];
   }
   const legacyRuntime = node.effectiveVars?.contents;
@@ -96,20 +98,42 @@ export function hasDeclaredContents(node: Pick<BlueprintNode, 'defaultVars'>): b
  * 将节点旧模型（body / buttons / 按钮内联 code）在内存中归一化为声明式内容与统一脚本。
  * 仅生成新的 effective 节点，不直接改写后端蓝图。
  */
-export function normalizeLegacyNodeModel(node: EffectiveBlueprintNode): EffectiveBlueprintNode {
-  if (hasDeclaredContents(node)) return node;
+function mergeUnifiedScript(existing: string | undefined, addition: string): string | undefined {
+  const base = typeof existing === 'string' ? existing.trimEnd() : '';
+  const extra = addition.trim();
+  if (!extra) return base || undefined;
+  if (!base) return extra;
+  if (base.includes(extra)) return base;
+  return `${base}\n${extra}`;
+}
 
-  const hasLegacyRuntimeContents = isNonEmptyArray(node.effectiveVars?.contents);
+export function normalizeLegacyNodeModel(node: EffectiveBlueprintNode): EffectiveBlueprintNode {
+  const declared = node.defaultVars?.contents;
+  const hasDeclared = Array.isArray(declared);
   const legacyButtons = Array.isArray(node.buttons) ? node.buttons : [];
   const hasLegacyButtons = legacyButtons.length > 0;
+  if (hasDeclared) {
+    // 声明式节点如仍残留旧 buttons 内联 code，合并进统一脚本，避免点击静默失效；
+    // 旧 buttons 不再保留独立执行入口。
+    const legacyScript = synthesizeLegacyButtonScript(legacyButtons);
+    if (!legacyScript && !hasLegacyButtons && !node.body) return node;
+    return {
+      ...node,
+      body: '',
+      buttons: undefined,
+      script: mergeUnifiedScript(node.script, legacyScript),
+    };
+  }
+
+  const hasLegacyRuntimeContents = isNonEmptyArray(node.effectiveVars?.contents);
   const hasLegacyBody = typeof node.body === 'string' && node.body.trim().length > 0;
   // 旧脚本仍在使用 vars.contents 动态生成界面时，不能把正文提前升格为声明式内容，
   // 否则脚本输出会被「声明式唯一真相」过滤掉；保留只读兼容，等迁移脚本后再切声明式。
   const scriptWritesContents = typeof node.script === 'string' && /vars\.contents\s*=/.test(node.script);
   if (hasLegacyRuntimeContents || scriptWritesContents) {
-    if (!node.script && hasLegacyButtons) {
-      const legacyScript = synthesizeLegacyButtonScript(legacyButtons);
-      if (legacyScript) return { ...node, script: legacyScript };
+    const legacyScript = synthesizeLegacyButtonScript(legacyButtons);
+    if (legacyScript) {
+      return { ...node, script: mergeUnifiedScript(node.script, legacyScript), buttons: undefined };
     }
     return node;
   }
@@ -121,12 +145,12 @@ export function normalizeLegacyNodeModel(node: EffectiveBlueprintNode): Effectiv
     ...(node.defaultVars ?? {}),
     contents: migratedContents,
   };
-  const legacyScript = !node.script ? synthesizeLegacyButtonScript(legacyButtons) : '';
+  const legacyScript = synthesizeLegacyButtonScript(legacyButtons);
   return {
     ...node,
     body: '',
     buttons: undefined,
-    script: node.script || legacyScript || undefined,
+    script: mergeUnifiedScript(node.script, legacyScript),
     defaultVars: nextDefaultVars,
     effectiveVars: {
       ...(node.effectiveVars ?? {}),

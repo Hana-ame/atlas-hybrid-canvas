@@ -749,7 +749,7 @@ export function getAgentToolSchema() {
         `在 Atlas Hybrid Canvas 指定房间内原子批量创建、修改或删除控件（支持 ${BUILTIN_TEMPLATES.length} 套内置模板与结构化 blocks 积木）、背景注释/插图与连线，支持 expectedRevision 乐观锁与 dryRun 预演。`,
         '【布局与避让】缺省 x/y 时自动调用 findNonOverlappingPosition 防重叠；显式排布请保持卡片间距 >= 40px，跨卡片连线请用 controlPoints: [{x, y}] 绕开障碍卡片。',
         '【夜间对比度】Studio Dark 夜间模式下避免深灰文字 (#1E293B) 配深色背景或纯白高反差填充；控件主题色推荐 #2563EB / #0EA5E9 / #10B981 / #F59E0B / #8B5CF6，背景注释建议浅/中色文字配合 bgOpacity: 0.15~0.35。',
-        '【JS 脚本契约】script 在受信任上下文运行，支持读写 vars、动态输出 vars.contents（与 blocks 结构一致）、on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas；简单静态/表单展示优先使用 blocks，无需手写 script。',
+        '【统一脚本契约】界面统一用 blocks 声明（自动写入 defaultVars.contents），组件通过 name/bind 读 defaultVars 参数对象。script 只处理变量与事件：on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas；不要再写 vars.contents。按钮放 blocks 中（type:"button"），有后端时可设 fnPath 直连 /fn，否则由统一脚本 on(id) 处理。',
       ].join('\n'),
       parameters: {
         type: 'object',
@@ -829,7 +829,7 @@ export function getAgentToolSchema() {
                 bgOpacity: { type: 'number', description: '背景注释不透明度（0~1；夜间模式推荐 0.15~0.35）' },
                 script: {
                   type: 'string',
-                  description: '控件自定义 JS 脚本：可读写 vars / vars.contents，调用 on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas',
+                  description: '控件统一 JS 脚本：只处理变量与事件，支持 vars / on(btnId, fn) / onSubmit(inputId, fn) / emit(port, val) / broadcast(msg) / widgets.create(...) / canvas；请勿再写 vars.contents，界面用 blocks 声明 defaultVars.contents',
                 },
                 blocks: {
                   type: 'array',
@@ -841,7 +841,7 @@ export function getAgentToolSchema() {
                 },
                 buttons: {
                   type: 'array',
-                  description: '可选底部动作按钮列表 [{id, label, variant?, actionType: "script"|"proxy_http", code?, proxyUrl?, proxyMethod?, proxyBody?, useProxy?}]',
+                  description: '已废弃的旧按钮入口（仅兼容读取）；新卡片请把按钮放进 blocks（type:"button"），配置 fnPath 直连 /fn，或在统一脚本中写 on(id) 处理点击',
                 },
                 defaultVars: { type: 'object', description: '控件默认变量键值表（供 blocks 绑定与 script 访问）' },
                 mergeVars: { type: 'boolean', description: 'update_widget 专用：默认 true 浅合并 defaultVars，设为 false 整体替换' },

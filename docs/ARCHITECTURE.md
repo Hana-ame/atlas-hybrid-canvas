@@ -30,7 +30,7 @@
 ## 统一脚本与 /fn
 
 - 节点脚本 `node.script` 是唯一脚本编辑入口（检查器「高级 → 统一脚本」）。
-- 有后端时，渲染、点击、输入、`onChange`、按钮自动运行都调用 `runUnifiedScript()` → `POST /fn/<nodeId>`；浏览器不执行自定义 JS。
+- 有后端时，渲染、点击、输入、`onChange`、按钮自动运行都调用 `runUnifiedScript()`：卡片未配置 `fnPath` 时，先按脚本内容 `PUT /fn/atlas-canvas/u_<hash>.js` 部署并在内容变化时重新部署，再 `POST /fn/atlas-canvas/u_<hash>` 执行；浏览器不执行自定义 JS。
 - 纯静态部署（GitHub Pages 等）没有后端时，回退 `runInIsolatedWorker()`：
   - 默认 `worker`：把 bootstrap 放进 `Blob` Web Worker；
   - 只有显式 `VITE_ATLAS_CANVAS_JS_MODE=unrestricted` 或 `VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true` 才允许主线程直跑。

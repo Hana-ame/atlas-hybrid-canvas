@@ -10,6 +10,7 @@ import {
   sanitizePlainRecord,
   toFiniteNumber,
 } from '../boundarySchemas';
+import { resolveNodeContents } from '../nodeContents';
 
 export const DEFAULT_BLUEPRINT_ALLOWED_HOSTS: readonly string[] = [
   'raw.githubusercontent.com',
@@ -39,10 +40,28 @@ export function summarizeBlueprintExecutableScripts(blueprint: BaseBlueprint): B
       nodeScriptCount += 1;
       if (!preview) preview = node.script.trim().replace(/\s+/g, ' ').slice(0, 160);
     }
-    for (const btn of node.buttons ?? []) {
-      if (btn.actionType === 'script' && (btn.code?.trim() || btn.fnPath?.trim())) {
-        buttonScriptCount += 1;
-        if (!preview && btn.code?.trim()) preview = btn.code.trim().replace(/\s+/g, ' ').slice(0, 160);
+    const scanButtonBlocks = (items: unknown) => {
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        if (Array.isArray(item)) {
+          scanButtonBlocks(item);
+          continue;
+        }
+        if (!item || typeof item !== 'object') continue;
+        const block = item as Record<string, unknown>;
+        if (block.type === 'button' && (block.fnPath || block.autoRunOnChange)) {
+          buttonScriptCount += 1;
+        }
+      }
+    };
+    if (Array.isArray(node.defaultVars?.contents) || Array.isArray((node as any).effectiveVars?.contents)) {
+      scanButtonBlocks(resolveNodeContents(node as any));
+    } else {
+      for (const btn of node.buttons ?? []) {
+        if (btn.actionType === 'script' && (btn.code?.trim() || btn.fnPath?.trim())) {
+          buttonScriptCount += 1;
+          if (!preview && btn.code?.trim()) preview = btn.code.trim().replace(/\s+/g, ' ').slice(0, 160);
+        }
       }
     }
   }

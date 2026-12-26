@@ -19,6 +19,7 @@ import {
 import { normalizeRoomPath } from '../core/sync/roomPath';
 import { canvasStore } from '../store/canvasStore';
 import type { EffectiveBlueprintNode } from '../core/types';
+import { resolveNodeContents } from '../core/nodeContents';
 
 export interface WorkflowStatusMeta {
   label: string;
@@ -29,7 +30,10 @@ export interface WorkflowStatusMeta {
 const EXECUTABLE_BLOCK_TYPES = new Set(['pi_agent', 'mailbox']);
 
 /** 判断某张卡片是否应展示工作流状态条（静态普通便签/文本卡默认隐藏）。 */
-export function shouldShowCardWorkflowBar(entity: Pick<EffectiveBlueprintNode, 'workflow' | 'defaultVars' | 'effectiveVars'>): boolean {
+export function shouldShowCardWorkflowBar(
+  entity: Pick<EffectiveBlueprintNode, 'workflow' | 'defaultVars' | 'effectiveVars'> &
+    Partial<Pick<EffectiveBlueprintNode, 'id' | 'body' | 'buttons' | 'script'>>
+): boolean {
   const wf = entity.workflow;
   if (wf && typeof wf === 'object') {
     const status = String(wf.status ?? 'IDLE').toUpperCase();
@@ -40,14 +44,19 @@ export function shouldShowCardWorkflowBar(entity: Pick<EffectiveBlueprintNode, '
   if (vars.wfEnabled === true || vars.wfRequiresApproval === true || Number(vars.wfMaxRetries) > 0) {
     return true;
   }
-  const contents = vars.contents;
-  if (Array.isArray(contents)) {
-    for (const item of contents) {
-      const list = Array.isArray(item) ? item : [item];
-      for (const b of list) {
-        if (b && typeof b === 'object' && EXECUTABLE_BLOCK_TYPES.has(String((b as Record<string, unknown>).type ?? ''))) {
-          return true;
-        }
+  const contents = resolveNodeContents({
+    id: entity.id ?? '',
+    body: entity.body ?? '',
+    buttons: entity.buttons,
+    script: entity.script,
+    defaultVars: entity.defaultVars,
+    effectiveVars: entity.effectiveVars,
+  });
+  for (const item of contents) {
+    const list = Array.isArray(item) ? item : [item];
+    for (const b of list) {
+      if (b && typeof b === 'object' && EXECUTABLE_BLOCK_TYPES.has(String((b as Record<string, unknown>).type ?? ''))) {
+        return true;
       }
     }
   }

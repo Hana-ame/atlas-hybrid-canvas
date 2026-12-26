@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Compass, Search, X } from 'lucide-react';
 import type { CanvasAnnotation, EffectiveBlueprintNode } from '../core/types';
+import { contentsToPlainText, resolveNodeContents } from '../core/nodeContents';
 
 interface SearchJumpModalProps {
   open: boolean;
@@ -55,7 +56,7 @@ export function SearchJumpModal({
 
     for (const n of Object.values(nodes)) {
       const title = n.title ?? '';
-      const body = n.body ?? '';
+      const body = [n.body ?? '', contentsToPlainText(resolveNodeContents(n))].filter(Boolean).join('\n');
       if (
         !q ||
         title.toLowerCase().includes(q) ||

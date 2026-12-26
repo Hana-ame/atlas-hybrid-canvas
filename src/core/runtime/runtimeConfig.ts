@@ -164,8 +164,15 @@ export function normalizeWsUrl(raw: string, locOverride?: RuntimeLocationLike | 
 }
 
 /** 是否配置了外部或同源后端。所有"要不要走真服务端"的判断都用这个，不要重复判断字符串。 */
+let backendOverrideForTests: boolean | null = null;
+export function __setBackendOverrideForTests(value: boolean | null): void {
+  backendOverrideForTests = value;
+}
 export function hasBackend(): boolean {
-  return normalizeWsUrl(RAW_BACKEND_WS_URL) !== null;
+  if (backendOverrideForTests !== null) return backendOverrideForTests;
+  if (normalizeWsUrl(RAW_BACKEND_WS_URL) !== null) return true;
+  // 与 defaultRoomWsUrl() 对齐：开发态 npm run dev 同进程自带后端。
+  return Boolean((import.meta.env as Record<string, unknown> | undefined)?.DEV);
 }
 
 /**

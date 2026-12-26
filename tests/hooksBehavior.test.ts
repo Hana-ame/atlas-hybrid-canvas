@@ -9,6 +9,7 @@ import { useOverlaySync } from '../src/hooks/room/useOverlaySync.ts';
 import { useRoomCollaboration } from '../src/hooks/room/useRoomCollaboration.ts';
 import { useWidgetLiveInteractions } from '../src/hooks/script/useWidgetLiveInteractions.ts';
 import { useWidgetButtonRunner } from '../src/hooks/script/useWidgetButtonRunner.ts';
+import { __setBackendOverrideForTests } from '../src/core/runtime/runtimeConfig.ts';
 import { createEmptyOverlay, getOverlayStorageKey, saveLocalOverlay, subscribeCrossTabOverlay } from '../src/core/sync/layeredStore.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
 import type { BaseBlueprint, LocalOverlayState } from '../src/core/types.ts';
@@ -351,7 +352,22 @@ test('setVarsLive 自身有 autoRun 按钮时只走自身级联，不再重复�
   }
 });
 
-test('单卡多个 autoRunOnChange 按钮跑完后只向下游级联一次', async () => {
+function installFakeFnBackend(): () => void {
+  __setBackendOverrideForTests(true);
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ ok: true, updatedVars: null }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  return () => {
+    __setBackendOverrideForTests(null);
+    globalThis.fetch = prevFetch;
+  };
+}
+
+test('单卡多个 autoRunOnChange 按钮跑完后只向下游级联一次', async (t) => {
+  t.after(installFakeFnBackend());
   const ranLogs: string[] = [];
   let api: ReturnType<typeof useWidgetButtonRunner> | null = null;
   const nodeSrc = {
@@ -427,7 +443,8 @@ test('单卡多个 autoRunOnChange 按钮跑完后只向下游级联一次', asy
   );
 });
 
-test('单卡多 autoRun 按钮快速重复触发时会等待在途重跑且下游仍只按批次级联', async () => {
+test('单卡多 autoRun 按钮快速重复触发时会等待在途重跑且下游仍只按批次级联', async (t) => {
+  t.after(installFakeFnBackend());
   const ranLogs: string[] = [];
   let api: ReturnType<typeof useWidgetButtonRunner> | null = null;
   const nodeSrc = {
