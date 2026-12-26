@@ -186,7 +186,7 @@ test('commands 状态跃迁分区 ACL：成员不能改锁定节点/删边/改 A
     cid: 'admin',
     acl: { default: { write: false }, users: { alice: { write: true } } },
   };
-  const node = { id: 'n-in', x: 20, y: 20, width: 100, height: 80, title: 'in', rev: 1, cid: 'admin' };
+  const node = { id: 'n-in', x: 20, y: 20, width: 100, height: 80, title: 'in', rev: 1, cid: 'admin', parentZoneId: 'zone-lock' };
   const outside = { id: 'n-out', x: 900, y: 900, width: 100, height: 80, title: 'out', rev: 1, cid: 'admin' };
   const before: any = { annotations: { 'zone-lock': zone }, nodes: { 'n-in': node, 'n-out': outside }, edges: {} };
   const moved: any = { ...before, nodes: { ...before.nodes, 'n-in': { ...node, x: 30, rev: 2 } } };

@@ -504,7 +504,6 @@ export function NodeInspectorPanel({
               path={resolvedSelectedPath}
               rowLength={flowGrid[resolvedSelectedPath[0]]?.length ?? 1}
               canMergeUp={resolvedSelectedPath[0] > 0}
-              isLegacyBody={Boolean(bodyAsTextComponent)}
               suggestedName={selectedIndexed?.name}
               onPatchBlock={handlePatchSelectedBlock}
               onDuplicate={handleDuplicateSelected}

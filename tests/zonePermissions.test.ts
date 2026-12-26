@@ -183,7 +183,7 @@ test('RoomServer WS 强制拦截无分区 write 权限的用户修改节点', as
 
     wsAlice.send(JSON.stringify({
       t: 'upsert_node',
-      node: { id: 'node-in-zone-alice', x: 60, y: 60, width: 120, height: 80, title: '区内节点', body: '', defaultVars: {}, rev: 1, cid: 'alice' },
+      node: { id: 'node-in-zone-alice', parentZoneId: 'zone-locked', x: 60, y: 60, width: 120, height: 80, title: '区内节点', body: '', defaultVars: {}, rev: 1, cid: 'alice' },
     }));
     wsAlice.send(JSON.stringify({
       t: 'upsert_node',
