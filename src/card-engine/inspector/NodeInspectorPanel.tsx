@@ -20,6 +20,7 @@ import {
   type FlowDropHint,
   type FlowPath,
 } from '../../core/editor/contentFlowOps';
+import { resolveNodeContents } from '../../core/nodeContents';
 import type {
   ContentFlowItem,
   EffectiveBlueprintNode,
@@ -132,13 +133,7 @@ export function NodeInspectorPanel({
 
   if (!node) return null;
 
-  const declaredContents: ContentFlowItem[] = Array.isArray(node.defaultVars?.contents)
-    ? (node.defaultVars.contents as ContentFlowItem[])
-    : [];
-  const effectiveContents: ContentFlowItem[] = Array.isArray(node.effectiveVars?.contents)
-    ? (node.effectiveVars.contents as ContentFlowItem[])
-    : [];
-  const activeContents = effectiveContents.length > 0 ? effectiveContents : declaredContents;
+  const activeContents = resolveNodeContents(node);
   const legacyBodyText = activeContents.length === 0 && node.body.trim() ? node.body : '';
   const bodyAsTextComponent: ContentFlowItem | null = legacyBodyText
     ? ({ type: 'text', text: legacyBodyText } as ContentFlowItem)

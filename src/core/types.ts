@@ -63,9 +63,12 @@ export interface WidgetButtonSpec {
 
 export interface ContentTextBlock {
   type: 'text';
+  /** 组件实例编号（待办复选框回写等场景用于定位该组件） */
+  id?: string;
   /** 组件变量名（映射至节点变量 defaultVars[name]，修改变量可控制组件全部参数） */
   name?: string;
-  /** 可选：绑定节点变量名，优先实时渲染 vars[bind] */
+  /** 可选：绑定节点变量名，优先实时渲染 vars[bind]；否则对 text 中的 {{变量}} 做模板替换 */
+  bind?: string;
   text: string;
   align?: 'left' | 'center' | 'right';
   color?: string;
@@ -86,10 +89,15 @@ export interface ContentButtonBlock {
   height?: number;
   icon?: 'play' | 'globe';
   disabled?: boolean;
-  /** 选择 pi-runner 自带的 /fn 函数（如 /fn/setup/check-pi-env）：设置后优先于 code，点击时直接 POST /fn 执行 */
+  /** 选择 pi-runner 自带的 /fn 函数（如 /fn/setup/check-pi-env）：设置后点击时直接 POST /fn 执行 */
   fnPath?: string;
   /** 输入变化时自动运行（onChange） */
   autoRunOnChange?: boolean;
+  /** 旧版 proxy_http 按钮归一化后的服务端代理参数（仅兼容旧数据，新卡片优先走统一脚本或 /fn） */
+  proxyUrl?: string;
+  proxyMethod?: 'GET' | 'POST';
+  proxyBody?: string;
+  useProxy?: boolean;
 }
 
 export interface ContentInputBlock {
@@ -570,6 +578,8 @@ export interface BlueprintTemplate {
   group: TemplateGroup;
   kind: 'node' | 'annotation';
   color: string;
+  /** 实验功能：默认不在模板抽屉展示，需显式开启实验开关 */
+  experimental?: boolean;
   nodePreset?: Omit<BlueprintNode, 'id' | 'x' | 'y' | 'rev' | 'cid'>;
   annotationPreset?: Omit<CanvasAnnotation, 'id' | 'x' | 'y' | 'rev' | 'cid'>;
 }

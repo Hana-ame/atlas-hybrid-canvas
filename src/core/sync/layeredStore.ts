@@ -7,6 +7,7 @@
 
 import { idbGet, idbSet } from './idbStorage';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from './roomPath';
+import { normalizeLegacyNodeModel } from '../nodeContents';
 import type {
   BaseBlueprint,
   CanvasAnnotation,
@@ -495,10 +496,15 @@ export function resolveEffectiveNodes(
       ...(baseNode.defaultVars ?? {}),
       ...(patch?.defaultVars ?? {}),
     };
+    const declaredContents = mergedDefaultVars.contents;
     const effectiveVars: Record<string, unknown> = {
       ...mergedDefaultVars,
       ...(rtVars ?? {}),
     };
+    // 声明式 defaultVars.contents 是唯一真相：即使本地叠加层里残留旧 runtimeVars.contents 也不得覆盖。
+    if (Array.isArray(declaredContents) && declaredContents.length > 0) {
+      effectiveVars.contents = declaredContents;
+    }
     const defaultVarDriven = extractVarDrivenProps(mergedDefaultVars);
     const rtVarDriven = rtVars ? extractVarDrivenProps(rtVars) : {};
 
@@ -532,7 +538,7 @@ export function resolveEffectiveNodes(
         ? Boolean(patch.dataLocked)
         : Boolean(baseNode.dataLocked || defaultVarDriven.dataLocked || rtVarDriven.dataLocked);
     }
-    result[id] = resolved;
+    result[id] = normalizeLegacyNodeModel(resolved);
   }
   return result;
 }

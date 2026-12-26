@@ -564,7 +564,7 @@ test('Edge styles (pathType, strokeStyle, strokeWidth) and EdgeInspectorPanel re
   assert.equal(legacySlice.includes('checked=""') || legacySlice.includes('checked '), false, 'dashed alone should not implicitly check animated');
 });
 
-test('CardSurface renders legacy entity.buttons[] for body-only cards', () => {
+test('CardSurface renders unified content buttons for markdown/button card', () => {
   const seed = createSeedBlueprint();
   const base = seed.nodes['eg-markdown-buttons'];
   const entity = {
@@ -602,8 +602,8 @@ test('CardSurface renders legacy entity.buttons[] for body-only cards', () => {
       })
     )
   );
-  assert.ok(html.includes('script 按钮 (+1 &amp; 改区色)') || html.includes('script 按钮 (+1 & 改区色)'), 'legacy script button should render');
-  assert.ok(html.includes('proxy_http GET 测试'), 'legacy proxy_http button should render');
+  assert.ok(html.includes('运行统一脚本 (+1 &amp; 改区色)') || html.includes('运行统一脚本 (+1 & 改区色)'), 'unified script button should render');
+  assert.ok(html.includes('经服务端代理 GET 测试'), 'proxy_http button should render');
 });
 
 test('NodeAdvancedSection exposes manual script refresh button for script nodes', () => {
@@ -617,7 +617,7 @@ test('NodeAdvancedSection exposes manual script refresh button for script nodes'
       onClearScriptLogs: () => {},
     })
   );
-  assert.ok(html.includes('刷新控件脚本'), 'refresh button should expose aria-label/title');
+  assert.ok(html.includes('刷新统一脚本'), 'refresh button should expose aria-label/title');
 });
 
 

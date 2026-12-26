@@ -611,7 +611,7 @@ function PiAgentBlockInner({
               href={`${editorBaseUrl}?tab=diff`}
               target="_blank"
               rel="noopener noreferrer"
-              title="新标签打开独立文件编辑器与 Git Diff 站点"
+              title="新窗口打开独立文件编辑器与 Git Diff 站点"
               className="inline-flex items-center gap-0.5 rounded border border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60"
             >
               <FileCode2 className="h-2.5 w-2.5" />

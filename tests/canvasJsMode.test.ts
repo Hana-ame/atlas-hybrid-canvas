@@ -8,12 +8,12 @@ import {
 } from '../src/core/runtime/runtimeConfig';
 import { runInIsolatedWorker } from '../src/core/scriptSandbox';
 
-test('parseCanvasJsMode defaults to unrestricted and supports worker override', () => {
-  assert.equal(parseCanvasJsMode(undefined, undefined), 'unrestricted');
-  assert.equal(parseCanvasJsMode('sandbox'), 'unrestricted');
+test('parseCanvasJsMode defaults to worker and requires explicit opt-in for unrestricted', () => {
+  assert.equal(parseCanvasJsMode(undefined, undefined), 'worker');
+  assert.equal(parseCanvasJsMode('sandbox'), 'worker');
   assert.equal(parseCanvasJsMode('worker'), 'worker');
   assert.equal(parseCanvasJsMode('unrestricted'), 'unrestricted');
-  assert.equal(parseCanvasJsMode('off'), 'unrestricted');
+  assert.equal(parseCanvasJsMode('off'), 'worker');
   assert.equal(parseCanvasJsMode('worker', 'true'), 'unrestricted');
   assert.equal(parseCanvasJsMode('worker', '1'), 'unrestricted');
 });

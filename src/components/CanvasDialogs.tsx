@@ -288,7 +288,7 @@ export function RoomCollabModal({
                     href={href}
                     target="_blank"
                     rel="noreferrer"
-                    title="在新标签页打开"
+                    title="在新窗口打开"
                     onClick={(e) => e.stopPropagation()}
                     className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
                   >

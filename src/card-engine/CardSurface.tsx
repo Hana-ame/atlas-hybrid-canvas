@@ -5,13 +5,13 @@
  */
 
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Copy, Globe, History, Loader2, Lock, Pin, PinOff, Play, Settings2, Trash2, Unlock } from 'lucide-react';
+import { Copy, History, Lock, Pin, PinOff, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { WidgetHistoryPopover } from '../components/WidgetHistoryPopover';
-import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
+import { RESERVED_WIDGET_PROP_VARS } from '../core/widgetNodeUtils';
+import { resolveNodeContents } from '../core/nodeContents';
 import { getContentBlockRegistryVersion, isImmersiveContentBlock, renderContentBlock, subscribeContentBlocks } from './contentBlockRegistry';
 import { getActiveCanvasNodeActions } from '../core/runtime/canvasNodeActions';
-import { VARIANT_CLASSES } from './blocks/blockContext';
 import { getBuiltinBlockEditorMeta } from '../core/editor/blockEditorMeta';
 import type { AnyContentBlock, ContentFlowItem } from '../core/types';
 import type { WidgetNodeData } from '../core/widgetNodeTypes';
@@ -33,13 +33,11 @@ export interface CardSurfaceProps {
 function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
   const {
     entity,
-    onRunButton,
     nodeActions,
     onToggleLock,
     onToggleDataLock,
     onResetLocal,
     onEditTitle: _onEditTitle,
-    onEditBody,
     onOpenInspector,
     onDuplicateNode,
     onDeleteNode,
@@ -83,9 +81,8 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
   // 订阅 Cordis 控件注册表变更：房间级 Cordis 插件动态挂载/覆盖/卸载控件时即时刷新卡片渲染
   useSyncExternalStore(subscribeContentBlocks, getContentBlockRegistryVersion, getContentBlockRegistryVersion);
 
-  const rawContents = entity.effectiveVars?.contents;
-  const flowItems: ContentFlowItem[] = Array.isArray(rawContents) ? (rawContents as ContentFlowItem[]) : [];
-  const hasScriptContents = flowItems.length > 0;
+  const flowItems: ContentFlowItem[] = resolveNodeContents(entity);
+  const hasContents = flowItems.length > 0;
   const isImmersiveMedia =
     flowItems.length === 1 &&
     !Array.isArray(flowItems[0]) &&
@@ -101,44 +98,6 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
       mediaActive,
       actions: nodeActions,
     });
-
-  // 兼容旧版蓝图与纯正文卡片：vars.contents 未定义时，buttons[] 仍需在卡片主体内渲染并可执行
-  const renderLegacyButtons = () => {
-    const buttons = Array.isArray(entity.buttons) ? entity.buttons : [];
-    if (buttons.length === 0) return null;
-    return (
-      <div className="nodrag nopan flex flex-wrap items-center gap-1.5">
-        {buttons.map((btn) => {
-          const isBusy = busyButtonKey === `${entity.id}:${btn.id}`;
-          const cls = VARIANT_CLASSES[btn.variant ?? 'primary'] ?? VARIANT_CLASSES.primary;
-          return (
-            <button
-              key={btn.id}
-              type="button"
-              disabled={!canZoneRun || isBusy}
-              onMouseDown={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (canZoneRun) void onRunButton(entity.id, btn);
-              }}
-              title={btn.actionType === 'proxy_http' ? `HTTP ${btn.proxyMethod ?? 'GET'} ${btn.proxyUrl ?? ''}` : undefined}
-              className={`nodrag nopan inline-flex items-center justify-center gap-1 rounded px-2 py-1.5 text-xs font-medium transition disabled:opacity-50 ${cls}`}
-            >
-              {isBusy ? (
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-              ) : btn.actionType === 'proxy_http' ? (
-                <Globe className="h-3 w-3 shrink-0" />
-              ) : (
-                <Play className="h-3 w-3 shrink-0" />
-              )}
-              <span className="truncate">{btn.label}</span>
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
 
   const QUICK_ADD_TYPES = ['text', 'button', 'input', 'slider', 'pad2d'] as const;
   const renderQuickAddStrip = (compact: boolean) => (
@@ -160,14 +119,7 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
             onClick={() => {
               const actions = nodeActions ?? getActiveCanvasNodeActions();
               const created = meta.createDefault(Date.now().toString(36).slice(-4));
-              const existing = Array.isArray(entity.effectiveVars?.contents)
-                ? (entity.effectiveVars.contents as ContentFlowItem[])
-                : [];
-              actions.commitVars(
-                entity.id,
-                { contents: [...existing, created as ContentFlowItem] },
-                { propagation: 'render' }
-              );
+              actions.patchContents(entity.id, [...flowItems, created as ContentFlowItem]);
             }}
             className={`rounded border border-dashed border-slate-300 bg-slate-50/75 font-medium transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/60 ${
               compact
@@ -343,93 +295,25 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
             <div className="font-semibold">分区读锁已启用</div>
             <div className="text-[11px] opacity-80">当前用户无权查看此区域卡片内容</div>
           </div>
-        ) : hasScriptContents ? (
+        ) : hasContents ? (
           <CanvasErrorBoundary variant="node" label={entity.title}>
             <div className={isImmersiveMedia ? 'flex min-h-0 flex-1 flex-col' : 'flex flex-col gap-2'}>
               {flowItems.map((item, idx) =>
                 Array.isArray(item) ? (
                   <div key={`row-${idx}`} className="flex items-center gap-1.5">
-                    {item.map((leaf, cidx) => renderLeafBlock(leaf, cidx, true))}
+                    {item.map((leaf, cidx) => renderLeafBlock(leaf as AnyContentBlock, cidx, true))}
                   </div>
                 ) : (
-                  renderLeafBlock(item, idx, false)
+                  renderLeafBlock(item as AnyContentBlock, idx, false)
                 )
               )}
-              {renderLegacyButtons()}
             </div>
           </CanvasErrorBoundary>
-        ) : (
-          <>
-            <div
-              title="按住拖动（支持 - [] / - [ ] / - [x] 复选框）"
-              className="min-h-[36px] shrink-0 select-none break-words rounded px-0.5 py-0.5 text-xs leading-relaxed text-slate-600"
-            >
-              {entity.body ? (
-                <div className="flex flex-col gap-0.5">
-                  {entity.body.split('\n').map((line, lineIdx) => {
-                    const task = parseTaskLine(line);
-                    if (task) {
-                      return (
-                        <div
-                          key={`line-${lineIdx}`}
-                          role="checkbox"
-                          aria-checked={task.checked}
-                          tabIndex={0}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (!canZoneWrite || entity.locked) return;
-                            onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === ' ' || e.key === 'Enter') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (!canZoneWrite || entity.locked) return;
-                              onEditBody(entity.id, toggleTaskLine(entity.body, lineIdx));
-                            }
-                          }}
-                          className="nodrag nopan flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 transition-colors hover:bg-slate-100/90"
-                          style={{ paddingLeft: task.indent.length * 6 + 4 }}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                              task.checked
-                                ? 'border-blue-600 bg-blue-600 text-white'
-                                : 'border-slate-400 bg-white text-transparent hover:border-blue-500'
-                            }`}
-                          >
-                            <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                              <polyline points="2.2 6.2 4.8 8.8 9.8 3.2" />
-                            </svg>
-                          </span>
-                          <span
-                            className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${
-                              task.checked ? 'text-slate-400 line-through' : 'text-slate-700'
-                            }`}
-                          >
-                            {task.label || '\u00A0'}
-                          </span>
-                        </div>
-                      );
-                    }
-                    return (
-                      <div key={`line-${lineIdx}`} className="min-h-[1.25em] whitespace-pre-wrap break-words">
-                        {line || '\u00A0'}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : canZoneWrite && (!entity.buttons || entity.buttons.length === 0) ? (
-                renderQuickAddStrip(false)
-              ) : null}
-            </div>
-
-            {renderLegacyButtons()}
-            </>
-        )}
+        ) : canZoneWrite ? (
+          <div className="min-h-[36px] shrink-0 select-none rounded px-0.5 py-0.5">
+            {renderQuickAddStrip(false)}
+          </div>
+        ) : null}
       </div>
 
       {/* 控件级版本历史浮窗（常驻 History 按钮触发，锚定在卡片右侧） */}

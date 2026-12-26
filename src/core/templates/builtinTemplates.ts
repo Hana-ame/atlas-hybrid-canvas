@@ -21,7 +21,6 @@ export const BUILTIN_TEMPLATES: BlueprintTemplate[] = [
       category: '自定义',
       color: '#64748B',
       defaultVars: { contents: [] },
-      buttons: [],
     },
   },
   {

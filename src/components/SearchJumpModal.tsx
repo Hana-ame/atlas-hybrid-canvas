@@ -132,7 +132,7 @@ export function SearchJumpModal({
                 }
               }
             }}
-            placeholder="搜节点标题/注释，或输 Chunk 坐标如 1,-1 或 0,0@0.8 …"
+            placeholder="搜节点名称/注释，或输 Chunk 坐标如 1,-1 或 0,0@0.8 …"
             className="flex-1 bg-transparent text-sm text-slate-900 outline-none"
           />
           <button type="button" onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">

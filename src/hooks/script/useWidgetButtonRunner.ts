@@ -14,6 +14,7 @@ import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
 import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
 import { executeHttpButtonAction } from '../../core/net/httpButton';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
+import { hasDeclaredContents } from '../../core/nodeContents';
 import type { BlueprintEdge, EffectiveBlueprintNode, WidgetButtonSpec } from '../../core/types';
 import type { CanvasScriptExecutionCtx } from '../canvas/canvasCtx';
 
@@ -141,12 +142,12 @@ export function useWidgetButtonRunner(
         setStatusLog('当前为只读游客模式，无法运行卡片脚本（请前往 /auth 兑换成员凭证，或直接使用 Git Proxy 互动）');
         return false;
       }
-      if (btn.actionType === 'script' && (btn.code || btn.fnPath)) {
+      if (btn.actionType === 'script' && btn.fnPath) {
         const liveVars = varsOverride ?? overlayRef.current.runtimeVars[nodeId] ?? entity.effectiveVars;
         const peers = buildPeerSnapshots(effectiveNodesRef.current, { [nodeId]: { vars: liveVars } });
         const edgesSnap = buildEdgeSnapshots(edgesRef.current);
         const res = await runUnifiedScript({
-          code: btn.code ?? '',
+          code: '',
           fnPath: btn.fnPath,
           nodeId,
           vars: liveVars,
@@ -162,7 +163,10 @@ export function useWidgetButtonRunner(
           setStatusLog(`沙箱拦截/报错：${res.error}`);
           return false;
         }
-        const outcomeLog = buildButtonOutcomeLog(liveVars, res.updatedVars);
+        const updatedVars = hasDeclaredContents(entity) && 'contents' in res.updatedVars
+          ? (() => { const next = { ...res.updatedVars }; delete next.contents; return next; })()
+          : res.updatedVars;
+        const outcomeLog = buildButtonOutcomeLog(liveVars, updatedVars);
         if (res.logs.length > 0) {
           appendNodeLogs(
             nodeId,
@@ -180,7 +184,7 @@ export function useWidgetButtonRunner(
           ...overlayRef.current,
           runtimeVars: {
             ...overlayRef.current.runtimeVars,
-            [nodeId]: res.updatedVars,
+            [nodeId]: updatedVars,
           },
         };
         setOverlay((prev) => {
@@ -199,13 +203,13 @@ export function useWidgetButtonRunner(
             ...prev,
             runtimeVars: {
               ...prev.runtimeVars,
-              [nodeId]: res.updatedVars,
+              [nodeId]: updatedVars,
             },
             annotationOverrides: nextAnnOverrides,
           };
         });
         const touchedLayoutOrStyle = ['x', 'y', 'pos', 'width', 'height', 'title', 'color', 'type', 'category'].some(
-          (k) => k in res.updatedVars
+          (k) => k in updatedVars
         );
         if (res.annotationOps.length > 0 || touchedLayoutOrStyle) {
           setChunkSyncTick((t) => t + 1);

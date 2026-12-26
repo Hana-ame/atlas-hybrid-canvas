@@ -6,6 +6,8 @@
  * 9 个控件专用回调收口为 4 个通用语义原语，新 Cordis 控件无需修改核心透传链路即可接入状态流。
  */
 
+import type { ContentFlowItem } from '../types';
+
 export interface CommitVarsOptions {
   /**
    * 下游传播模式：
@@ -35,6 +37,8 @@ export interface CanvasNodeActions {
   triggerClick: (nodeId: string, buttonId: string) => void | Promise<void>;
   /** 触发当前节点脚本中的 `onSubmit(inputId)` 回车提交事件 */
   submitInput: (nodeId: string, inputId: string, value: string) => void | Promise<void>;
+  /** 写入节点声明式组件列表（defaultVars.contents，统一组件唯一入口） */
+  patchContents: (nodeId: string, nextContents: ContentFlowItem[]) => void;
 }
 
 /** 供未挂载真实动作服务的孤立单测兜底的空实现。 */
@@ -43,6 +47,7 @@ export const NOOP_CANVAS_NODE_ACTIONS: CanvasNodeActions = {
   commitVars: () => {},
   triggerClick: () => {},
   submitInput: () => {},
+  patchContents: () => {},
 };
 
 const ACTIVE_NODE_ACTIONS_STACK: CanvasNodeActions[] = [];

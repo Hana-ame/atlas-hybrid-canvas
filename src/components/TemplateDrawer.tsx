@@ -1,7 +1,8 @@
 import { useMemo, useState, type DragEvent } from 'react';
-import { BookmarkPlus, GripVertical, Layers, Play, Globe, Plus, Search, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, GripVertical, Layers, Plus, Search, Trash2, X } from 'lucide-react';
 import type { BlueprintTemplate, TemplateGroup } from '../core/types';
 import type { GroupTemplate } from '../core/templates/groupTemplates';
+import { isExperimentalEnabled, setExperimentalEnabled } from '../core/runtime/featureFlags';
 
 import { TEMPLATE_DRAG_MIME } from '../core/types';
 export { TEMPLATE_DRAG_MIME };
@@ -24,6 +25,36 @@ const GROUPS: Array<TemplateGroup | '全部'> = [
   '全部',
 ];
 
+const BLOCK_TYPE_LABELS: Record<string, string> = {
+  input: '输入框',
+  textarea: '多行输入',
+  slider: '拖动条',
+  pad2d: '2D Pad',
+  image_button: '图片按钮',
+  image: '图片',
+  video: '视频',
+  pdf: 'PDF',
+  mailbox: '邮件库',
+  timer: '定时器',
+  pi_agent: 'Pi Agent',
+  progress: '进度条',
+  select: '选项',
+  toggle: '开关',
+  divider: '分隔线',
+};
+
+function templateContentsPreview(np: BlueprintTemplate['nodePreset']): Array<{ kind: 'text'; text: string } | { kind: 'button'; label: string } | { kind: 'block'; label: string }> {
+  const raw = np?.defaultVars?.contents;
+  if (!Array.isArray(raw)) return [];
+  const flat = raw.flatMap((item) => (Array.isArray(item) ? item : [item])).filter(Boolean) as Array<Record<string, unknown>>;
+  return flat.slice(0, 5).map((b) => {
+    const type = String(b.type || '');
+    if (type === 'text' || type === 'markdown') return { kind: 'text' as const, text: String(b.text || '') };
+    if (type === 'button') return { kind: 'button' as const, label: String(b.label || b.id || '按钮') };
+    return { kind: 'block' as const, label: BLOCK_TYPE_LABELS[type] || '组件' };
+  });
+}
+
 export function TemplateDrawer({
   open,
   templates,
@@ -36,10 +67,12 @@ export function TemplateDrawer({
 }: TemplateDrawerProps) {
   const [group, setGroup] = useState<TemplateGroup | '全部'>('核心');
   const [query, setQuery] = useState('');
+  const [showExperimental, setShowExperimental] = useState<boolean>(() => isExperimentalEnabled());
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return templates.filter((t) => {
+      if (t.experimental && !showExperimental) return false;
       if (group !== '全部' && t.group !== group) return false;
       if (!q) return true;
       return (
@@ -48,7 +81,7 @@ export function TemplateDrawer({
         t.group.toLowerCase().includes(q)
       );
     });
-  }, [templates, group, query]);
+  }, [templates, group, query, showExperimental]);
 
   const handleDragStart = (e: DragEvent<HTMLDivElement>, tpl: BlueprintTemplate) => {
     e.dataTransfer.setData(TEMPLATE_DRAG_MIME, tpl.id);
@@ -101,6 +134,22 @@ export function TemplateDrawer({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-pressed={showExperimental}
+          onClick={() => {
+            const next = !showExperimental;
+            setShowExperimental(next);
+            setExperimentalEnabled(next);
+          }}
+          className={`mt-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+            showExperimental
+              ? 'border-violet-300 bg-violet-50 text-violet-700'
+              : 'border-slate-200 bg-white text-slate-400 hover:text-slate-600'
+          }`}
+        >
+          {showExperimental ? '已显示实验功能' : '显示实验功能'}
+        </button>
       </div>
 
       <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -161,7 +210,7 @@ export function TemplateDrawer({
           const isAnn = tpl.kind === 'annotation';
           const np = tpl.nodePreset;
           const ap = tpl.annotationPreset;
-          const varKeys = np ? Object.keys(np.defaultVars || {}) : [];
+          const contentsPreview = templateContentsPreview(np);
 
           return (
             <div
@@ -253,34 +302,29 @@ export function TemplateDrawer({
                     {np?.body || tpl.description}
                   </div>
 
-                  {varKeys.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {varKeys.slice(0, 3).map((k) => (
-                        <span
-                          key={k}
-                          className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600"
-                        >
-                          {k}={String(np?.defaultVars[k])}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {np?.buttons && np.buttons.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {np.buttons.map((b) => (
-                        <span
-                          key={b.id}
-                          className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-medium text-white"
-                        >
-                          {b.actionType === 'proxy_http' ? (
-                            <Globe className="h-2.5 w-2.5" />
-                          ) : (
-                            <Play className="h-2.5 w-2.5" />
-                          )}
-                          {b.label}
-                        </span>
-                      ))}
+                  {contentsPreview.length > 0 && (
+                    <div className="mt-1.5 flex flex-col gap-1">
+                      {contentsPreview.map((p, i) =>
+                        p.kind === 'text' ? (
+                          <div key={i} className="line-clamp-1 rounded bg-slate-50 px-1.5 py-0.5 text-[11px] text-slate-600">
+                            {p.text || '…'}
+                          </div>
+                        ) : p.kind === 'button' ? (
+                          <span
+                            key={i}
+                            className="inline-flex w-fit items-center rounded bg-blue-600 px-2 py-0.5 text-[10px] font-medium text-white"
+                          >
+                            {p.label}
+                          </span>
+                        ) : (
+                          <span
+                            key={i}
+                            className="inline-flex w-fit items-center rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-500"
+                          >
+                            {p.label}
+                          </span>
+                        ),
+                      )}
                     </div>
                   )}
                 </div>

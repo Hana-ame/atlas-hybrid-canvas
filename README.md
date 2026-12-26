@@ -1,11 +1,27 @@
-# Atlas Hybrid Canvas (`v0.143.0`)
+# Atlas Hybrid Canvas (`v0.161.0`)
 
 混合渲染无限画布与 AI Agent 协作工作台，是 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop) 套件的前端、实时协同与**唯一 HTTP 入口**。
 
-- **无限画布与混合 LOD**：`512×512` 哈希分区离屏瓦片（Canvas 2D）+ `@xyflow/react` 近景 DOM 控件 + 3-Ring 视口裁剪。
-- **内置零依赖反向代理**（[`server/upstreamProxy.ts`](server/upstreamProxy.ts)）：挂载在 `express.json()` 与静态/SPA 回退之前，由 `:8787` 直接转发 `/pi`、`/fn`、`/<owner>`、`/<bucket>`，**无需 Nginx**。
-- **自定义 JS 全信任执行**：默认 `unrestricted` 模式直接在主线程运行自定义 JS（保留可选 `worker` 原生 Web Worker 模式），不再启用零源 iframe 沙箱、词法黑名单、CSP 兜底或 `ScriptTrustModal`；保留语法预检、DAG/单端口约束与原型污染键过滤（`isSafeVarKey`）。
-- **实时协同与 Agent 集成**：Express + WebSocket CRDT 房间服务、原子 `agentOps` API、内置 **stdio MCP Server**、S3 对象存储对接（`s3proxy`）以及支持 `/pi/health` `no_auth: true` 的 `PiAgentBlock`。
+## 产品主线（两个核心场景）
+
+1. **Agent 协作看板**：多人/多 Agent 共享同一张画布，卡片是自包含的交互控件；统一脚本通过后端 `/fn` 执行，支持实时协同、分区权限与原子 `agentOps` 写入。
+2. **交互控件画布**：每张卡片由唯一的声明式组件清单 `defaultVars.contents` 定义（内容、按钮、输入、拖动条、2D Pad、图片按钮、媒体、集成块等），脚本只处理变量与事件。
+
+Mailbox 等集成卡与后续实验能力放在模板抽屉的「显示实验功能」开关之后（`?experimental=1`、`localStorage['atlas:experimental']=1` 或 `VITE_ATLAS_EXPERIMENTAL=true`）。详见 [`docs/PRODUCT_SCOPE.md`](docs/PRODUCT_SCOPE.md)。
+
+## 统一组件模型与脚本入口（v0.161 收口）
+
+- **唯一组件声明**：`defaultVars.contents` 是界面唯一真相；渲染、检查器、自动运行匹配都走 `src/core/nodeContents.ts` 的 `resolveNodeContents()`。旧的 `body` / `node.buttons` 只在读取时一次性归一化为内容组件与统一脚本，不再保留独立渲染/执行分支。
+- **内容组件绑定**：文字组件支持 `bind` 直接绑定变量与 `{{变量/路径}}` 模板插值；组件 `name` 对应 `defaultVars[name]` 参数对象，脚本改参数对象即可驱动文字/颜色/禁用态/按钮文案，不再写 `vars.contents`。
+- **唯一统一脚本**：`node.script` 在检查器「高级 → 统一脚本」中编辑。按钮点击默认交给 `on('按钮编号', ...)`；需要直连后端函数时按钮配置 `fnPath`（如 `/fn/...`），由后端 `/fn` 执行。按钮内联 `code` 不再作为独立执行入口。
+- **静态页回退**：有后端时统一脚本一律走后端 `/fn`；GitHub Pages 等纯静态部署默认回退到隔离 Web Worker（不接触主线程 DOM/全局）。
+- **旧数据兼容**：`atlas-main` 等旧房间无需重写；用户首次编辑组件时会自然写回 `defaultVars.contents`。
+
+## 安全默认值
+
+- 静态回退默认 `worker`；**只有部署方显式设置** `VITE_ATLAS_CANVAS_JS_MODE=unrestricted` 或 `VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true` 才允许自定义 JS 在主线程无限制直跑。不要把匿名写用户直接暴露到开启该开关的公网实例。
+- 保留的非 JS 防线：`server/gate/` HTTP/WS 鉴权、Zone ACL、成员吊销防回退、`server/security/proxySecurity.ts` SSRF 拦截、`isSafeVarKey` 原型污染键过滤、媒体/插件 URL 安全校验、上传 HTML/SVG 隔离 CSP。
+- 公网部署建议在 `:8787` 外层挂 Caddy / Cloudflare 处理 TLS、速率限制与包体上限。详见 [`docs/BACKEND_AND_SECURITY.md`](docs/BACKEND_AND_SECURITY.md)。
 
 ## 单入口反代路由（`server/upstreamProxy.ts`）
 
@@ -36,12 +52,6 @@
 | `*` | `/api/pdf/*` | 已退役 | 返回 `410 Gone`（PDF 拆页在浏览器端完成） |
 | `POST` | `/api/rooms/<room>/blueprint/publish` | `X-Blueprint-Save-Key`（+ 会话） | 发布房间权威蓝图并广播 |
 
-## 安全边界说明
-
-- **信任自定义 JS**：默认 `'unrestricted'` 主线程执行（可选 `'worker'` 原生 Web Worker）；`NODE` / 浏览器端均不拦截自定义脚本内容。若需面向不可信多租户托管，请勿直接暴露给匿名写用户。
-- **保留的非 JS 防线**：`server/gate/` HTTP/WS 鉴权、Zone ACL、成员吊销防回退、`server/security/proxySecurity.ts` SSRF 拦截、`isSafeVarKey` 原型污染键过滤、媒体/插件 URL 安全校验、`storageRoutes.ts` 魔数头与 `UPLOADS_WEB_CSP`（隔离静态上传 HTML/SVG）。
-- **无代理层兜底**：若公网部署，建议在 `:8787` 外层挂 Caddy / Cloudflare 处理 TLS、速率限制与包体上限。
-
 ## 快速开始与常用命令
 
 ```bash
@@ -49,13 +59,23 @@ npm install
 npm run dev            # 开发服务（默认监听 0.0.0.0:8787）
 
 npm run typecheck      # tsc --noEmit
-npm run build          # 前端构建 -> dist/
+npm run build          # 前端构建 -> dist/（连后端部署必须带 VITE_BACKEND_WS_URL=/ws）
 npm run build:server   # 后端构建 -> dist-server/server.mjs
 npm run build:mcp      # stdio MCP Server -> dist-server/mcp-server.mjs
 npm test               # 先执行 build:server/build:mcp，再跑 tests/*.test.ts
 npm run changelog:check
 ```
 
-## 生态协同
+带后端构建示例：
 
-与 [**atlas-workshop**](https://github.com/Hana-ame/atlas-workshop)、[**pi-runner**](https://github.com/Hana-ame/pi-runner)、[**git-gateway**](https://github.com/Hana-ame/git-gateway) 与 [**s3proxy**](https://github.com/Hana-ame/s3proxy) 组成四进程 / Core 3 容器零 Nginx 工作台（默认统一入口 `http://127.0.0.1:8787`）。历史变更见 [`changelog/`](changelog/)，系统架构见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，协作规范见 [`AGENTS.md`](AGENTS.md)。
+```bash
+VITE_BACKEND_WS_URL=/ws VITE_FORCE_BACKEND_PROXY=false VITE_ENABLE_WEBRTC_P2P=false npm run build
+```
+
+## 生态协同与文档
+
+- [`docs/PRODUCT_SCOPE.md`](docs/PRODUCT_SCOPE.md)：两个主打场景与实验功能边界
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)：目录结构、组件模型与数据流
+- [`docs/SCRIPT_API_GUIDE.md`](docs/SCRIPT_API_GUIDE.md)：统一脚本 API 与 `/fn`
+- [`docs/BACKEND_AND_SECURITY.md`](docs/BACKEND_AND_SECURITY.md)：后端接口与安全默认值
+- 历史变更见 [`changelog/`](changelog/)，协作规范见 [`AGENTS.md`](AGENTS.md)

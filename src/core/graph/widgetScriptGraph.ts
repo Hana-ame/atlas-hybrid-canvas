@@ -8,6 +8,7 @@ import { computeSemanticPropagation } from './semanticFlow';
 export { computeSemanticPropagation };
 import type { EdgeSnapshot, PeerWidgetSnapshot } from '../scriptSandbox';
 import type { BlueprintEdge, EffectiveBlueprintNode, LocalOverlayState } from '../types';
+import { contentsToPlainText, resolveNodeContents } from '../nodeContents';
 
 export function buildPeerWidgetSnapshots(
   sourceNodes: Record<string, EffectiveBlueprintNode>,
@@ -20,7 +21,7 @@ export function buildPeerWidgetSnapshots(
       id: n.id,
       title: ov?.title ?? n.title,
       label: ov?.label ?? ov?.title ?? n.title,
-      body: ov?.body ?? n.body ?? '',
+      body: ov?.body ?? (n.body || contentsToPlainText(resolveNodeContents(n))),
       x: ov?.x ?? n.x,
       y: ov?.y ?? n.y,
       width: ov?.width ?? n.width,

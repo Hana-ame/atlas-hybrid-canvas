@@ -53,9 +53,9 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     label: '文字',
     category: 'basic',
     createDefault: () => ({ type: 'text', text: '新内容' }),
-    summarize: (b) => String(b.text ?? '').trim().slice(0, 24) || '空文本',
+    summarize: (b) => String(b.text ?? '').trim().slice(0, 24) || '空内容',
     fields: [
-      { key: 'text', label: '文本内容', control: 'textarea', rows: 3, placeholder: '输入内容，支持 {{var}} 模板' },
+      { key: 'text', label: '内容', control: 'textarea', rows: 3, placeholder: '输入内容，支持 {{var}} 模板' },
       {
         key: 'align',
         label: '对齐方式',
@@ -149,7 +149,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     }),
     summarize: (b) => String(b.label || b.bind || '拖动条'),
     fields: [
-      { key: 'label', label: '标签', control: 'text', placeholder: '例如 温度 / 权重' },
+      { key: 'label', label: '名称', control: 'text', placeholder: '例如 温度 / 权重' },
       { key: 'bind', label: '绑定变量名', control: 'text', placeholder: '例如 limit' },
       { key: 'min', label: '最小值', control: 'number', step: 1 },
       { key: 'max', label: '最大值', control: 'number', step: 1 },
@@ -175,7 +175,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     }),
     summarize: (b) => String(b.label || `${b.bindX ?? 'x'}, ${b.bindY ?? 'y'}`),
     fields: [
-      { key: 'label', label: '面板标题', control: 'text' },
+      { key: 'label', label: '面板名称', control: 'text' },
       { key: 'bindX', label: 'X 绑定变量', control: 'text' },
       { key: 'bindY', label: 'Y 绑定变量', control: 'text' },
       { key: 'minX', label: 'X 最小值', control: 'number' },
@@ -199,7 +199,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     }),
     summarize: (b) => String(b.label || b.bind || '图像按钮'),
     fields: [
-      { key: 'label', label: '按钮标签', control: 'text' },
+      { key: 'label', label: '按钮名称', control: 'text' },
       { key: 'bind', label: '绑定变量名', control: 'text' },
       { key: 'toggle', label: '切换开关模式', control: 'boolean' },
       { key: 'offImage', label: '关闭态图片 URL', control: 'text', placeholder: 'https://...' },
@@ -224,7 +224,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     }),
     summarize: (b) => `${String(b.label || '定时触发')} (${b.intervalSec ?? 15}s)`,
     fields: [
-      { key: 'label', label: '标签', control: 'text', placeholder: '定时触发器' },
+      { key: 'label', label: '名称', control: 'text', placeholder: '定时触发器' },
       { key: 'intervalSec', label: '间隔（秒）', control: 'number', min: 1, max: 86400, step: 1 },
       { key: 'enabled', label: '默认开启定时', control: 'boolean' },
       { key: 'bindTick', label: '计数变量名', control: 'text', placeholder: 'tick' },
@@ -349,7 +349,7 @@ export const BUILTIN_BLOCK_EDITOR_METAS: readonly ContentBlockEditorMeta[] = [
     }),
     summarize: (b) => String(b.title || b.pluginId || '扩展控件').slice(0, 24),
     fields: [
-      { key: 'title', label: '显示标题', control: 'text' },
+      { key: 'title', label: '显示名称', control: 'text' },
       { key: 'pluginId', label: '插件 ID', control: 'text' },
       { key: 'entryUrl', label: 'ESM 入口地址', control: 'text', placeholder: 'https://...' },
       { key: 'baseUrl', label: '接口前缀', control: 'text' },

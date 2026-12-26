@@ -86,12 +86,12 @@ export function EdgeInspectorPanel({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3 text-xs">
         {/* 标签 */}
         <div>
-          <label className="mb-1 block font-semibold text-slate-700">连线标签 (Label)</label>
+          <label className="mb-1 block font-semibold text-slate-700">连线名称</label>
           <input
             type="text"
             value={edge.label ?? ''}
             onChange={(e) => onUpdateEdge(edge.id, { label: e.target.value })}
-            placeholder="输入连线标签（留空则隐藏）"
+            placeholder="输入连线名称（留空则隐藏）"
             className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-600"
           />
         </div>

@@ -37,10 +37,10 @@ export type CanvasJsMode = 'worker' | 'unrestricted';
 
 /**
  * 解析画布 JS 执行模式：
- * - `unrestricted`（默认）：信任全部自定义 JS，主线程直跑，无沙箱/词法/信任弹窗限制。
- * - `worker`：原生 Web Worker（多线程、无隔离、不剥离 API）。
- *   [AUDIT-NOTE / INTENTIONAL DESIGN] 所有自定义 JS 均受信任并全权限执行（`unrestricted` 默认，
- *   `worker` 为可选多线程通道），不再启用零源 iframe 沙箱或词法拦截。
+ * - `worker`（默认）：静态页（如 GitHub Pages）回退到隔离 Web Worker，不接触主线程 DOM/全局；
+ * - `unrestricted`：仅当部署方显式开启（VITE_ATLAS_CANVAS_JS_MODE=unrestricted 或
+ *   VITE_ATLAS_CANVAS_JS_UNRESTRICTED=true）时才信任全部自定义 JS 在主线程直跑。
+ * 有后端时统一脚本一律走后端 /fn，不经过这里的本地执行器。
  */
 export function parseCanvasJsMode(
   rawMode: string | undefined,
@@ -51,10 +51,10 @@ export function parseCanvasJsMode(
     return 'unrestricted';
   }
   const norm = String(rawMode ?? '').trim().toLowerCase();
-  if (norm === 'worker') {
-    return 'worker';
+  if (norm === 'unrestricted') {
+    return 'unrestricted';
   }
-  return 'unrestricted';
+  return 'worker';
 }
 
 let runtimeCanvasJsModeOverride: CanvasJsMode | null = null;

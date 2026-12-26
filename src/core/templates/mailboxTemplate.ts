@@ -105,15 +105,7 @@ on('sendHubBtn', () => {
   log('集线器已合并并发送邮件:', fromIdentity, '->', to.join(',') || '*');
 });
 
-vars.contents = [
-  { type: 'text', text: '邮件拼装集线器 · 文本 + 身份 + to/cc → Mailbox', bold: true, color: '#2563EB' },
-  [
-    { type: 'input', id: 'fromBox', bind: 'draftFrom', placeholder: '身份 (from)' },
-    { type: 'input', id: 'toCcBox', bind: 'draftToCc', placeholder: 'to:bob; cc:reviewer' },
-  ],
-  { type: 'textarea', id: 'textBox', bind: 'draftText', placeholder: '输入文本（或由上游三个输入框分别接入 in-1/in-2/in-3）…', width: 356, height: 84 },
-  [{ type: 'button', id: 'sendHubBtn', label: '合并并推入 Mailbox', variant: 'primary', disabled: !bodyText }],
-];`;
+vars.mailHubSendBtn = { disabled: !bodyText };`;
 
 export const MAILBOX_SCRIPT = String.raw`const inCh = (vars.input || [])[0];
 const incoming =
@@ -130,18 +122,7 @@ const out = (vars.output || [])[0];
 if (out) {
   out.msg = mailsJson;
   out.tag = '库:' + String(vars.boxId || 'default') + ' (' + Number(vars.mailCount || 0) + ')';
-}
-
-vars.contents = [
-  {
-    type: 'mailbox',
-    id: 'mb-main',
-    bindBox: 'boxId',
-    bindIncoming: 'mailIn',
-    bindOutput: 'out-1',
-    pollIntervalMs: 2500,
-  },
-];`;
+}`;
 
 export const MAIL_FILTER_SCRIPT = String.raw`const readChannelOrVar = (portName, portId, fallbackKey) => {
   const ch = (vars.input || []).find((e) => e.name === portName || e.port === portId);
@@ -259,14 +240,12 @@ if (out) {
   out.color = matched.length > 0 ? '#0F766E' : '#64748B';
 }
 
-vars.contents = [
-  { type: 'text', text: '邮件筛选器 · 命中 ' + matched.length + ' / ' + mails.length + ' 封', bold: true, color: '#0F766E' },
-  { type: 'input', id: 'ruleIn', bind: 'filterRule', placeholder: '规则如: to=bob | cc=bob | from=alice | keyword=PR' },
-  { type: 'text', text: outText ? outText.slice(0, 320) : '暂无命中邮件（out 输出纯文本 text 给下游 Agent/拼接器）', fontSize: 11, color: '#475569' },
-];`;
+vars.mailFilterSummary = { text: '邮件筛选器 · 命中 ' + matched.length + ' / ' + mails.length + ' 封' };
+vars.mailFilterPreview = { text: outText ? outText.slice(0, 320) : '暂无命中邮件（out 输出纯文本 text 给下游 Agent/拼接器）' };`;
 
 export const MAIL_HUB_TEMPLATE: BlueprintTemplate = {
   id: 'tpl-mail-hub',
+  experimental: true,
   name: '邮件拼装集线器 (Mail Hub)',
   group: '其他',
   color: '#2563EB',
@@ -293,6 +272,16 @@ export const MAIL_HUB_TEMPLATE: BlueprintTemplate = {
       draftSubject: '',
       draftText: '',
       lastPushedSig: '',
+      mailHubSendBtn: {},
+      contents: [
+        { type: 'text', id: 'mail-hub-title', text: '邮件拼装集线器 · 内容 + 身份 + to/cc → Mailbox', bold: true, color: '#2563EB' },
+        [
+          { type: 'input', id: 'fromBox', bind: 'draftFrom', placeholder: '发件身份 (from)' },
+          { type: 'input', id: 'toCcBox', bind: 'draftToCc', placeholder: 'to:bob; cc:reviewer' },
+        ],
+        { type: 'textarea', id: 'textBox', bind: 'draftText', placeholder: '输入内容（或由上游三个输入框分别接入 in-1/in-2/in-3）…', width: 356, height: 84 },
+        [{ type: 'button', id: 'sendHubBtn', name: 'mailHubSendBtn', label: '合并并推入 Mailbox', variant: 'primary', disabled: true }],
+      ],
     },
     script: MAIL_HUB_SCRIPT,
   },
@@ -300,6 +289,7 @@ export const MAIL_HUB_TEMPLATE: BlueprintTemplate = {
 
 export const MAILBOX_TEMPLATE: BlueprintTemplate = {
   id: 'tpl-mailbox',
+  experimental: true,
   name: 'Mailbox 共享邮件库',
   group: '核心',
   color: '#2563EB',
@@ -345,6 +335,7 @@ export const MAILBOX_TEMPLATE: BlueprintTemplate = {
 
 export const MAIL_FILTER_TEMPLATE: BlueprintTemplate = {
   id: 'tpl-mail-filter',
+  experimental: true,
   name: '邮件筛选器 (Mail Filter)',
   group: '其他',
   color: '#0F766E',
@@ -367,6 +358,13 @@ export const MAIL_FILTER_TEMPLATE: BlueprintTemplate = {
       filterRule: 'for=bob',
       matchedCount: 0,
       text: '',
+      mailFilterSummary: {},
+      mailFilterPreview: {},
+      contents: [
+        { type: 'text', id: 'mail-filter-summary', name: 'mailFilterSummary', text: '邮件筛选器 · 命中 0 / 0 封', bold: true, color: '#0F766E' },
+        { type: 'input', id: 'ruleIn', bind: 'filterRule', placeholder: '规则如: to=bob | cc=bob | from=alice | keyword=PR' },
+        { type: 'text', id: 'mail-filter-preview', name: 'mailFilterPreview', text: '暂无命中邮件（out 输出纯文本给下游 Agent/拼接器）', fontSize: 11, color: '#475569' },
+      ],
     },
     script: MAIL_FILTER_SCRIPT,
   },

@@ -14,6 +14,7 @@ import { getClientAuthCapabilities } from '../../core/runtime/runtimeConfig';
 import { runUnifiedScript } from '../../core/runtime/backendScriptClient';
 import { evaluateZoneAccess } from '../../core/graph/zonePermissions';
 import { canDeliverMessageToCard } from '../../core/graph/messageScope';
+import { hasDeclaredContents, resolveNodeContents } from '../../core/nodeContents';
 import {
   type BlueprintEdge,
   type BlueprintNode,
@@ -40,6 +41,14 @@ function findDeclaredButtonBlock(rawContents: unknown, buttonId: string): Record
     }
   }
   return null;
+}
+
+/** 声明式组件是唯一真相：已声明 defaultVars.contents 的节点，脚本返回的 contents 不再落盘覆盖。 */
+function stripRuntimeContentsIfDeclared(entity: EffectiveBlueprintNode, vars: Record<string, unknown>): Record<string, unknown> {
+  if (!hasDeclaredContents(entity) || !('contents' in vars)) return vars;
+  const next = { ...vars };
+  delete next.contents;
+  return next;
 }
 
 export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
@@ -156,6 +165,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
           res.logs.map((m) => ({ level: 'log' as const, message: m }))
         );
       }
+      const updatedVars = stripRuntimeContentsIfDeclared(entity, res.updatedVars);
 
       // 1) 更新自身 runtimeVars、画板背景注释覆盖与边通道寄存器（edgeRuntime）
       // 同步刷新 overlayRef.current：同一事件循环里紧随其后的读取（如 submit 后的下游 autoRun）必须拿到最新 vars，
@@ -164,7 +174,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         ...overlayRef.current,
         runtimeVars: {
           ...overlayRef.current.runtimeVars,
-          [nodeId]: res.updatedVars,
+          [nodeId]: updatedVars,
         },
       };
       setOverlay((prev) => {
@@ -196,7 +206,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
           ...prev,
           runtimeVars: {
             ...prev.runtimeVars,
-            [nodeId]: res.updatedVars,
+            [nodeId]: updatedVars,
           },
           annotationOverrides: nextAnnOverrides,
           edgeRuntime: nextEdgeRuntime,
@@ -344,7 +354,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         });
       }
 
-      const touchedLayout = ['x', 'y', 'pos', 'width', 'height'].some((k) => k in res.updatedVars);
+      const touchedLayout = ['x', 'y', 'pos', 'width', 'height'].some((k) => k in updatedVars);
       if (res.annotationOps.length > 0 || res.widgetOps.length > 0 || touchedLayout) {
         setChunkSyncTick((t) => t + 1);
       }
@@ -386,7 +396,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
 
       const nextPeerOverrides: Record<string, Partial<PeerWidgetSnapshot>> = {
         ...(peerOverrides ?? {}),
-        [nodeId]: { ...(peerOverrides?.[nodeId] ?? {}), vars: res.updatedVars },
+        [nodeId]: { ...(peerOverrides?.[nodeId] ?? {}), vars: updatedVars },
       };
 
       // 3) 处理跨控件 emit / broadcast / emitDownstream 事件投递（扇出目标通过 Promise.all 并发同时驱动）
@@ -459,7 +469,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
 
       // 3.5) 语义端口数据驱动传播：出口同名变量 -> edge.name -> 下游入口同名变量（支持 Fan-Out / Fan-In 与多跳）
       const semanticDownstreamIds = new Set<string>();
-      const semProp = computeSemanticPropagation(nodeId, res.updatedVars, effectiveNodesRef.current, createdEdges);
+      const semProp = computeSemanticPropagation(nodeId, updatedVars, effectiveNodesRef.current, createdEdges);
       const changedEdgeNameIds = Object.keys(semProp.edgeNames).filter(
         (eid) => createdEdges[eid] && createdEdges[eid].name !== semProp.edgeNames[eid]
       );
@@ -558,12 +568,12 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     [buildEdgeSnapshots, buildPeerSnapshots, appendNodeLogs]
   );
 
-  // 初始化所有带 script 的控件：严格等待本地叠加层恢复完成后再首次渲染，避免恢复覆盖冲掉首帧 vars.contents
+  // 初始化所有带统一脚本的控件：严格等待本地叠加层恢复完成后再首次渲染，避免恢复覆盖冲掉首帧运行时变量
   useEffect(() => {
     if (!overlayHydrated) return;
     const preloadBox = threeRingBounds.domPreloadBounds;
     for (const node of Object.values(effectiveNodes)) {
-      if (!node.script || Array.isArray(node.effectiveVars?.contents) || renderedScriptsRef.current.has(node.id)) {
+      if (!node.script || renderedScriptsRef.current.has(node.id)) {
         continue;
       }
       const nodeBox = {
@@ -582,26 +592,37 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     async (nodeId: string, buttonId: string) => {
       const entity = effectiveNodesRef.current[nodeId];
       if (!entity) return;
-      const block =
-        findDeclaredButtonBlock(entity.effectiveVars?.contents, buttonId) ??
-        findDeclaredButtonBlock(entity.defaultVars?.contents, buttonId);
-      const code = typeof block?.code === 'string' ? block.code : '';
+      const block = findDeclaredButtonBlock(resolveNodeContents(entity), buttonId);
       const fnPath = typeof block?.fnPath === 'string' ? block.fnPath.trim() : '';
+      const proxyUrl = typeof block?.proxyUrl === 'string' ? block.proxyUrl.trim() : '';
       const label = typeof block?.label === 'string' && block.label ? block.label : buttonId;
       const variant = block?.variant as WidgetButtonSpec['variant'];
-      // 1) 声明式按钮：配置了 /fn 路径或内联 code 时走 /fn 执行链路
-      if (code.trim() || fnPath) {
+      // 1) 声明式按钮直连 /fn
+      if (fnPath) {
         await handleRunButton(nodeId, {
           id: buttonId,
           label,
           variant,
           actionType: 'script',
-          code,
-          fnPath: fnPath || undefined,
+          fnPath,
         });
         return;
       }
-      // 2) 旧版节点脚本：按钮没有 /fn/code 时，点击应触发节点脚本里的 on(buttonId) 回调
+      // 2) 旧版 proxy_http 按钮归一化后的兼容动作
+      if (proxyUrl) {
+        await handleRunButton(nodeId, {
+          id: buttonId,
+          label,
+          variant,
+          actionType: 'proxy_http',
+          proxyUrl,
+          proxyMethod: block?.proxyMethod === 'POST' ? 'POST' : 'GET',
+          proxyBody: typeof block?.proxyBody === 'string' ? block.proxyBody : undefined,
+          useProxy: block?.useProxy !== false,
+        });
+        return;
+      }
+      // 3) 按钮没有单独 /fn 时，统一交给节点脚本的 on(buttonId) 处理
       if (entity.script) {
         const key = `${nodeId}:script:${buttonId}`;
         setBusyButtonKey(key);
@@ -610,16 +631,7 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         } finally {
           setBusyButtonKey(null);
         }
-        return;
       }
-      // 3) 旧数据里尚未配置动作的声明按钮：按旧版默认按钮行为记录点击时间，避免点击后毫无反馈
-      await handleRunButton(nodeId, {
-        id: buttonId,
-        label,
-        variant,
-        actionType: 'script',
-        code: 'vars.clickedAt = lib.now();',
-      });
     },
     [executeUnifiedWidgetScript, handleRunButton]
   );
@@ -637,14 +649,33 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
     handleResetNodeLocal,
   } = useWidgetLiveInteractions(ctx, executeUnifiedWidgetScript, triggerDownstreamAutoRunButtons, triggerAutoRunButtonsForNode);
 
+  const handlePatchContents = useCallback(
+    (nodeId: string, nextContents: import('../../core/types').ContentFlowItem[]) => {
+      const cur = effectiveNodesRef.current[nodeId];
+      if (!cur) return;
+      pushHistory();
+      commitInteractiveNodePatches({
+        [nodeId]: {
+          defaultVars: {
+            ...(cur.defaultVars ?? {}),
+            contents: nextContents,
+          },
+        },
+      });
+      setChunkSyncTick((t) => t + 1);
+    },
+    [commitInteractiveNodePatches, effectiveNodesRef, pushHistory, setChunkSyncTick]
+  );
+
   const nodeActions = useMemo<CanvasNodeActions>(
     () => ({
       setVarsLive,
       commitVars,
       triggerClick: handleRunScriptClick,
       submitInput: handleScriptInputSubmit,
+      patchContents: handlePatchContents,
     }),
-    [setVarsLive, commitVars, handleRunScriptClick, handleScriptInputSubmit]
+    [setVarsLive, commitVars, handleRunScriptClick, handleScriptInputSubmit, handlePatchContents]
   );
 
   return { handleRunButton, nodeActions, handleToggleLock, handleToggleDataLock, handleRunScriptRefresh, handleResetNodeLocal, executeUnifiedWidgetScript, buildPeerSnapshots, buildEdgeSnapshots, commitInteractiveNodePatches };

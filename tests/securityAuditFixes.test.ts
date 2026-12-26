@@ -61,8 +61,10 @@ test('AUDIT-FIX-1: WS authorizeWsUpgrade rejects stateless atlas_session when me
   }
 });
 
-test('AUDIT-FIX-2: Default JS execution mode is unrestricted (custom JS trusted)', () => {
-  assert.equal(parseCanvasJsMode(undefined, undefined), 'unrestricted');
+test('AUDIT-FIX-2: static fallback defaults to isolated worker; unrestricted requires explicit opt-in', () => {
+  assert.equal(parseCanvasJsMode(undefined, undefined), 'worker');
+  assert.equal(parseCanvasJsMode('unrestricted', undefined), 'unrestricted');
+  assert.equal(parseCanvasJsMode('worker', 'true'), 'unrestricted');
 });
 
 test('AUDIT-FIX-3 & 4: WS state frame enforces Zone ACL and GET /api/history guard resolves query.room', () => {

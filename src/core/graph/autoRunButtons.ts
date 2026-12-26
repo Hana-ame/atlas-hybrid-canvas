@@ -5,23 +5,29 @@
 import type {
   BlueprintEdge,
   ContentButtonBlock,
-  ContentFlowItem,
   EffectiveBlueprintNode,
   WidgetButtonSpec,
 } from '../types';
 import { toFlowGrid } from '../editor/contentFlowOps';
+import { resolveNodeContents } from '../nodeContents';
+
+type AutoRunTargetNode = Pick<EffectiveBlueprintNode, 'effectiveVars' | 'defaultVars' | 'dataLocked'> &
+  Partial<Pick<EffectiveBlueprintNode, 'id' | 'body' | 'buttons' | 'script'>>;
 
 /** 收集卡片上启用了 autoRunOnChange 且配置了 fnPath 的按钮列表 */
 export function findAutoRunButtonsForNode(
-  targetNode: Pick<EffectiveBlueprintNode, 'effectiveVars' | 'defaultVars' | 'dataLocked'> | undefined
+  targetNode: AutoRunTargetNode | undefined
 ): WidgetButtonSpec[] {
   if (!targetNode || targetNode.dataLocked) return [];
 
-  const rawContents = Array.isArray(targetNode.effectiveVars?.contents)
-    ? (targetNode.effectiveVars.contents as ContentFlowItem[])
-    : Array.isArray(targetNode.defaultVars?.contents)
-      ? (targetNode.defaultVars.contents as ContentFlowItem[])
-      : [];
+  const rawContents = resolveNodeContents({
+    id: targetNode.id ?? 'node',
+    body: targetNode.body ?? '',
+    buttons: targetNode.buttons,
+    script: targetNode.script,
+    defaultVars: targetNode.defaultVars,
+    effectiveVars: targetNode.effectiveVars,
+  });
 
   if (rawContents.length === 0) return [];
 
@@ -50,7 +56,7 @@ export function findAutoRunButtonsForNode(
 
 /** 收集目标卡片上启用了 autoRunOnChange 的按钮列表（存在入站连线时触发） */
 export function findAutoRunButtonsForIncomingEdges(
-  targetNode: Pick<EffectiveBlueprintNode, 'effectiveVars' | 'defaultVars' | 'dataLocked'> | undefined,
+  targetNode: AutoRunTargetNode | undefined,
   incomingEdges: readonly BlueprintEdge[]
 ): WidgetButtonSpec[] {
   if (!targetNode || targetNode.dataLocked || incomingEdges.length === 0) return [];

@@ -1,6 +1,9 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Globe, Loader2, Play } from 'lucide-react';
 import type { ContentLeafBlock } from '../../../core/types';
+import { parseTaskLine, toggleTaskLine } from '../../../core/taskList';
+import { resolveNodeContents, replaceFlowBlockById } from '../../../core/nodeContents';
+import { formatTextBlock } from '../../../core/textBlockBinding';
 import { VARIANT_CLASSES, resolveNodeActions, type BlockRenderer } from '../../blocks/blockContext';
 
 type InputLeafBlock = Extract<ContentLeafBlock, { type: 'input' | 'textarea' }>;
@@ -205,28 +208,106 @@ const renderInputBlock: BlockRenderer<InputLeafBlock> = (block, ctx) => {
 export const BASIC_BLOCK_RENDERERS: {
   [K in 'text' | 'button' | 'input' | 'textarea']: BlockRenderer<Extract<ContentLeafBlock, { type: K }>>;
 } = {
-  text: (block, { idx, inRow }) => {
+  text: (block, ctx) => {
+    const { entity, idx, inRow } = ctx;
+    const actions = resolveNodeActions(ctx);
     const isBox = Boolean(block.box);
     const isMono = Boolean(block.mono) || isBox;
     const baseTextColor = !block.color ? 'text-slate-700 dark:text-slate-200' : '';
     const boxCls = isBox
       ? 'nodrag nopan nowheel cursor-text select-text rounded-md border border-slate-200 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-950/90 px-2.5 py-1.5 overflow-x-auto whitespace-pre'
       : 'select-none whitespace-pre-wrap break-words';
+    const displayText = formatTextBlock(block, entity.effectiveVars);
+    const taskLines = displayText.split('\n').map((line) => parseTaskLine(line));
+    const hasTasks = taskLines.some(Boolean);
+    const canToggleTasks =
+      hasTasks &&
+      Boolean(block.id) &&
+      !block.bind &&
+      !String(block.text ?? '').includes('{{');
+    const handleToggleTask = (lineIndex: number) => {
+      if (!canToggleTasks || !block.id) return;
+      const items = resolveNodeContents(entity);
+      const next = replaceFlowBlockById(items, block.id, (cur) => {
+        if (cur.type !== 'text') return cur;
+        return { ...cur, text: toggleTaskLine(displayText, lineIndex) };
+      });
+      if (next !== items) actions.patchContents(entity.id, next);
+    };
+    const textStyle = {
+      textAlign: block.align ?? 'left' as const,
+      ...(block.color ? { color: block.color } : {}),
+      fontSize: block.fontSize ?? (isBox ? 10.5 : 12),
+      fontWeight: block.bold ? 700 : 400,
+      lineHeight: isBox ? 1.55 : 1.45,
+    };
     return (
       <div
         key={`txt-${idx}`}
         onMouseDown={isBox ? (e) => e.stopPropagation() : undefined}
         onPointerDown={isBox ? (e) => e.stopPropagation() : undefined}
         className={`${boxCls} ${isMono ? 'font-mono' : ''} ${baseTextColor} ${inRow ? 'min-w-0 flex-1' : 'w-full'}`}
-        style={{
-          textAlign: block.align ?? 'left',
-          ...(block.color ? { color: block.color } : {}),
-          fontSize: block.fontSize ?? (isBox ? 10.5 : 12),
-          fontWeight: block.bold ? 700 : 400,
-          lineHeight: isBox ? 1.55 : 1.45,
-        }}
+        style={textStyle}
       >
-        {block.text}
+        {hasTasks ? (
+          <div className="flex flex-col gap-0.5">
+            {displayText.split('\n').map((line, lineIdx) => {
+              const task = taskLines[lineIdx];
+              if (!task) {
+                return (
+                  <div key={`line-${lineIdx}`} className="min-h-[1.25em] whitespace-pre-wrap break-words">
+                    {line || '\u00A0'}
+                  </div>
+                );
+              }
+              const rowInteractive = canToggleTasks;
+              return (
+                <div
+                  key={`line-${lineIdx}`}
+                  role={rowInteractive ? 'checkbox' : undefined}
+                  aria-checked={rowInteractive ? task.checked : undefined}
+                  tabIndex={rowInteractive ? 0 : undefined}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleTask(lineIdx);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!rowInteractive) return;
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleToggleTask(lineIdx);
+                    }
+                  }}
+                  className={`nodrag nopan flex items-start gap-2 rounded px-1 py-0.5 transition-colors ${
+                    rowInteractive ? 'cursor-pointer hover:bg-slate-100/90 dark:hover:bg-slate-800/70' : ''
+                  }`}
+                  style={{ paddingLeft: task.indent.length * 6 + 4 }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                      task.checked
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-400 bg-white text-transparent hover:border-blue-500'
+                    }`}
+                  >
+                    <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="2.2 6.2 4.8 8.8 9.8 3.2" />
+                    </svg>
+                  </span>
+                  <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${task.checked ? 'text-slate-400 line-through' : ''}`}>
+                    {task.label || '\u00A0'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          displayText
+        )}
       </div>
     );
   },

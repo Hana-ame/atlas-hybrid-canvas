@@ -38,7 +38,6 @@ function nodeFromBuiltinTemplate(
     inputPorts: p.inputPorts ? p.inputPorts.map((port) => ({ ...port })) : undefined,
     outputPorts: p.outputPorts ? p.outputPorts.map((port) => ({ ...port })) : undefined,
     defaultVars: { ...p.defaultVars, ...(defaultVarsPatch ?? {}) },
-    buttons: p.buttons ? p.buttons.map((b) => ({ ...b })) : undefined,
     rev: 1,
     cid: 'server-base',
     ...restOverrides,
@@ -59,18 +58,22 @@ export function createSeedNodes(): Record<string, BlueprintNode> {
       color: '#10B981',
       inputPorts: [],
       outputPorts: [{ id: 'out-1', label: '出口1' }],
-      defaultVars: { '出口1': 1 },
+      defaultVars: {
+        '出口1': 1,
+        semSourceText: {},
+        contents: [
+          { type: 'text', id: 'sem-source-text', name: 'semSourceText', text: 'set 出口1 = 1 → edge.name="1"', mono: true, box: true },
+          [
+            { type: 'button', id: 'dec', label: '-1', variant: 'secondary' },
+            { type: 'button', id: 'inc', label: '出口1 +1', variant: 'primary' },
+          ],
+        ],
+      },
       script: `
 on('inc', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) + 1); });
 on('dec', () => { vars['出口1'] = (Number(vars['出口1'] ?? 0) - 1); });
 const cur = Number(vars['出口1'] ?? 1);
-vars.contents = [
-  { type: 'text', text: 'set 出口1 = ' + cur + ' → edge.name="' + cur + '"', mono: true, box: true },
-  [
-    { type: 'button', id: 'dec', label: '-1', variant: 'secondary' },
-    { type: 'button', id: 'inc', label: '出口1 +1', variant: 'primary' }
-  ]
-];
+vars.semSourceText = { text: 'set 出口1 = ' + cur + ' → edge.name="' + cur + '"' };
 `.trim(),
       rev: 1,
       cid: 'seed',
@@ -91,7 +94,18 @@ vars.contents = [
         { id: 'out-2', label: '出口2' },
         { id: 'out-3', label: '出口3' },
       ],
-      defaultVars: { '入口1': 1, '出口1': 1, '出口2': 2, '出口3': 10 },
+      defaultVars: {
+        '入口1': 1,
+        '出口1': 1,
+        '出口2': 2,
+        '出口3': 10,
+        fanoutHead: {},
+        fanoutDetail: {},
+        contents: [
+          { type: 'text', id: 'sem-fanout-head', name: 'fanoutHead', text: '入口1 = 1（拖出连线可悬空）', mono: true, box: true },
+          { type: 'text', id: 'sem-fanout-detail', name: 'fanoutDetail', text: '出1=1 · 出2(×2)=2 · 出3(×10)=10', fontSize: 11, mono: true },
+        ],
+      },
       script: `
 const raw = vars['入口1'];
 const hasVal = raw !== null && raw !== undefined && raw !== '';
@@ -103,10 +117,8 @@ const o3 = isNum ? num * 10 : o1;
 vars['出口1'] = (o1);
 vars['出口2'] = (o2);
 vars['出口3'] = (o3);
-vars.contents = [
-  { type: 'text', text: hasVal ? ('入口1 = ' + raw + '（拖出连线可悬空）') : '入口1 已悬空（不参与计算）', mono: true, box: true },
-  { type: 'text', text: '出1=' + (o1 ?? '—') + ' · 出2(×2)=' + (o2 ?? '—') + ' · 出3(×10)=' + (o3 ?? '—'), fontSize: 11, mono: true }
-];
+vars.fanoutHead = { text: hasVal ? ('入口1 = ' + raw + '（拖出连线可悬空）') : '入口1 已悬空（不参与计算）' };
+vars.fanoutDetail = { text: '出1=' + (o1 ?? '—') + ' · 出2(×2)=' + (o2 ?? '—') + ' · 出3(×10)=' + (o3 ?? '—') };
 `.trim(),
       rev: 1,
       cid: 'seed',
@@ -127,7 +139,25 @@ vars.contents = [
         { id: 'in-3', label: '入口3' },
       ],
       outputPorts: [{ id: 'out-1', label: '汇总' }],
-      defaultVars: { mode: 'sum', '入口1': 1, '入口2': 2, '入口3': 10, '汇总': 13 },
+      defaultVars: {
+        mode: 'sum',
+        '入口1': 1,
+        '入口2': 2,
+        '入口3': 10,
+        '汇总': 13,
+        faninStatus: {},
+        faninSumBtn: {},
+        faninAvgBtn: {},
+        faninListBtn: {},
+        contents: [
+          { type: 'text', id: 'sem-fanin-status', name: 'faninStatus', text: '有效 3 路 [1, 2, 10] → 汇总=13', mono: true, box: true },
+          [
+            { type: 'button', id: 'm_sum', name: 'faninSumBtn', label: '求和', variant: 'primary' },
+            { type: 'button', id: 'm_avg', name: 'faninAvgBtn', label: '均值', variant: 'secondary' },
+            { type: 'button', id: 'm_list', name: 'faninListBtn', label: '拼接', variant: 'secondary' },
+          ],
+        ],
+      },
       script: `
 on('m_sum', () => { vars.mode = ('sum'); });
 on('m_avg', () => { vars.mode = ('avg'); });
@@ -148,14 +178,10 @@ if (mode === 'avg') outVal = nums.length ? Number((nums.reduce((a, b) => a + b, 
 else if (mode === 'list') outVal = vals.length ? vals.join(',') : '空';
 else outVal = nums.reduce((a, b) => a + b, 0);
 vars['汇总'] = (outVal);
-vars.contents = [
-  { type: 'text', text: '有效 ' + vals.length + ' 路 [' + (vals.join(', ') || '无') + '] → 汇总=' + outVal, mono: true, box: true },
-  [
-    { type: 'button', id: 'm_sum', label: '求和', variant: mode === 'sum' ? 'primary' : 'secondary' },
-    { type: 'button', id: 'm_avg', label: '均值', variant: mode === 'avg' ? 'primary' : 'secondary' },
-    { type: 'button', id: 'm_list', label: '拼接', variant: mode === 'list' ? 'primary' : 'secondary' }
-  ]
-];
+vars.faninStatus = { text: '有效 ' + vals.length + ' 路 [' + (vals.join(', ') || '无') + '] → 汇总=' + outVal };
+vars.faninSumBtn = { variant: mode === 'sum' ? 'primary' : 'secondary' };
+vars.faninAvgBtn = { variant: mode === 'avg' ? 'primary' : 'secondary' };
+vars.faninListBtn = { variant: mode === 'list' ? 'primary' : 'secondary' };
 `.trim(),
       rev: 1,
       cid: 'seed',
@@ -167,43 +193,38 @@ vars.contents = [
       width: 300,
       height: 190,
       title: '核心架构枢纽（Chunk 0,0）',
-      body: '点下方按钮即可运行本地动作；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。',
+      body: '',
       category: 'CORE',
       color: '#1D4ED8',
       outputPorts: [
         { id: 'out-1', label: '引用设定' },
         { id: 'out-2', label: '跨 Chunk 联动' },
       ],
-      defaultVars: { visits: 1, stage: 'alpha' },
-      buttons: [
-        {
-          id: 'btn-inc',
-          label: '本地计数 +1',
-          variant: 'primary',
-          actionType: 'script',
-          code: `lib.inc('visits', 1);
-vars.lastRun = lib.now();
-log('本地计数已更新为', vars.visits);`,
-        },
-        {
-          id: 'btn-bg-cycle',
-          label: '切换 ZONE A 背景色',
-          variant: 'success',
-          actionType: 'script',
-          code: `const colors = ['#DBEAFE', '#CCFBF1', '#FEF3C7', '#FCE7F3', '#EDE9FE'];
-const idx = (lib.inc('bgIdx', 1) - 1) % colors.length;
-canvas.setAnnotationBg('ann-zone-0', colors[idx], 0.9);
-log('已切换 ZONE A 背景色块为', colors[idx]);`,
-        },
-        {
-          id: 'btn-proxy',
-          label: '经服务端代理测试 GET',
-          variant: 'secondary',
-          actionType: 'proxy_http',
-          proxyUrl: 'https://httpbin.org/get?source=atlas-hybrid',
-          proxyMethod: 'GET',
-        },
-      ],
+      defaultVars: {
+        visits: 1,
+        stage: 'alpha',
+        contents: [
+          { type: 'text', id: 'world-hub-intro', text: '点下方按钮即可运行本地动作；产生的 vars 只存在你的本地叠加层，不会污染后端默认值。' },
+          [
+            { type: 'button', id: 'btn-inc', label: '本地计数 +1', variant: 'primary' },
+            { type: 'button', id: 'btn-bg-cycle', label: '切换 ZONE A 背景色', variant: 'success' },
+            { type: 'button', id: 'btn-proxy', label: '经服务端代理测试 GET', variant: 'secondary', proxyUrl: 'https://httpbin.org/get?source=atlas-hybrid', proxyMethod: 'GET' },
+          ],
+        ],
+      },
+      script: `
+on('btn-inc', () => {
+  lib.inc('visits', 1);
+  vars.lastRun = lib.now();
+  log('本地计数已更新为', vars.visits);
+});
+on('btn-bg-cycle', () => {
+  const colors = ['#DBEAFE', '#CCFBF1', '#FEF3C7', '#FCE7F3', '#EDE9FE'];
+  const idx = (lib.inc('bgIdx', 1) - 1) % colors.length;
+  canvas.setAnnotationBg('ann-zone-0', colors[idx], 0.9);
+  log('已切换 ZONE A 背景色块为', colors[idx]);
+});
+`.trim(),
       rev: 1,
       cid: 'server-base',
     },
@@ -214,21 +235,24 @@ log('已切换 ZONE A 背景色块为', colors[idx]);`,
       width: 280,
       height: 175,
       title: '世界观设定模块（Chunk 1,0）',
-      body: '在近景下这是完整的 React DOM 节点；把滚轮缩远到 32% 以下，会自动无缝切给底层 512×512 离屏瓦片绘制。',
+      body: '',
       category: 'LORE',
       color: '#0F766E',
       inputPorts: [{ id: 'in-1', label: '输入' }],
-      defaultVars: { chapters: 12, status: 'reviewing' },
-      buttons: [
-        {
-          id: 'btn-approve',
-          label: '本地标记审阅通过',
-          variant: 'success',
-          actionType: 'script',
-          code: `vars.status = 'approved';
-vars.checkedAt = lib.now();`,
-        },
-      ],
+      defaultVars: {
+        chapters: 12,
+        status: 'reviewing',
+        contents: [
+          { type: 'text', id: 'lore-intro', text: '在近景下这是完整的 React DOM 节点；把滚轮缩远到 32% 以下，会自动无缝切给底层 512×512 离屏瓦片绘制。' },
+          { type: 'button', id: 'btn-approve', label: '本地标记审阅通过', variant: 'success' },
+        ],
+      },
+      script: `
+on('btn-approve', () => {
+  vars.status = 'approved';
+  vars.checkedAt = lib.now();
+});
+`.trim(),
       rev: 1,
       cid: 'server-base',
     },
@@ -239,20 +263,22 @@ vars.checkedAt = lib.now();`,
       width: 290,
       height: 170,
       title: '跨分区节点（Chunk 0,1）',
-      body: '拖拽修改位置或文字只会写入你的个人本地补丁；点击顶栏「重置本地状态」可随时恢复后端默认蓝图。',
+      body: '',
       category: 'OPS',
       color: '#B45309',
       inputPorts: [{ id: 'in-1', label: '输入' }],
-      defaultVars: { load: 0.42 },
-      buttons: [
-        {
-          id: 'btn-spike',
-          label: '模拟负载 +0.1',
-          variant: 'danger',
-          actionType: 'script',
-          code: `lib.inc('load', 0.1);`,
-        },
-      ],
+      defaultVars: {
+        load: 0.42,
+        contents: [
+          { type: 'text', id: 'ops-intro', text: '拖拽修改位置或文字只会写入你的个人本地补丁；点击顶栏「重置本地状态」可随时恢复后端默认蓝图。' },
+          { type: 'button', id: 'btn-spike', label: '模拟负载 +0.1', variant: 'danger' },
+        ],
+      },
+      script: `
+on('btn-spike', () => {
+  lib.inc('load', 0.1);
+});
+`.trim(),
       rev: 1,
       cid: 'server-base',
     },
@@ -263,12 +289,20 @@ vars.checkedAt = lib.now();`,
       width: 310,
       height: 185,
       title: '① 上游数据源：任务清单',
-      body: '- [x] 连接上下游端口\n- [ ] 勾选任意待办测试实时同步\n- [ ] 在右侧面板编辑正文可新增 - [] 待办行\n- [ ] 选中连线按 Delete 测试断开',
+      body: '',
       category: '数据流',
       color: '#0284C7',
       inputPorts: [],
       outputPorts: [{ id: 'out-1', label: '正文输出' }],
-      defaultVars: {},
+      defaultVars: {
+        contents: [
+          {
+            type: 'text',
+            id: 'body-demo-flow-checklist',
+            text: '- [x] 连接上下游端口\n- [ ] 勾选任意待办测试实时同步\n- [ ] 在右侧面板编辑正文可新增 - [] 待办行\n- [ ] 选中连线按 Delete 测试断开',
+          },
+        ],
+      },
       rev: 1,
       cid: 'server-base',
     },
@@ -284,17 +318,24 @@ vars.checkedAt = lib.now();`,
       color: '#7C3AED',
       inputPorts: [],
       outputPorts: [{ id: 'out-1', label: '数值与事件输出' }],
-      defaultVars: { score: 40, lastPush: '' },
+      defaultVars: {
+        score: 40,
+        lastPush: '',
+        flowSourceStatus: {},
+        flowSourceHint: {},
+        contents: [
+          { type: 'text', id: 'flow-source-status', name: 'flowSourceStatus', text: '当前输出数值：40', align: 'center', color: '#A78BFA', fontSize: 13, bold: true },
+          [
+            { type: 'button', id: 'minus', label: '-10', variant: 'secondary' },
+            { type: 'button', id: 'plus', label: '+10', variant: 'primary' },
+          ],
+          { type: 'button', id: 'push', label: '沿连线推送事件 (emitDownstream)', variant: 'success' },
+          { type: 'text', id: 'flow-source-hint', name: 'flowSourceHint', text: '修改数值或点击推送，右侧下游汇总会实时更新', fontSize: 11, color: '#64748B' },
+        ],
+      },
       script: `const score = Number(vars.score) || 0;
-vars.contents = [
-  { type: 'text', text: '当前输出数值：' + score, align: 'center', color: '#A78BFA', fontSize: 13, bold: true },
-  [
-    { type: 'button', id: 'minus', label: '-10', variant: 'secondary' },
-    { type: 'button', id: 'plus', label: '+10', variant: 'primary' }
-  ],
-  { type: 'button', id: 'push', label: '沿连线推送事件 (emitDownstream)', variant: 'success' },
-  { type: 'text', text: vars.lastPush || '修改数值或点击推送，右侧下游汇总会实时更新', fontSize: 11, color: '#64748B' }
-];
+vars.flowSourceStatus = { text: '当前输出数值：' + score };
+vars.flowSourceHint = { text: vars.lastPush || '修改数值或点击推送，右侧下游汇总会实时更新' };
 on('minus', () => { vars.score = score - 10; });
 on('plus', () => { vars.score = score + 10; });
 on('push', async () => {
@@ -347,7 +388,26 @@ on('push', async () => {
       color: '#0D9488',
       inputPorts: [{ id: 'in-1', label: '触发入口' }],
       outputPorts: [{ id: 'out-1', label: '状态输出' }],
-      defaultVars: { modeIdx: 0, expanded: false, titleDraft: '' },
+      defaultVars: {
+        modeIdx: 0,
+        expanded: false,
+        titleDraft: '',
+        morphStatus: {},
+        toggleSizeBtn: {},
+        contents: [
+          { type: 'text', id: 'morph-status', name: 'morphStatus', text: '当前：380×205 · 坐标 (960, 1005)', align: 'center', color: '#2DD4BF', fontSize: 12, bold: true },
+          [
+            { type: 'input', id: 'titleInp', bind: 'titleDraft', placeholder: '输入新名称按回车直接改 vars.title…' },
+            { type: 'button', id: 'applyTitle', label: '改名称', width: 68, variant: 'primary' },
+          ],
+          [
+            { type: 'button', id: 'cycleMode', label: '切 type/色', variant: 'primary' },
+            { type: 'button', id: 'toggleSize', name: 'toggleSizeBtn', label: '放大宽高', variant: 'secondary' },
+            { type: 'button', id: 'nudgeRight', label: 'pos.x +80', variant: 'success' },
+            { type: 'button', id: 'resetAll', label: '重置', variant: 'secondary' },
+          ],
+        ],
+      },
       script: String.raw`const modes = [
   { type: '形态', title: '④ vars 驱动形态演示', color: '#0D9488' },
   { type: 'ALERT', title: '告警模式（vars.type / title）', color: '#DC2626' },
@@ -360,19 +420,8 @@ const h = ctx.entity.height;
 const x = ctx.entity.x;
 const y = ctx.entity.y;
 
-vars.contents = [
-  { type: 'text', text: '当前：' + w + '×' + h + ' · 坐标 (' + x + ', ' + y + ')', align: 'center', color: '#2DD4BF', fontSize: 12, bold: true },
-  [
-    { type: 'input', id: 'titleInp', bind: 'titleDraft', placeholder: '输入新标题按回车直接改 vars.title…' },
-    { type: 'button', id: 'applyTitle', label: '改标题', width: 68, variant: 'primary' }
-  ],
-  [
-    { type: 'button', id: 'cycleMode', label: '切 type/色', variant: 'primary' },
-    { type: 'button', id: 'toggleSize', label: expanded ? '还原宽高' : '放大宽高', variant: 'secondary' },
-    { type: 'button', id: 'nudgeRight', label: 'pos.x +80', variant: 'success' },
-    { type: 'button', id: 'resetAll', label: '重置', variant: 'secondary' }
-  ]
-];
+vars.morphStatus = { text: '当前：' + w + '×' + h + ' · 坐标 (' + x + ', ' + y + ')' };
+vars.toggleSizeBtn = { label: expanded ? '还原宽高' : '放大宽高' };
 
 onSubmit('titleInp', (val) => {
   const t = String(val || '').trim();
@@ -430,7 +479,24 @@ on('resetAll', () => {
         { id: 'in-2', label: '数值入口' },
       ],
       outputPorts: [{ id: 'out-1', label: '汇总输出' }],
-      defaultVars: { bonus: 0, lastEvent: '尚未收到上游推送事件' },
+      defaultVars: {
+        bonus: 0,
+        lastEvent: '尚未收到上游推送事件',
+        aggHead: {},
+        aggChecklist: {},
+        aggNumbers: {},
+        aggLast: {},
+        contents: [
+          { type: 'text', id: 'agg-head', name: 'aggHead', text: '已接入上游：0 个（删线或连入新卡片立即生效）', color: '#34D399', fontSize: 12, bold: true },
+          { type: 'text', id: 'agg-checklist', name: 'aggChecklist', text: 'in-1 清单入口：未接入清单', fontSize: 12 },
+          { type: 'text', id: 'agg-numbers', name: 'aggNumbers', text: 'in-2 数值入口：未接入数值源', fontSize: 12 },
+          { type: 'text', id: 'agg-last', name: 'aggLast', text: '最近推送：-', color: '#94A3B8', fontSize: 11 },
+          [
+            { type: 'button', id: 'refresh', label: '手动刷新上游', variant: 'secondary' },
+            { type: 'button', id: 'resetBonus', label: '清零推送加成', variant: 'secondary' },
+          ],
+        ],
+      },
       script: String.raw`const allIn = widgets.inputs();
 const checklistIn = widgets.inputs('in-1');
 const numIn = widgets.inputs('in-2');
@@ -462,16 +528,10 @@ for (const src of numIn) {
 }
 const totalWithBonus = sum + (Number(vars.bonus) || 0);
 
-vars.contents = [
-  { type: 'text', text: '已接入上游：' + allIn.length + ' 个（删线或连入新卡片立即生效）', color: '#34D399', fontSize: 12, bold: true },
-  { type: 'text', text: total > 0 ? ('in-1 清单进度：' + done + ' / ' + total + '（' + pct + '%）') : 'in-1 清单入口：未接入清单', fontSize: 12 },
-  { type: 'text', text: numIn.length > 0 ? ('in-2 数值汇总：' + sum + ' + 推送加成 ' + (Number(vars.bonus) || 0) + ' = ' + totalWithBonus) : 'in-2 数值入口：未接入数值源', fontSize: 12 },
-  { type: 'text', text: '最近推送：' + (vars.lastEvent || '-'), color: '#94A3B8', fontSize: 11 },
-  [
-    { type: 'button', id: 'refresh', label: '手动刷新上游', variant: 'secondary' },
-    { type: 'button', id: 'resetBonus', label: '清零推送加成', variant: 'secondary' }
-  ]
-];
+vars.aggHead = { text: '已接入上游：' + allIn.length + ' 个（删线或连入新卡片立即生效）' };
+vars.aggChecklist = { text: total > 0 ? ('in-1 清单进度：' + done + ' / ' + total + '（' + pct + '%）') : 'in-1 清单入口：未接入清单' };
+vars.aggNumbers = { text: numIn.length > 0 ? ('in-2 数值汇总：' + sum + ' + 推送加成 ' + (Number(vars.bonus) || 0) + ' = ' + totalWithBonus) : 'in-2 数值入口：未接入数值源' };
+vars.aggLast = { text: '最近推送：' + (vars.lastEvent || '-') };
 
 on('boost', (payload, meta) => {
   const delta = Number(payload && payload.delta) || 1;
@@ -570,16 +630,18 @@ onValidateConnect((conn) => {
       defaultVars: {
         value: 60,
         scale: 1.5,
+        sliderOutput: {},
+        contents: [
+          { type: 'slider', id: 'sVal', bind: 'value', label: '强度', min: 0, max: 100, step: 1, unit: '%', accentColor: '#2563EB' },
+          { type: 'slider', id: 'sScale', bind: 'scale', label: '倍率', min: 0.5, max: 3, step: 0.1, unit: '×', accentColor: '#0D9488' },
+          { type: 'text', id: 'slider-output', name: 'sliderOutput', text: '输出：90（拖完自动同步下方汇总）', align: 'center', fontSize: 11.5, bold: true },
+        ],
       },
       script: String.raw`const v = Number(vars.value ?? 60);
 const s = Number(vars.scale ?? 1.5);
 const outVal = Math.round(v * s * 10) / 10;
 
-vars.contents = [
-  { type: 'slider', id: 'sVal', bind: 'value', label: '强度', min: 0, max: 100, step: 1, unit: '%', accentColor: '#2563EB' },
-  { type: 'slider', id: 'sScale', bind: 'scale', label: '倍率', min: 0.5, max: 3, step: 0.1, unit: '×', accentColor: '#0D9488' },
-  { type: 'text', text: '输出：' + outVal + '（拖完自动同步下方汇总）', align: 'center', fontSize: 11.5, bold: true }
-];
+vars.sliderOutput = { text: '输出：' + outVal + '（拖完自动同步下方汇总）' };
 
 onChange(['value', 'scale'], () => {
   vars.output = Math.round(Number(vars.value ?? 60) * Number(vars.scale ?? 1.5) * 10) / 10;
@@ -602,30 +664,32 @@ onChange(['value', 'scale'], () => {
       defaultVars: {
         padX: 25,
         padY: -15,
+        padStatus: {},
+        contents: [
+          {
+            type: 'pad2d',
+            id: 'xyPad',
+            label: '二维坐标触控板',
+            labelX: 'X',
+            labelY: 'Y',
+            bindX: 'padX',
+            bindY: 'padY',
+            minX: -100,
+            maxX: 100,
+            stepX: 1,
+            minY: -100,
+            maxY: 100,
+            stepY: 1,
+            height: 176,
+            accentColor: '#F59E0B',
+          },
+          { type: 'text', id: 'pad-status', name: 'padStatus', text: '向量：(25, -15)', align: 'center', fontSize: 12, bold: true },
+        ],
       },
       script: String.raw`const px = Number(vars.padX ?? 0);
 const py = Number(vars.padY ?? 0);
 
-vars.contents = [
-  {
-    type: 'pad2d',
-    id: 'xyPad',
-    label: '二维坐标触控板',
-    labelX: 'X',
-    labelY: 'Y',
-    bindX: 'padX',
-    bindY: 'padY',
-    minX: -100,
-    maxX: 100,
-    stepX: 1,
-    minY: -100,
-    maxY: 100,
-    stepY: 1,
-    height: 176,
-    accentColor: '#F59E0B'
-  },
-  { type: 'text', text: '向量：(' + px + ', ' + py + ')', align: 'center', fontSize: 12, bold: true }
-];
+vars.padStatus = { text: '向量：(' + px + ', ' + py + ')' };
 
 const emitPadEdge = (ev, pressed) => {
   vars.padEvent = ev;
@@ -665,33 +729,43 @@ onChange(['padX', 'padY'], () => {
         btnOnImage: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 88'%3E%3Crect x='4' y='6' width='232' height='76' rx='18' fill='%23059669' stroke='%2334D399' stroke-width='3'/%3E%3Ccircle cx='46' cy='44' r='12' fill='%23A7F3D0'/%3E%3Ctext x='136' y='50' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='700' fill='%23FFFFFF'%3EON · 已开启%3C/text%3E%3C/svg%3E",
         btnHoverImage: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 88'%3E%3Crect x='4' y='6' width='232' height='76' rx='18' fill='%234F46E5' stroke='%23A5B4FC' stroke-width='3'/%3E%3Ccircle cx='46' cy='44' r='12' fill='%23E0E7FF'/%3E%3Ctext x='136' y='50' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='700' fill='%23FFFFFF'%3EHOVER · 悬停%3C/text%3E%3C/svg%3E",
         btnClickImage: "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 88'%3E%3Crect x='6' y='10' width='228' height='70' rx='16' fill='%23D97706' stroke='%23FDE68A' stroke-width='3'/%3E%3Ccircle cx='46' cy='45' r='12' fill='%23FEF3C7'/%3E%3Ctext x='136' y='51' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='700' fill='%23FFFFFF'%3ECLICK · 按下%3C/text%3E%3C/svg%3E",
+        imgToggleBtnBlock: {},
+        imgbtnStatus: {},
+        contents: [
+          {
+            type: 'image_button',
+            id: 'imgToggleBtn',
+            name: 'imgToggleBtnBlock',
+            bind: 'powerOn',
+            label: '未开启',
+            toggle: true,
+            bindOffImage: 'btnOffImage',
+            bindOnImage: 'btnOnImage',
+            bindHoverImage: 'btnHoverImage',
+            bindClickImage: 'btnClickImage',
+            height: 92,
+            showStateBadge: true,
+          },
+          {
+            type: 'text',
+            id: 'imgbtn-status',
+            name: 'imgbtnStatus',
+            text: '状态：OFF · 点击 0 次（悬停右上角换图）',
+            align: 'center',
+            color: '#475569',
+            fontSize: 11.5,
+            bold: true,
+          },
+        ],
       },
       script: String.raw`const isOn = Boolean(vars.powerOn);
 const clicks = Number(vars.clicks ?? 0);
 
-vars.contents = [
-  {
-    type: 'image_button',
-    id: 'imgToggleBtn',
-    bind: 'powerOn',
-    label: isOn ? '已开启' : '未开启',
-    toggle: true,
-    bindOffImage: 'btnOffImage',
-    bindOnImage: 'btnOnImage',
-    bindHoverImage: 'btnHoverImage',
-    bindClickImage: 'btnClickImage',
-    height: 92,
-    showStateBadge: true
-  },
-  {
-    type: 'text',
-    text: '状态：' + (isOn ? 'ON' : 'OFF') + ' · 点击 ' + clicks + ' 次（悬停右上角换图）',
-    align: 'center',
-    color: isOn ? '#047857' : '#475569',
-    fontSize: 11.5,
-    bold: true
-  }
-];
+vars.imgToggleBtnBlock = { label: isOn ? '已开启' : '未开启' };
+vars.imgbtnStatus = {
+  text: '状态：' + (isOn ? 'ON' : 'OFF') + ' · 点击 ' + clicks + ' 次（悬停右上角换图）',
+  color: isOn ? '#047857' : '#475569',
+};
 
 on('imgToggleBtn', () => {
   vars.clicks = Number(vars.clicks ?? 0) + 1;
@@ -715,7 +789,17 @@ on('imgToggleBtn', () => {
         { id: 'in-3', label: '开关状态' },
       ],
       outputPorts: [{ id: 'out-1', label: '汇总输出' }],
-      defaultVars: {},
+      defaultVars: {
+        monHead: {},
+        monLines: {},
+        monSwitch: {},
+        contents: [
+          { type: 'text', id: 'mon-head', name: 'monHead', text: '已接入交互源：0 个', color: '#14B8A6', fontSize: 12, bold: true },
+          { type: 'text', id: 'mon-lines', name: 'monLines', text: '拖动左侧滑块或 2D Pad 实时查看变化', color: '#94A3B8', fontSize: 12 },
+          { type: 'text', id: 'mon-switch', name: 'monSwitch', text: '图片按钮：未接入', color: '#94A3B8', fontSize: 12 },
+          { type: 'text', id: 'mon-tip', text: '提示：拖动滑块/2D Pad 松手或点击图片按钮后，本卡片自动同步刷新', color: '#64748B', fontSize: 11 },
+        ],
+      },
       script: String.raw`const sliderPeers = widgets.inputs('in-1');
 const padPeers = widgets.inputs('in-2');
 const switchPeers = widgets.inputs('in-3');
@@ -741,12 +825,9 @@ for (const p of switchPeers) {
   swText = '图片按钮：' + (pv.powerOn ? 'ON（已开启）' : 'OFF（待机）');
 }
 
-vars.contents = [
-  { type: 'text', text: '已接入交互源：' + (sliderPeers.length + padPeers.length + switchPeers.length) + ' 个', color: '#14B8A6', fontSize: 12, bold: true },
-  { type: 'text', text: lines.length > 0 ? lines.join('  |  ') : '拖动左侧滑块或 2D Pad 实时查看变化', color: '#94A3B8', fontSize: 12 },
-  { type: 'text', text: swText, color: '#94A3B8', fontSize: 12 },
-  { type: 'text', text: '提示：拖动滑块/2D Pad 松手或点击图片按钮后，本卡片自动同步刷新', color: '#64748B', fontSize: 11 }
-];`,
+vars.monHead = { text: '已接入交互源：' + (sliderPeers.length + padPeers.length + switchPeers.length) + ' 个' };
+vars.monLines = { text: lines.length > 0 ? lines.join('  |  ') : '拖动左侧滑块或 2D Pad 实时查看变化' };
+vars.monSwitch = { text: swText };`,
       rev: 1,
       cid: 'server-base',
     },
@@ -769,24 +850,31 @@ vars.contents = [
         { id: 'out-1', label: 'start' },
         { id: 'out-monitor', label: 'monitor' },
       ],
-      defaultVars: { active: true, visits: 1, lastFrom: '初始态' },
+      defaultVars: {
+        active: true,
+        visits: 1,
+        lastFrom: '初始态',
+        fsmStatus: {},
+        fsmMeta: {},
+        fsmIdleStartBtn: {},
+        contents: [
+          { type: 'text', id: 'fsm-idle-status', name: 'fsmStatus', text: '当前激活 · 可触发 start 进入运行态', align: 'center', color: '#1D4ED8', fontSize: 12, bold: true },
+          { type: 'text', id: 'fsm-idle-meta', name: 'fsmMeta', text: '进入次数：1 · 来源：初始态', align: 'center', color: '#94A3B8', fontSize: 11 },
+          { type: 'button', id: 'start', name: 'fsmIdleStartBtn', label: '▶ 启动 (start → RUNNING)', variant: 'primary' },
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 1);
 vars.color = isActive ? '#2563EB' : '#94A3B8';
 vars.type = isActive ? '● ACTIVE' : 'IDLE';
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '当前激活 · 可触发 start 进入运行态' : '未激活（等待 cancel / reset / restart 回到本态）',
-    align: 'center',
-    color: isActive ? '#1D4ED8' : '#64748B',
-    fontSize: 12,
-    bold: isActive
-  },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  { type: 'button', id: 'start', label: '▶ 启动 (start → RUNNING)', variant: 'primary', disabled: !isActive }
-];
+vars.fsmStatus = {
+  text: isActive ? '当前激活 · 可触发 start 进入运行态' : '未激活（等待 cancel / reset / restart 回到本态）',
+  color: isActive ? '#1D4ED8' : '#64748B',
+  bold: isActive,
+};
+vars.fsmMeta = { text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.fsmIdleStartBtn = { disabled: !isActive };
 
 on('start', async () => {
   if (!Boolean(vars.active)) return;
@@ -823,28 +911,39 @@ on('enter', (msg) => {
         { id: 'out-3', label: 'cancel 出口' },
         { id: 'out-monitor', label: 'monitor' },
       ],
-      defaultVars: { active: false, visits: 0, lastFrom: '-' },
+      defaultVars: {
+        active: false,
+        visits: 0,
+        lastFrom: '-',
+        fsmStatus: {},
+        fsmMeta: {},
+        fsmRunningPauseBtn: {},
+        fsmRunningFinishBtn: {},
+        fsmRunningCancelBtn: {},
+        contents: [
+          { type: 'text', id: 'fsm-running-status', name: 'fsmStatus', text: '未激活（从 IDLE 或 PAUSED 转移进入）', align: 'center', color: '#64748B', fontSize: 12 },
+          { type: 'text', id: 'fsm-running-meta', name: 'fsmMeta', text: '进入次数：0 · 来源：-', align: 'center', color: '#94A3B8', fontSize: 11 },
+          [
+            { type: 'button', id: 'pause', name: 'fsmRunningPauseBtn', label: '⏸ 暂停', variant: 'secondary' },
+            { type: 'button', id: 'finish', name: 'fsmRunningFinishBtn', label: '✓ 完成', variant: 'success' },
+            { type: 'button', id: 'cancel', name: 'fsmRunningCancelBtn', label: '↩ 取消', variant: 'danger' },
+          ],
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
 vars.color = isActive ? '#059669' : '#94A3B8';
 vars.type = isActive ? '● ACTIVE' : 'RUNNING';
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '当前激活 · 支持多分支转移（暂停 / 完成 / 取消）' : '未激活（从 IDLE 或 PAUSED 转移进入）',
-    align: 'center',
-    color: isActive ? '#047857' : '#64748B',
-    fontSize: 12,
-    bold: isActive
-  },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  [
-    { type: 'button', id: 'pause', label: '⏸ 暂停', variant: 'secondary', disabled: !isActive },
-    { type: 'button', id: 'finish', label: '✓ 完成', variant: 'success', disabled: !isActive },
-    { type: 'button', id: 'cancel', label: '↩ 取消', variant: 'danger', disabled: !isActive }
-  ]
-];
+vars.fsmStatus = {
+  text: isActive ? '当前激活 · 支持多分支转移（暂停 / 完成 / 取消）' : '未激活（从 IDLE 或 PAUSED 转移进入）',
+  color: isActive ? '#047857' : '#64748B',
+  bold: isActive,
+};
+vars.fsmMeta = { text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.fsmRunningPauseBtn = { disabled: !isActive };
+vars.fsmRunningFinishBtn = { disabled: !isActive };
+vars.fsmRunningCancelBtn = { disabled: !isActive };
 
 on('pause', async () => {
   if (!Boolean(vars.active)) return;
@@ -891,27 +990,36 @@ on('enter', (msg) => {
         { id: 'out-2', label: 'reset 出口' },
         { id: 'out-monitor', label: 'monitor' },
       ],
-      defaultVars: { active: false, visits: 0, lastFrom: '-' },
+      defaultVars: {
+        active: false,
+        visits: 0,
+        lastFrom: '-',
+        fsmStatus: {},
+        fsmMeta: {},
+        fsmPausedResumeBtn: {},
+        fsmPausedResetBtn: {},
+        contents: [
+          { type: 'text', id: 'fsm-paused-status', name: 'fsmStatus', text: '未激活（从 RUNNING 暂停进入）', align: 'center', color: '#64748B', fontSize: 12 },
+          { type: 'text', id: 'fsm-paused-meta', name: 'fsmMeta', text: '进入次数：0 · 来源：-', align: 'center', color: '#94A3B8', fontSize: 11 },
+          [
+            { type: 'button', id: 'resume', name: 'fsmPausedResumeBtn', label: '▶ 恢复 (→ RUNNING)', variant: 'primary' },
+            { type: 'button', id: 'reset', name: 'fsmPausedResetBtn', label: '⏹ 重置 (→ IDLE)', variant: 'secondary' },
+          ],
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
 vars.color = isActive ? '#D97706' : '#94A3B8';
 vars.type = isActive ? '● ACTIVE' : 'PAUSED';
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '当前激活 · 可双向恢复 RUNNING 或重置回 IDLE' : '未激活（从 RUNNING 暂停进入）',
-    align: 'center',
-    color: isActive ? '#B45309' : '#64748B',
-    fontSize: 12,
-    bold: isActive
-  },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  [
-    { type: 'button', id: 'resume', label: '▶ 恢复 (→ RUNNING)', variant: 'primary', disabled: !isActive },
-    { type: 'button', id: 'reset', label: '⏹ 重置 (→ IDLE)', variant: 'secondary', disabled: !isActive }
-  ]
-];
+vars.fsmStatus = {
+  text: isActive ? '当前激活 · 可双向恢复 RUNNING 或重置回 IDLE' : '未激活（从 RUNNING 暂停进入）',
+  color: isActive ? '#B45309' : '#64748B',
+  bold: isActive,
+};
+vars.fsmMeta = { text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.fsmPausedResumeBtn = { disabled: !isActive };
+vars.fsmPausedResetBtn = { disabled: !isActive };
 
 on('resume', async () => {
   if (!Boolean(vars.active)) return;
@@ -950,24 +1058,31 @@ on('enter', (msg) => {
         { id: 'out-1', label: 'restart' },
         { id: 'out-monitor', label: 'monitor' },
       ],
-      defaultVars: { active: false, visits: 0, lastFrom: '-' },
+      defaultVars: {
+        active: false,
+        visits: 0,
+        lastFrom: '-',
+        fsmStatus: {},
+        fsmMeta: {},
+        fsmDoneRestartBtn: {},
+        contents: [
+          { type: 'text', id: 'fsm-done-status', name: 'fsmStatus', text: '未激活（从 RUNNING 完成进入）', align: 'center', color: '#64748B', fontSize: 12 },
+          { type: 'text', id: 'fsm-done-meta', name: 'fsmMeta', text: '完成次数：0 · 来源：-', align: 'center', color: '#94A3B8', fontSize: 11 },
+          { type: 'button', id: 'restart', name: 'fsmDoneRestartBtn', label: '↻ 重新开始 (restart → IDLE)', variant: 'primary' },
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
 vars.color = isActive ? '#7C3AED' : '#94A3B8';
 vars.type = isActive ? '● ACTIVE' : 'DONE';
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '当前激活 · 流程已完成，可闭环重启回 IDLE' : '未激活（从 RUNNING 完成进入）',
-    align: 'center',
-    color: isActive ? '#6D28D9' : '#64748B',
-    fontSize: 12,
-    bold: isActive
-  },
-  { type: 'text', text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  { type: 'button', id: 'restart', label: '↻ 重新开始 (restart → IDLE)', variant: 'primary', disabled: !isActive }
-];
+vars.fsmStatus = {
+  text: isActive ? '当前激活 · 流程已完成，可闭环重启回 IDLE' : '未激活（从 RUNNING 完成进入）',
+  color: isActive ? '#6D28D9' : '#64748B',
+  bold: isActive,
+};
+vars.fsmMeta = { text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.fsmDoneRestartBtn = { disabled: !isActive };
 
 on('restart', async () => {
   if (!Boolean(vars.active)) return;
@@ -1001,7 +1116,23 @@ on('enter', (msg) => {
         { id: 'in-3', label: 'restart 入口' },
       ],
       outputPorts: [{ id: 'out-1', label: 'start 出口' }],
-      defaultVars: { active: true, visits: 1, lastFrom: '初始态' },
+      defaultVars: {
+        active: true,
+        visits: 1,
+        lastFrom: '初始态',
+        efsmIdleStatus: {},
+        efsmMeta: {},
+        efsmSendStartBtn: {},
+        efsmAcceptBtn: {},
+        contents: [
+          { type: 'text', id: 'efsm-idle-status', name: 'efsmIdleStatus', text: '当前激活 · 尚未连出 start 边', align: 'center', color: '#1D4ED8', fontSize: 12, bold: true },
+          { type: 'text', id: 'efsm-idle-meta', name: 'efsmMeta', text: '进入次数：1 · 来源：初始态', align: 'center', color: '#94A3B8', fontSize: 11 },
+          [
+            { type: 'button', id: 'sendStart', name: 'efsmSendStartBtn', label: '▶ 写入 start 连线', variant: 'primary' },
+            { type: 'button', id: 'accept', name: 'efsmAcceptBtn', label: '✓ 签收连线', variant: 'success' },
+          ],
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 1);
 const pendingIn = (vars.input || []).find((e) => e.flag);
@@ -1013,23 +1144,16 @@ vars.color = isActive ? '#2563EB' : (pendingIn ? '#F59E0B' : '#94A3B8');
 const runtime = isActive ? '激活' : (pendingIn ? '待签收' : '待机');
 vars.type = 'IDLE · ' + runtime;
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive
-      ? (outStart ? '当前激活 · 点击将令牌写入 [' + (outStart.tag || outStart.name) + '] 连线' : '当前激活 · 尚未连出 start 边')
-      : ('未激活 · 上游写入后连线会亮起流动，点下方「签收连线」读取'),
-    align: 'center',
-    color: isActive ? '#1D4ED8' : (pendingIn ? '#B45309' : '#64748B'),
-    fontSize: 12,
-    bold: isActive || Boolean(pendingIn)
-  },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  [
-    { type: 'button', id: 'sendStart', label: '▶ 写入 start 连线', variant: 'primary', disabled: !isActive || !outStart },
-    { type: 'button', id: 'accept', label: '✓ 签收连线', variant: 'success', disabled: isActive }
-  ]
-];
+vars.efsmIdleStatus = {
+  text: isActive
+    ? (outStart ? '当前激活 · 点击将令牌写入 [' + (outStart.tag || outStart.name) + '] 连线' : '当前激活 · 尚未连出 start 边')
+    : ('未激活 · 上游写入后连线会亮起流动，点下方「签收连线」读取'),
+  color: isActive ? '#1D4ED8' : (pendingIn ? '#B45309' : '#64748B'),
+  bold: isActive || Boolean(pendingIn),
+};
+vars.efsmMeta = { text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.efsmSendStartBtn = { disabled: !isActive || !outStart };
+vars.efsmAcceptBtn = { disabled: isActive };
 
 on('sendStart', () => {
   if (!Boolean(vars.active)) return;
@@ -1077,7 +1201,27 @@ on('accept', () => {
         { id: 'out-2', label: 'pause 出口' },
         { id: 'out-3', label: 'cancel 出口' },
       ],
-      defaultVars: { active: false, visits: 0, lastFrom: '-' },
+      defaultVars: {
+        active: false,
+        visits: 0,
+        lastFrom: '-',
+        efsmRunningStatus: {},
+        efsmMeta: {},
+        efsmAcceptBtn: {},
+        efsmPauseBtn: {},
+        efsmFinishBtn: {},
+        efsmCancelBtn: {},
+        contents: [
+          { type: 'text', id: 'efsm-running-status', name: 'efsmRunningStatus', text: '未激活 · 连线亮起流动时点下方「签收连线」读取', align: 'center', color: '#64748B', fontSize: 12 },
+          { type: 'text', id: 'efsm-running-meta', name: 'efsmMeta', text: '进入次数：0 · 来源：-', align: 'center', color: '#94A3B8', fontSize: 11 },
+          { type: 'button', id: 'accept', name: 'efsmAcceptBtn', label: '✓ 签收连线进入 RUNNING', variant: 'success' },
+          [
+            { type: 'button', id: 'pause', name: 'efsmPauseBtn', label: '⏸ 暂停', variant: 'secondary' },
+            { type: 'button', id: 'finish', name: 'efsmFinishBtn', label: '✓ 完成', variant: 'primary' },
+            { type: 'button', id: 'cancel', name: 'efsmCancelBtn', label: '✕ 取消', variant: 'danger' },
+          ],
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
 const pendingIn = (vars.input || []).find((e) => e.flag);
@@ -1088,23 +1232,16 @@ vars.color = isActive ? '#059669' : (pendingIn ? '#F59E0B' : '#94A3B8');
 const runtime = isActive ? '激活' : (pendingIn ? '待签收' : '待机');
 vars.type = 'RUNNING · ' + runtime;
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '运行中 · 选择一条出边写入令牌' : ('未激活 · 连线亮起流动时点下方「签收连线」读取'),
-    align: 'center',
-    color: isActive ? '#047857' : (pendingIn ? '#B45309' : '#64748B'),
-    fontSize: 12,
-    bold: isActive || Boolean(pendingIn)
-  },
-  { type: 'text', text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  { type: 'button', id: 'accept', label: '✓ 签收连线进入 RUNNING', variant: 'success', disabled: isActive },
-  [
-    { type: 'button', id: 'pause', label: '⏸ 暂停', variant: 'secondary', disabled: !isActive || !pickOut('pause', 1) },
-    { type: 'button', id: 'finish', label: '✓ 完成', variant: 'primary', disabled: !isActive || !pickOut('finish', 0) },
-    { type: 'button', id: 'cancel', label: '✕ 取消', variant: 'danger', disabled: !isActive || !pickOut('cancel', 2) }
-  ]
-];
+vars.efsmRunningStatus = {
+  text: isActive ? '运行中 · 选择一条出边写入令牌' : ('未激活 · 连线亮起流动时点下方「签收连线」读取'),
+  color: isActive ? '#047857' : (pendingIn ? '#B45309' : '#64748B'),
+  bold: isActive || Boolean(pendingIn),
+};
+vars.efsmMeta = { text: '进入次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.efsmAcceptBtn = { disabled: isActive };
+vars.efsmPauseBtn = { disabled: !isActive || !pickOut('pause', 1) };
+vars.efsmFinishBtn = { disabled: !isActive || !pickOut('finish', 0) };
+vars.efsmCancelBtn = { disabled: !isActive || !pickOut('cancel', 2) };
 
 on('accept', () => {
   const edge = (vars.input || []).find((e) => e.flag);
@@ -1151,7 +1288,25 @@ on('cancel', () => sendVia('cancel', 2));`,
         { id: 'out-1', label: 'resume 出口' },
         { id: 'out-2', label: 'reset 出口' },
       ],
-      defaultVars: { active: false, visits: 0, lastFrom: '-' },
+      defaultVars: {
+        active: false,
+        visits: 0,
+        lastFrom: '-',
+        efsmPausedStatus: {},
+        efsmMeta: {},
+        efsmAcceptBtn: {},
+        efsmResumeBtn: {},
+        efsmPausedResetBtn: {},
+        contents: [
+          { type: 'text', id: 'efsm-paused-status', name: 'efsmPausedStatus', text: '未激活 · 连线亮起流动时点下方「签收连线」读取', align: 'center', color: '#64748B', fontSize: 12 },
+          { type: 'text', id: 'efsm-paused-meta', name: 'efsmMeta', text: '暂停次数：0 · 来源：-', align: 'center', color: '#94A3B8', fontSize: 11 },
+          { type: 'button', id: 'accept', name: 'efsmAcceptBtn', label: '✓ 签收连线进入 PAUSED', variant: 'success' },
+          [
+            { type: 'button', id: 'resume', name: 'efsmResumeBtn', label: '▶ 恢复', variant: 'primary' },
+            { type: 'button', id: 'reset', name: 'efsmPausedResetBtn', label: '↺ 重置', variant: 'secondary' },
+          ],
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
 const pendingIn = (vars.input || []).find((e) => e.flag);
@@ -1162,22 +1317,15 @@ vars.color = isActive ? '#D97706' : (pendingIn ? '#F59E0B' : '#94A3B8');
 const runtime = isActive ? '激活' : (pendingIn ? '待签收' : '待机');
 vars.type = 'PAUSED · ' + runtime;
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '已暂停 · 可写入 resume 或 reset 连线' : ('未激活 · 连线亮起流动时点下方「签收连线」读取'),
-    align: 'center',
-    color: isActive ? '#B45309' : '#64748B',
-    fontSize: 12,
-    bold: isActive || Boolean(pendingIn)
-  },
-  { type: 'text', text: '暂停次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  { type: 'button', id: 'accept', label: '✓ 签收连线进入 PAUSED', variant: 'success', disabled: isActive },
-  [
-    { type: 'button', id: 'resume', label: '▶ 恢复', variant: 'primary', disabled: !isActive || !pickOut('resume', 0) },
-    { type: 'button', id: 'reset', label: '↺ 重置', variant: 'secondary', disabled: !isActive || !pickOut('reset', 1) }
-  ]
-];
+vars.efsmPausedStatus = {
+  text: isActive ? '已暂停 · 可写入 resume 或 reset 连线' : ('未激活 · 连线亮起流动时点下方「签收连线」读取'),
+  color: isActive ? '#B45309' : '#64748B',
+  bold: isActive || Boolean(pendingIn),
+};
+vars.efsmMeta = { text: '暂停次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.efsmAcceptBtn = { disabled: isActive };
+vars.efsmResumeBtn = { disabled: !isActive || !pickOut('resume', 0) };
+vars.efsmPausedResetBtn = { disabled: !isActive || !pickOut('reset', 1) };
 
 on('accept', () => {
   const edge = (vars.input || []).find((e) => e.flag);
@@ -1220,7 +1368,23 @@ on('reset', () => sendVia('reset', 1));`,
       color: '#94A3B8',
       inputPorts: [{ id: 'in-1', label: 'finish 入口' }],
       outputPorts: [{ id: 'out-1', label: 'restart 出口' }],
-      defaultVars: { active: false, visits: 0, lastFrom: '-' },
+      defaultVars: {
+        active: false,
+        visits: 0,
+        lastFrom: '-',
+        efsmDoneStatus: {},
+        efsmMeta: {},
+        efsmDoneAcceptBtn: {},
+        efsmRestartBtn: {},
+        contents: [
+          { type: 'text', id: 'efsm-done-status', name: 'efsmDoneStatus', text: '未激活 · 连线亮起流动时点下方「签收连线」读取', align: 'center', color: '#64748B', fontSize: 12 },
+          { type: 'text', id: 'efsm-done-meta', name: 'efsmMeta', text: '完成次数：0 · 来源：-', align: 'center', color: '#94A3B8', fontSize: 11 },
+          [
+            { type: 'button', id: 'accept', name: 'efsmDoneAcceptBtn', label: '✓ 签收完成', variant: 'success' },
+            { type: 'button', id: 'restart', name: 'efsmRestartBtn', label: '↻ 写入 restart', variant: 'primary' },
+          ],
+        ],
+      },
       script: String.raw`const isActive = Boolean(vars.active);
 const visits = Number(vars.visits ?? 0);
 const pendingIn = (vars.input || []).find((e) => e.flag);
@@ -1229,21 +1393,14 @@ vars.color = isActive ? '#7C3AED' : (pendingIn ? '#F59E0B' : '#94A3B8');
 const runtime = isActive ? '激活' : (pendingIn ? '待签收' : '待机');
 vars.type = 'DONE · ' + runtime;
 
-vars.contents = [
-  {
-    type: 'text',
-    text: isActive ? '已完成 · 点击写入 restart 连线闭环回 IDLE' : ('未激活 · 连线亮起流动时点下方「签收连线」读取'),
-    align: 'center',
-    color: isActive ? '#6D28D9' : (pendingIn ? '#B45309' : '#64748B'),
-    fontSize: 12,
-    bold: isActive || Boolean(pendingIn)
-  },
-  { type: 'text', text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-'), align: 'center', color: '#94A3B8', fontSize: 11 },
-  [
-    { type: 'button', id: 'accept', label: '✓ 签收完成', variant: 'success', disabled: isActive },
-    { type: 'button', id: 'restart', label: '↻ 写入 restart', variant: 'primary', disabled: !isActive || !outRestart }
-  ]
-];
+vars.efsmDoneStatus = {
+  text: isActive ? '已完成 · 点击写入 restart 连线闭环回 IDLE' : ('未激活 · 连线亮起流动时点下方「签收连线」读取'),
+  color: isActive ? '#6D28D9' : (pendingIn ? '#B45309' : '#64748B'),
+  bold: isActive || Boolean(pendingIn),
+};
+vars.efsmMeta = { text: '完成次数：' + visits + ' · 来源：' + (vars.lastFrom || '-') };
+vars.efsmDoneAcceptBtn = { disabled: isActive };
+vars.efsmRestartBtn = { disabled: !isActive || !outRestart };
 
 on('accept', () => {
   const edge = (vars.input || []).find((e) => e.flag);
@@ -1284,18 +1441,17 @@ on('restart', () => {
       color: '#0F172A',
       inputPorts: [{ id: 'in-monitor', label: 'transition' }],
       outputPorts: [],
-      defaultVars: { currentState: 'IDLE', stepCount: 0, logText: '尚未发生状态转移（点左侧「▶ 启动」开始体验）' },
-      script: String.raw`const cur = String(vars.currentState || 'IDLE');
-const steps = Number(vars.stepCount ?? 0);
-const logText = String(vars.logText || '');
-
-vars.contents = [
-  { type: 'text', text: '当前状态：' + cur + '  ·  累计转移 ' + steps + ' 次', align: 'center', fontSize: 12.5, bold: true },
-  { type: 'text', text: logText, color: '#94A3B8', fontSize: 11.5 },
-  { type: 'button', id: 'clearLog', label: '清空日志', variant: 'secondary' }
-];
-
-on('transition', (msg) => {
+      defaultVars: {
+        currentState: 'IDLE',
+        stepCount: 0,
+        logText: '尚未发生状态转移（点左侧「▶ 启动」开始体验）',
+        contents: [
+          { type: 'text', id: 'fsm-monitor-summary', text: '当前状态：{{currentState}}  ·  累计转移 {{stepCount}} 次', align: 'center', fontSize: 12.5, bold: true },
+          { type: 'text', id: 'fsm-monitor-log', bind: 'logText', color: '#94A3B8', fontSize: 11.5 },
+          { type: 'button', id: 'clearLog', label: '清空日志', variant: 'secondary' },
+        ],
+      },
+      script: String.raw`on('transition', (msg) => {
   const from = msg && msg.from ? msg.from : '?';
   const to = msg && msg.to ? msg.to : '?';
   const ev = msg && msg.event ? msg.event : 'go';
@@ -1322,7 +1478,7 @@ on('clearLog', () => {
       width: 470,
       height: 540,
       title: 'e.g. 全能控件用法百科（点页签切换）',
-      body: '内置脚本涵盖 UI 控件、事件回调与画布 API 示例，点击卡片页签即可切换。',
+      body: '',
       category: '百科',
       color: '#4F46E5',
       inputPorts: [{ id: 'in-1', label: '输入' }],
@@ -1338,37 +1494,39 @@ on('clearLog', () => {
       y: 1430,
       width: 435,
       height: 315,
-      title: 'e.g. 纯正文 Markdown + buttons[] 静态按钮卡',
-      body: [
-        '不写 script 的 vars.contents 时，卡片展示正文 + 下方 buttons[]：',
-        '- [x] 支持点击勾选任务行（- [ ] / - [x]）实时同步',
-        '- [ ] button actionType="script"：在隔离沙箱跑 lib/vars/canvas',
-        '- [ ] button actionType="proxy_http"：经服务端代理发 GET/POST',
-        '💡 点右上角 ⚙ 可直接编辑本卡 defaultVars / buttons[] 源码',
-      ].join('\n'),
-      category: '正文/按钮',
+      title: 'e.g. 纯内容 Markdown + 声明式按钮卡',
+      body: '',
+      category: '内容/按钮',
       color: '#0369A1',
-      defaultVars: { egClicks: 0, lastClick: '-' },
-      buttons: [
-        {
-          id: 'eg-btn-script',
-          label: 'script 按钮 (+1 & 改区色)',
-          variant: 'primary',
-          actionType: 'script',
-          code: `lib.inc('egClicks', 1);
-vars.lastClick = lib.now();
-canvas.setAnnotationBg('ann-zone-examples', '#FEF3C7', 0.9);
-log('Markdown+Buttons clicked', vars.egClicks);`,
-        },
-        {
-          id: 'eg-btn-http',
-          label: 'proxy_http GET 测试',
-          variant: 'secondary',
-          actionType: 'proxy_http',
-          proxyUrl: 'https://httpbin.org/get?source=atlas-eg',
-          proxyMethod: 'GET',
-        },
-      ],
+      defaultVars: {
+        egClicks: 0,
+        lastClick: '-',
+        contents: [
+          {
+            type: 'text',
+            id: 'eg-markdown-body',
+            text: [
+              '界面统一由 defaultVars.contents 声明：',
+              '- [x] 支持点击勾选任务行（- [ ] / - [x]）实时同步',
+              '- [ ] 按钮点击交给统一脚本 on(id) 处理',
+              '- [ ] 需要直连后端时给按钮配置 /fn 路径',
+              '- [ ] 点右上角 ⚙ 可直接编辑组件声明',
+            ].join('\n'),
+          },
+          [
+            { type: 'button', id: 'eg-btn-script', label: '运行统一脚本 (+1 & 改区色)', variant: 'primary' },
+            { type: 'button', id: 'eg-btn-http', label: '经服务端代理 GET 测试', variant: 'secondary', proxyUrl: 'https://httpbin.org/get?source=atlas-eg', proxyMethod: 'GET' },
+          ],
+        ],
+      },
+      script: `
+on('eg-btn-script', () => {
+  lib.inc('egClicks', 1);
+  vars.lastClick = lib.now();
+  canvas.setAnnotationBg('ann-zone-examples', '#FEF3C7', 0.9);
+  log('Markdown+Buttons clicked', vars.egClicks);
+});
+`.trim(),
       rev: 1,
       cid: 'server-base',
     },
@@ -1379,7 +1537,7 @@ log('Markdown+Buttons clicked', vars.egClicks);`,
       width: 435,
       height: 410,
       title: 'e.g. textarea + onChange + onValidateConnect + broadcast',
-      body: '演示 onChange 响应式联动、onValidateConnect 连线校验与 broadcast 广播。',
+      body: '',
       category: '脚本API',
       color: '#7C3AED',
       inputPorts: [{ id: 'in-1', label: '输入' }],

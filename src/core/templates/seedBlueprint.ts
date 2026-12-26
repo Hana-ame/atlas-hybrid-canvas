@@ -55,10 +55,10 @@ export function spawnStressChunks(base: BaseBlueprint): BaseBlueprint {
           width: 110,
           height: 62,
           title: `节点 ${cx},${cy}#${i + 1}`,
-          body: 'Chunk 压测卡片',
+          body: '',
           category: '压测',
           color: palette[(Math.abs(cx + cy) + i) % palette.length],
-          defaultVars: { idx: i + 1 },
+          defaultVars: { idx: i + 1, contents: [{ type: 'text', id: `stress-text-${cx}-${cy}-${i}`, text: 'Chunk 压测卡片' }] },
           rev: 1,
           cid: 'stress',
         };
