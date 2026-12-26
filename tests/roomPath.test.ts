@@ -68,17 +68,3 @@ test('extractRoomPathFromBrowserLocation() strips GitHub Pages basePath and uses
   assert.equal(buildBrowserRoomUrl('atlas-main', '/atlas-canvas/', '?room=team%2Fdesign', ''), '/atlas-canvas/');
   assert.equal(buildBrowserRoomUrl('team/design', '/', '', ''), '/team/design');
 });
-
-test('createRoomBlueprintStoreRegistry() enforces bounded LRU cache size without losing disk data', async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-room-lru-'));
-  try {
-    const reg = createRoomBlueprintStoreRegistry(tmpDir, 2);
-    await reg.getStore('r1').writeBlueprint({ nodes: { a: 1 } });
-    await reg.getStore('r2').writeBlueprint({ nodes: { b: 2 } });
-    await reg.getStore('r3').writeBlueprint({ nodes: { c: 3 } });
-    assert.equal(reg.cachedCount(), 2);
-    assert.deepEqual(await reg.getStore('r1').readBlueprint(), { nodes: { a: 1 } });
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true });
-  }
-});

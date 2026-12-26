@@ -70,7 +70,7 @@ test('画布分区分 user 加 read / write / run 锁：按用户精准评估且
       },
     },
   };
-  const nodeInside = { x: 100, y: 100, width: 200, height: 120 };
+  const nodeInside = { x: 100, y: 100, width: 200, height: 120, parentZoneId: 'zone-a' };
   const nodeOutside = { x: 800, y: 800, width: 200, height: 120 };
 
   const alice = evaluateZoneAccess(nodeInside, { 'zone-a': zoneA }, { actor: 'alice', role: 'member' });
@@ -102,8 +102,8 @@ test('RoomServer WS 强制拦截无分区 write 权限的用户修改节点', as
     await new Promise<void>((res) => server.close(() => res()));
   });
 
-  const wsAlice = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?room=acl-zone&cid=alice`);
-  const wsBob = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?room=acl-zone&cid=bob`);
+  const wsAlice = new WebSocket(`ws://127.0.0.1:${addr.port}/ws/acl-zone?cid=alice`);
+  const wsBob = new WebSocket(`ws://127.0.0.1:${addr.port}/ws/acl-zone?cid=bob`);
   try {
     await Promise.all([
       new Promise<void>((res, rej) => { wsAlice.once('open', () => res()); wsAlice.once('error', rej); }),
@@ -150,6 +150,7 @@ test('RoomServer WS 强制拦截无分区 write 权限的用户修改节点', as
         t: 'upsert_node',
         node: {
           id: 'node-in-zone',
+          parentZoneId: 'zone-locked',
           x: 50,
           y: 50,
           width: 120,

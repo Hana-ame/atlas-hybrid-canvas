@@ -23,7 +23,7 @@ import { buildGhostOverlayEdges, buildGhostOverlayNodes } from '../src/core/runt
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/runtime/agentOps.ts';
 import { createCanvasStore } from '../src/store/canvasStore.ts';
 import { registerAgentRoutes } from '../server/routes/agentRoutes.ts';
-import { createUnifiedRoomBlueprintStoreRegistry } from '../server/storage/unifiedStore.ts';
+import { createUnifiedRoomBlueprintRegistry } from '../server/storage/unifiedStore.ts';
 import type { BlueprintEdge, BlueprintNode, CanvasAnnotation } from '../src/core/types.ts';
 
 function makeNode(id: string, overrides: Partial<BlueprintNode> = {}): BlueprintNode {
@@ -208,7 +208,7 @@ test('canvasStore manages ghostDiff transitions cleanly', () => {
 
 test('POST /api/rooms/:room/commands supports dryRun ghostDiff, revision commit, and 409 conflict', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-cmd-test-'));
-  const registry = createUnifiedRoomBlueprintStoreRegistry(tmpDir);
+  const registry = createUnifiedRoomBlueprintRegistry(tmpDir);
   const app = express();
   app.use(express.json());
 

@@ -142,7 +142,7 @@ test('Node CardHeadlessRunner：Zone ACL 鉴权、契约 execute 分发、并发
   const room = 'team/workflow-test';
   store.set(room, {
     nodes: {
-      lockedZoneCard: makeCard('lockedZoneCard', {}, { x: 20, y: 20, width: 100, height: 100 }),
+      lockedZoneCard: makeCard('lockedZoneCard', {}, { x: 20, y: 20, width: 100, height: 100, parentZoneId: 'z1' }),
       customExecCard: makeCard('customExecCard', {
         contents: [{ type: 'custom_calc', factor: 7 }],
       }, { x: 400, y: 400 }),
@@ -320,7 +320,7 @@ test('v146-review-03: 数值越界防 NaN/DoS、上游输出原型污染防护�
 
   // 3) listRoomCardStates 强制执行 v139 Zone ACL canRead 过滤
   const room = 'team/acl-read-test';
-  const secretCard = makeCard('secret', {}, { x: 100, y: 100, width: 200, height: 120, workflow: { status: 'SUCCEEDED', output: 'TOP_SECRET' } });
+  const secretCard = makeCard('secret', {}, { x: 100, y: 100, width: 200, height: 120, parentZoneId: 'z-priv', workflow: { status: 'SUCCEEDED', output: 'TOP_SECRET' } });
   const publicCard = makeCard('pub', {}, { x: 900, y: 900, width: 200, height: 120, workflow: { status: 'SUCCEEDED', output: 'PUBLIC' } });
   const privateZone = {
     id: 'z-priv',

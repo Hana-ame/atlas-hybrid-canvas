@@ -216,6 +216,7 @@ test('CI Lock [3]: 真实 HTTP + WebSocket 端到端活体锁定（多级房间�
         secretCard: {
           id: 'secretCard',
           title: 'Secret Card',
+          parentZoneId: 'privateZone',
           x: 100,
           y: 100,
           width: 200,
@@ -227,6 +228,7 @@ test('CI Lock [3]: 真实 HTTP + WebSocket 端到端活体锁定（多级房间�
         writeOnlyCard: {
           id: 'writeOnlyCard',
           title: 'Write Only Card',
+          parentZoneId: 'writeNoRunZone',
           x: 100,
           y: 500,
           width: 200,
@@ -313,7 +315,7 @@ test('CI Lock [3]: 真实 HTTP + WebSocket 端到端活体锁定（多级房间�
     assert.equal(slowRes2.status, 409);
 
     // 6) 真实 WS 端到端验证：write:true, run:false 分区允许改 title，但拒绝 WS 篡改 workflow
-    const ws = new WebSocket(`${wsBaseUrl}?room=${encodeURIComponent(room)}&cid=ws-alice&actor=alice`);
+    const ws = new WebSocket(`${wsBaseUrl}/${room.split('/').map(encodeURIComponent).join('/')}?cid=ws-alice&actor=alice`);
     const initStatePromise = waitWsMessage(ws, (m) => m.t === 'state');
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());

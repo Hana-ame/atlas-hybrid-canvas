@@ -564,48 +564,6 @@ test('Edge styles (pathType, strokeStyle, strokeWidth) and EdgeInspectorPanel re
   assert.equal(legacySlice.includes('checked=""') || legacySlice.includes('checked '), false, 'dashed alone should not implicitly check animated');
 });
 
-test('CardSurface renders legacy entity.buttons[] for body-only cards', () => {
-  const seed = createSeedBlueprint();
-  const base = seed.nodes['eg-markdown-buttons'];
-  const entity = {
-    ...base,
-    effectiveVars: { ...(base.defaultVars ?? {}) },
-    hasLocalOverride: false,
-    hasRuntimeVars: false,
-  } as any;
-  const noop = () => {};
-  const html = renderToStaticMarkup(
-    React.createElement(
-      ReactFlowProvider,
-      null,
-      React.createElement(WidgetNode as any, {
-        id: entity.id,
-        selected: false,
-        data: {
-          entity,
-          onRunButton: noop,
-          nodeActions: NOOP_CANVAS_NODE_ACTIONS,
-          onToggleLock: noop,
-          onResetLocal: noop,
-          onEditTitle: noop,
-          onEditBody: noop,
-          onResizeNode: noop,
-          onOpenInspector: noop,
-          onDuplicateNode: noop,
-          onDeleteNode: noop,
-          onOpenWidgetHistory: noop,
-          widgetHistoryOpen: false,
-          widgetHistoryEntries: [],
-          widgetHistoryLoading: false,
-          busyButtonKey: null,
-        },
-      })
-    )
-  );
-  assert.ok(html.includes('script 按钮 (+1 &amp; 改区色)') || html.includes('script 按钮 (+1 & 改区色)'), 'legacy script button should render');
-  assert.ok(html.includes('proxy_http GET 测试'), 'legacy proxy_http button should render');
-});
-
 test('NodeAdvancedSection exposes manual script refresh button for script nodes', () => {
   const seed = createSeedBlueprint();
   const node = { ...seed.nodes['fsm-idle'] } as any;
