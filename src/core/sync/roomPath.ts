@@ -4,7 +4,7 @@
  *
  * 支持的访问形态：
  * - 浏览器地址栏：`/team/design`、`/r/team/design`、`/room/alpha`、`/`（默认房间 `atlas-main`）
- * - WebSocket 房间：`ws://host/ws/team/design?cid=xxx`（同时向后兼容 `ws://host/ws?room=team/design&cid=xxx`）
+ * - WebSocket 房间：`ws://host/ws/team/design?cid=xxx`
  * - 蓝图 REST API：`/api/rooms/team/design/blueprint`、`/api/rooms/team/design/blueprint/publish`
  */
 
@@ -106,21 +106,18 @@ export function buildBrowserRoomUrl(
 /**
  * 从 WebSocket 握手路径解析房间路径：
  * - 匹配 `/ws/<roomPath>` -> 返回规范化后的 `<roomPath>`；
- * - 匹配 `/ws`（无子路径）-> 兼容旧版 `?room=<name>`（若也未传则返回 null，由调用方拒连或用默认）；
- * - 不匹配 `wsPrefix` -> 返回 `null`（非房间 WS 路径）。
+ * - 匹配 `/ws`（无子路径）-> 返回 `{ matched: true, roomPath: null }`；
+ * - 不匹配 `wsPrefix` -> 返回 `{ matched: false, roomPath: null }`。
  */
 export function extractRoomPathFromWsPathname(
   pathname: string,
-  wsPrefix = '/ws',
-  queryRoom?: string | null
+  wsPrefix = '/ws'
 ): { matched: boolean; roomPath: RoomPath | null } {
   const prefix = wsPrefix.endsWith('/') && wsPrefix.length > 1 ? wsPrefix.slice(0, -1) : wsPrefix;
   const cleanPath = String(pathname || '/');
 
   if (cleanPath === prefix || cleanPath === `${prefix}/`) {
-    const q = String(queryRoom ?? '').trim();
-    if (!q) return { matched: true, roomPath: null };
-    return { matched: true, roomPath: normalizeRoomPath(q) };
+    return { matched: true, roomPath: null };
   }
 
   if (cleanPath.startsWith(`${prefix}/`)) {

@@ -50,79 +50,7 @@ export interface EsmPluginBlockProps {
   config?: Record<string, unknown>;
 }
 
-export interface EntryUrlValidation {
-  ok: boolean;
-  resolvedUrl?: string;
-  reason?: string;
-}
-
 const DEFAULT_DSH_API_BASE = '/pi/dsh/api';
-
-/**
- * 校验 ESM 插件入口 URL（保留导出以兼容历史校验/测试调用）：
- * 仅允许同源相对路径 `/...`（排除 `//...`）、同源绝对 http(s) URL 或同源 `blob:` URL。
- * 注意：运行时主窗口动态 `import()` 已禁用，实际业务卡片请使用 Web Worker + 声明式 `vars.contents`。
- */
-export function isAllowedEsmEntryUrl(raw: unknown, currentOrigin?: string): EntryUrlValidation {
-  if (typeof raw !== 'string') {
-    return { ok: false, reason: 'entryUrl 必须为字符串' };
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { ok: false, reason: 'entryUrl 不能为空' };
-  }
-
-  const origin =
-    typeof currentOrigin === 'string' && currentOrigin.trim()
-      ? currentOrigin.trim()
-      : typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : '';
-
-  if (trimmed.startsWith('//')) {
-    return { ok: false, reason: '禁止协议相对 URL (//...)' };
-  }
-
-  if (trimmed.startsWith('/')) {
-    return {
-      ok: true,
-      resolvedUrl: origin ? `${origin}${trimmed}` : trimmed,
-    };
-  }
-
-  if (trimmed.toLowerCase().startsWith('blob:')) {
-    if (origin && trimmed.length > 5) {
-      const inner = trimmed.slice(5);
-      if (/^https?:\/\//i.test(inner)) {
-        try {
-          if (new URL(inner).origin !== origin) {
-            return { ok: false, reason: '禁止跨源 blob: URL' };
-          }
-        } catch {
-          return { ok: false, reason: '非法 blob: URL' };
-        }
-      }
-    }
-    return { ok: true, resolvedUrl: trimmed };
-  }
-
-  if (/^(?:javascript|data|vbscript|file):/i.test(trimmed)) {
-    return { ok: false, reason: `禁止不安全协议：${trimmed.split(':')[0]}:` };
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { ok: false, reason: `不支持的协议：${parsed.protocol}` };
-    }
-    if (!origin || parsed.origin !== origin) {
-      return { ok: false, reason: 'ESM 插件仅允许同源或 blob: 地址（已拦截跨源脚本）' };
-    }
-    return { ok: true, resolvedUrl: parsed.href };
-  } catch {
-    return { ok: false, reason: '非法 URL 格式' };
-  }
-}
 
 export function resolvePluginApiUrl(baseUrl?: string, apiPath?: string): string {
   const cleanBase = String(baseUrl || DEFAULT_DSH_API_BASE).trim().replace(/\/+$/, '') || DEFAULT_DSH_API_BASE;

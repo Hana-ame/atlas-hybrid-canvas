@@ -601,27 +601,8 @@ export function useWidgetScriptExecution(ctx: CanvasScriptExecutionCtx) {
         });
         return;
       }
-      // 2) 旧版节点脚本：按钮没有 /fn/code 时，点击应触发节点脚本里的 on(buttonId) 回调
-      if (entity.script) {
-        const key = `${nodeId}:script:${buttonId}`;
-        setBusyButtonKey(key);
-        try {
-          await executeUnifiedWidgetScript(nodeId, { kind: 'click', buttonId });
-        } finally {
-          setBusyButtonKey(null);
-        }
-        return;
-      }
-      // 3) 旧数据里尚未配置动作的声明按钮：按旧版默认按钮行为记录点击时间，避免点击后毫无反馈
-      await handleRunButton(nodeId, {
-        id: buttonId,
-        label,
-        variant,
-        actionType: 'script',
-        code: 'vars.clickedAt = lib.now();',
-      });
     },
-    [executeUnifiedWidgetScript, handleRunButton]
+    [handleRunButton]
   );
 
   executeUnifiedWidgetScriptRef.current = executeUnifiedWidgetScript;

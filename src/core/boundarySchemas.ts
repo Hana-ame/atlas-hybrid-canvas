@@ -5,7 +5,6 @@ import type { ZoneAccessFlags, ZoneAclPolicy } from './types';
  *
  * 覆盖系统四大外部数据边界：
  * 1. WebSocket 协同/RPC 帧（server/roomServer.ts）：parseWireMessage / parseBinaryRpcMeta / isVersionedRecord
- * 2. 磁盘持久化反序列化（server/fileStore.ts）：parsePersistedBlueprintFile / parsePersistedHistoryList
  * 3. Agent Ops HTTP/MCP 声明式操作（src/core/agentOps.ts）：parseAgentOperation
  * 4. 远端/外部蓝图 JSON 载荷（src/core/remoteBlueprint.ts）：parseRemoteBlueprintEnvelope
  *
@@ -361,58 +360,6 @@ export interface RoomHistoryMeta {
 
 export interface RoomHistoryEntry extends RoomHistoryMeta {
   blueprint: unknown;
-}
-
-export interface PersistedBlueprintFile {
-  roomPath?: string;
-  revision: number;
-  blueprint: unknown;
-  updatedAt: number;
-}
-
-const VALID_HISTORY_ACTIONS: ReadonlySet<string> = new Set([
-  'publish',
-  'collab',
-  'rollback',
-  'agent',
-]);
-
-function isRoomHistoryAction(raw: unknown): raw is RoomHistoryAction {
-  return typeof raw === 'string' && VALID_HISTORY_ACTIONS.has(raw);
-}
-
-export function parsePersistedBlueprintFile(raw: unknown): PersistedBlueprintFile | null {
-  if (!isPlainRecord(raw)) return null;
-  const revNum = toFiniteNumber(raw.revision);
-  const revision = revNum !== null && revNum >= 1 ? Math.trunc(revNum) : 1;
-  const updatedAtNum = toFiniteNumber(raw.updatedAt);
-  const roomPath =
-    typeof raw.roomPath === 'string' && raw.roomPath.trim() ? raw.roomPath.trim() : undefined;
-  return {
-    roomPath,
-    revision,
-    blueprint: raw.blueprint,
-    updatedAt: updatedAtNum !== null && updatedAtNum >= 0 ? updatedAtNum : 0,
-  };
-}
-
-export function parsePersistedHistoryList(raw: unknown, maxEntries = 50): RoomHistoryEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const entries: RoomHistoryEntry[] = [];
-  for (const item of raw) {
-    if (!isPlainRecord(item)) continue;
-    if (typeof item.version !== 'number' || !Number.isFinite(item.version)) continue;
-    if (typeof item.ts !== 'number' || !Number.isFinite(item.ts)) continue;
-    entries.push({
-      version: Math.trunc(item.version),
-      ts: item.ts,
-      action: isRoomHistoryAction(item.action) ? item.action : 'collab',
-      actor: typeof item.actor === 'string' ? item.actor.slice(0, 80) : 'system',
-      summary: typeof item.summary === 'string' ? item.summary.slice(0, 120) : '',
-      blueprint: item.blueprint,
-    });
-  }
-  return entries.length > maxEntries ? entries.slice(-maxEntries) : entries;
 }
 
 // ── 边界 3：Agent Ops HTTP/MCP 声明式操作 ────────────────────────────────────

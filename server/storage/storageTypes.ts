@@ -1,7 +1,7 @@
 /**
  * @file server/storage/storageTypes.ts
  * @description 统一存储层共享类型契约（零运行时依赖，供 `unifiedStore.ts`、`sqliteBackend.ts`、
- * `roomServer.ts` 与路由层共享，彻底消除类型环与对旧 `fileStore.ts` 的依赖）。
+ * `roomServer.ts` 与路由层共享，彻底消除类型环）。
  */
 
 import type { BlueprintStore } from '../../src/core/net/apiCore';
@@ -38,13 +38,6 @@ export interface StoredMemberRecord {
   createdAt: string;
 }
 
-export interface LegacyMigrationReport {
-  skipped: boolean;
-  importedRooms: number;
-  importedHistoryEntries: number;
-  importedMembers: number;
-}
-
 export interface AtlasUnifiedStore {
   readonly driver: UnifiedStorageDriverKind;
   readonly dataDir: string;
@@ -68,7 +61,6 @@ export interface AtlasUnifiedStore {
   listMembers(): Promise<StoredMemberRecord[]>;
   putMember(member: StoredMemberRecord): Promise<void>;
   deleteMember(memberId: string): Promise<boolean>;
-  migrateLegacyJson(legacyDataDir?: string): Promise<LegacyMigrationReport>;
   compact(): Promise<void>;
   flush(): Promise<void>;
   close(): Promise<void>;

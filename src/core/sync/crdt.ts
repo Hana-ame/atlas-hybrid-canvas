@@ -43,14 +43,6 @@ export function mergeRecordFieldsLWW<T extends VersionedRecord>(
   const curRevs = current.fieldRevs;
   const incRevs = incoming.fieldRevs;
 
-  // 若双方均未携带 fieldRevs，退回整条记录 LWW 裁决以保持向后兼容
-  if (!curRevs && !incRevs) {
-    if (beats(incoming, current)) {
-      return { merged: incoming, changed: true };
-    }
-    return { merged: current, changed: false };
-  }
-
   const nextObj: T = { ...current };
   const nextFieldRevs: Record<string, FieldStamp> = { ...(curRevs ?? {}) };
   let changed = false;

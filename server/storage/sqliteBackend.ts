@@ -18,8 +18,6 @@ import type { RoomPath } from '../../src/core/types';
 import { normalizeRoomPath } from '../../src/core/sync/roomPath';
 import {
   isPlainRecord,
-  parsePersistedBlueprintFile,
-  parsePersistedHistoryList,
   type RoomHistoryAction,
   type RoomHistoryEntry,
   type RoomHistoryMeta,
@@ -27,7 +25,6 @@ import {
 import { roomPathToFileKey, summarizeNodeDiff } from './storageUtils';
 import type {
   AtlasUnifiedStore,
-  LegacyMigrationReport,
   StoredMemberRecord,
   StoredRoomRecord,
   UnifiedStorageDriverKind,
@@ -888,132 +885,6 @@ export function createPerRoomSqliteStore(
         const res = mdb.prepare('DELETE FROM room_members WHERE member_id = ?').run(memberId);
         return (res.changes ?? 0) > 0;
       });
-    },
-    async migrateLegacyJson(legacyDataDir) {
-      const mdb = await ensureMetaDb();
-      const marker = mdb.prepare("SELECT value FROM meta WHERE key = 'migrated_legacy_at'").get();
-      if (marker) {
-        return { skipped: true, importedRooms: 0, importedHistoryEntries: 0, importedMembers: 0 };
-      }
-      const sourceDir = path.resolve(legacyDataDir || resolvedDir);
-      let importedRooms = 0;
-      let importedHistoryEntries = 0;
-      let importedMembers = 0;
-
-      // 1. 迁移旧版 rooms/*.json 与 rooms/*.history.json 到 Per-Component 关系型 SQLite
-      const legacyRoomsDir = path.join(sourceDir, 'rooms');
-      try {
-        const files = await fs.readdir(legacyRoomsDir);
-        for (const name of files) {
-          if (!name.endsWith('.json') || name.endsWith('.history.json')) continue;
-          const filePath = path.join(legacyRoomsDir, name);
-          try {
-            const raw = JSON.parse(await fs.readFile(filePath, 'utf8')) as unknown;
-            const parsed = parsePersistedBlueprintFile(raw);
-            if (!parsed || parsed.blueprint === undefined) continue;
-            const norm = normalizeRoomPath(parsed.roomPath || name.replace(/\.json$/i, ''));
-            const rdb = await ensureRoomDb(norm);
-            const existingMeta = rdb.prepare('SELECT id FROM room_meta WHERE id = 1').get();
-            if (!existingMeta) {
-              const now =
-                typeof parsed.updatedAt === 'string' && parsed.updatedAt
-                  ? parsed.updatedAt
-                  : new Date().toISOString();
-              runInTransaction(rdb, () => {
-                const { bpVersion, chunkSize } = syncFullBlueprintRelational(rdb, parsed.blueprint, now);
-                rdb
-                  .prepare(
-                    'INSERT OR REPLACE INTO room_meta (id, room_path, revision, updated_at, bp_version, chunk_size) VALUES (1, ?, ?, ?, ?, ?)'
-                  )
-                  .run(norm, parsed.revision, now, bpVersion, chunkSize);
-              });
-              touchRoomIndex(mdb, norm, now);
-              importedRooms += 1;
-            }
-            const histPath = filePath.replace(/\.json$/i, '.history.json');
-            try {
-              const histRaw = JSON.parse(await fs.readFile(histPath, 'utf8')) as unknown;
-              const entries = parsePersistedHistoryList(histRaw, DEFAULT_MAX_HISTORY);
-              for (const entry of entries) {
-                const decomposed = decomposeBlueprintToHistoryFields(entry.blueprint);
-                runInTransaction(rdb, () => {
-                  const res = rdb
-                    .prepare(
-                      'INSERT OR IGNORE INTO room_history (version, ts, action, actor, summary, bp_version, chunk_size, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-                    )
-                    .run(
-                      entry.version,
-                      entry.ts,
-                      entry.action,
-                      entry.actor,
-                      entry.summary,
-                      decomposed.bpVersion,
-                      decomposed.chunkSize,
-                      decomposed.fingerprint
-                    );
-                  if ((res.changes ?? 0) > 0) {
-                    const fieldStmt = rdb.prepare(
-                      'INSERT OR REPLACE INTO room_history_fields (version, entity_kind, entity_id, field_path, val_type, val_text) VALUES (?, ?, ?, ?, ?, ?)'
-                    );
-                    for (const r of decomposed.rows) {
-                      fieldStmt.run(entry.version, r.entityKind, r.entityId, r.fieldPath, r.valType, r.valText);
-                    }
-                    importedHistoryEntries += 1;
-                  }
-                });
-              }
-            } catch {
-              // 无历史文件
-            }
-          } catch {
-            // 忽略单个损坏旧文件
-          }
-        }
-      } catch {
-        // 无 legacy rooms 目录
-      }
-
-      // 2. 迁移旧版 room-members.json 到 meta.db (room_members + room_member_rooms)
-      const membersFile = path.join(sourceDir, 'room-members.json');
-      try {
-        const raw = JSON.parse(await fs.readFile(membersFile, 'utf8')) as unknown;
-        const list = Array.isArray(raw) ? raw : isPlainRecord(raw) && Array.isArray(raw.members) ? raw.members : [];
-        for (const item of list) {
-          if (!isPlainRecord(item) || typeof item.memberId !== 'string' || typeof item.keyHash !== 'string') continue;
-          const rooms = Array.isArray(item.rooms) ? item.rooms.map(String) : ['*'];
-          const inserted = runInTransaction(mdb, () => {
-            const res = mdb
-              .prepare(
-                'INSERT OR IGNORE INTO room_members (member_id, name, role, key_hash, token_version, revoked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-              )
-              .run(
-                item.memberId,
-                typeof item.name === 'string' ? item.name : item.memberId,
-                item.role === 'admin' || item.role === 'guest' ? item.role : 'member',
-                item.keyHash,
-                typeof item.tokenVersion === 'number' ? item.tokenVersion : 1,
-                item.revoked ? 1 : 0,
-                typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString()
-              );
-            if ((res.changes ?? 0) > 0) {
-              const roomStmt = mdb.prepare(
-                'INSERT INTO room_member_rooms (member_id, seq, room_pattern) VALUES (?, ?, ?)'
-              );
-              rooms.forEach((p, idx) => roomStmt.run(item.memberId, idx, p));
-              return true;
-            }
-            return false;
-          });
-          if (inserted) importedMembers += 1;
-        }
-      } catch {
-        // 无 room-members.json
-      }
-
-      mdb
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('migrated_legacy_at', ?)")
-        .run(new Date().toISOString());
-      return { skipped: false, importedRooms, importedHistoryEntries, importedMembers };
     },
     async compact() {
       const mdb = await ensureMetaDb();

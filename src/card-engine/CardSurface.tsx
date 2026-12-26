@@ -5,13 +5,12 @@
  */
 
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Copy, Globe, History, Loader2, Lock, Pin, PinOff, Play, Settings2, Trash2, Unlock } from 'lucide-react';
+import { Copy, History, Lock, Pin, PinOff, Settings2, Trash2, Unlock } from 'lucide-react';
 import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { WidgetHistoryPopover } from '../components/WidgetHistoryPopover';
 import { RESERVED_WIDGET_PROP_VARS, parseTaskLine, toggleTaskLine } from '../core/widgetNodeUtils';
 import { getContentBlockRegistryVersion, isImmersiveContentBlock, renderContentBlock, subscribeContentBlocks } from './contentBlockRegistry';
 import { getActiveCanvasNodeActions } from '../core/runtime/canvasNodeActions';
-import { VARIANT_CLASSES } from './blocks/blockContext';
 import { getBuiltinBlockEditorMeta } from '../core/editor/blockEditorMeta';
 import type { AnyContentBlock, ContentFlowItem } from '../core/types';
 import type { WidgetNodeData } from '../core/widgetNodeTypes';
@@ -33,7 +32,6 @@ export interface CardSurfaceProps {
 function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
   const {
     entity,
-    onRunButton,
     nodeActions,
     onToggleLock,
     onToggleDataLock,
@@ -101,44 +99,6 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
       mediaActive,
       actions: nodeActions,
     });
-
-  // 兼容旧版蓝图与纯正文卡片：vars.contents 未定义时，buttons[] 仍需在卡片主体内渲染并可执行
-  const renderLegacyButtons = () => {
-    const buttons = Array.isArray(entity.buttons) ? entity.buttons : [];
-    if (buttons.length === 0) return null;
-    return (
-      <div className="nodrag nopan flex flex-wrap items-center gap-1.5">
-        {buttons.map((btn) => {
-          const isBusy = busyButtonKey === `${entity.id}:${btn.id}`;
-          const cls = VARIANT_CLASSES[btn.variant ?? 'primary'] ?? VARIANT_CLASSES.primary;
-          return (
-            <button
-              key={btn.id}
-              type="button"
-              disabled={!canZoneRun || isBusy}
-              onMouseDown={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (canZoneRun) void onRunButton(entity.id, btn);
-              }}
-              title={btn.actionType === 'proxy_http' ? `HTTP ${btn.proxyMethod ?? 'GET'} ${btn.proxyUrl ?? ''}` : undefined}
-              className={`nodrag nopan inline-flex items-center justify-center gap-1 rounded px-2 py-1.5 text-xs font-medium transition disabled:opacity-50 ${cls}`}
-            >
-              {isBusy ? (
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-              ) : btn.actionType === 'proxy_http' ? (
-                <Globe className="h-3 w-3 shrink-0" />
-              ) : (
-                <Play className="h-3 w-3 shrink-0" />
-              )}
-              <span className="truncate">{btn.label}</span>
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
 
   const QUICK_ADD_TYPES = ['text', 'button', 'input', 'slider', 'pad2d'] as const;
   const renderQuickAddStrip = (compact: boolean) => (
@@ -348,7 +308,6 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
                   renderLeafBlock(item, idx, false)
                 )
               )}
-              {renderLegacyButtons()}
             </div>
           </CanvasErrorBoundary>
         ) : (
@@ -418,7 +377,6 @@ function CardSurfaceInner({ data, selected }: CardSurfaceProps) {
               ) : null}
             </div>
 
-            {renderLegacyButtons()}
             </>
         )}
       </div>

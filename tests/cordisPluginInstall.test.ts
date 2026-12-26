@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { CanvasHost, type NativeCanvasPlugin } from '../src/core/runtime/canvasHost';
 import { cordisCanvasPlugin, type CordisPluginObject } from '../src/core/cordis/cordisPlugin';
 import { applyAgentOperations } from '../src/core/runtime/agentOps';
-import { isAllowedEsmEntryUrl, resolvePluginApiUrl } from '../src/card-engine/blocks/integrations/EsmPluginBlock';
+import { resolvePluginApiUrl } from '../src/card-engine/blocks/integrations/EsmPluginBlock';
 
 test('Clean Canvas -> Native non-Cordis plugin -> Install Cordis -> Dynamically install & unload external dsh-pet (大肥鱼) via Cordis', () => {
   // 1. Fresh Canvas host starts completely clean (zero pre-installed plugins or pets)
@@ -210,10 +210,6 @@ test('Security locks: agentOps and EsmPluginBlock enforce plugin URL boundaries'
   );
 
   assert.equal(resolvePluginApiUrl(undefined, '/balance'), '/pi/dsh/api/balance');
-  assert.equal(isAllowedEsmEntryUrl('/plugins/a.js', 'https://atlas.local').ok, true);
-  assert.equal(isAllowedEsmEntryUrl('blob:https://atlas.local/id', 'https://atlas.local').ok, true);
-  assert.equal(isAllowedEsmEntryUrl('https://evil.example/a.js', 'https://atlas.local').ok, false);
-  assert.equal(isAllowedEsmEntryUrl('javascript:alert(1)', 'https://atlas.local').ok, false);
 });
 
 

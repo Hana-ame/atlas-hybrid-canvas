@@ -20,7 +20,6 @@ import {
 } from './sqliteBackend';
 import type {
   AtlasUnifiedStore,
-  LegacyMigrationReport,
   RoomBlueprintStore,
   RoomBlueprintStoreRegistry,
   RoomEntityOp,
@@ -31,7 +30,6 @@ import type {
 
 export type {
   AtlasUnifiedStore,
-  LegacyMigrationReport,
   RoomBlueprintStore,
   RoomBlueprintStoreRegistry,
   RoomEntityOp,
@@ -166,9 +164,6 @@ export function createAtlasUnifiedStore(
     },
     async deleteMember(memberId) {
       return (await ensureDelegate()).deleteMember(memberId);
-    },
-    async migrateLegacyJson(legacyDataDir) {
-      return (await ensureDelegate()).migrateLegacyJson(legacyDataDir);
     },
     async compact() {
       return (await ensureDelegate()).compact();
@@ -346,78 +341,23 @@ export function createUnifiedRoomBlueprintRegistry(
 } {
   const engine = createAtlasUnifiedStore(dataDir, opts);
   const cache = new Map<RoomPath, RoomBlueprintStore>();
-  let migrationDone = false;
-  let migrationPromise: Promise<void> | null = null;
-
-  const ensureMigrated = async (): Promise<void> => {
-    if (migrationDone) return;
-    if (!migrationPromise) {
-      migrationPromise = (async () => {
-        await engine.ready();
-        await engine.migrateLegacyJson(dataDir);
-        migrationDone = true;
-      })().finally(() => {
-        migrationPromise = null;
-      });
-    }
-    await migrationPromise;
-  };
 
   return {
     engine,
-    ready: ensureMigrated,
+    ready: () => engine.ready(),
     getStore(roomPath?: string): RoomBlueprintStore {
       const norm = normalizeRoomPath(roomPath || DEFAULT_ROOM_PATH);
       const existing = cache.get(norm);
       if (existing) return existing;
-      const base = createUnifiedRoomBlueprintStore(engine, norm);
-      const wrapped: RoomBlueprintStore = {
-        hasInFlightWrites: base.hasInFlightWrites,
-        async readRevision() {
-          await ensureMigrated();
-          return base.readRevision();
-        },
-        async writeRevision(rev: number) {
-          await ensureMigrated();
-          return base.writeRevision(rev);
-        },
-        async readBlueprint() {
-          await ensureMigrated();
-          return base.readBlueprint();
-        },
-        async writeBlueprint(bp: unknown) {
-          await ensureMigrated();
-          return base.writeBlueprint(bp);
-        },
-        async applyEntityOps(ops: RoomEntityOp[]) {
-          await ensureMigrated();
-          return base.applyEntityOps ? base.applyEntityOps(ops) : base.readRevision();
-        },
-        async recordHistory(action, hOpts) {
-          await ensureMigrated();
-          return base.recordHistory(action, hOpts);
-        },
-        async listHistory(hOpts) {
-          await ensureMigrated();
-          return base.listHistory(hOpts);
-        },
-        async rollbackToVersion(version, actor) {
-          await ensureMigrated();
-          return base.rollbackToVersion(version, actor);
-        },
-        async rollbackNodeToVersion(nodeId, version, rOpts) {
-          await ensureMigrated();
-          return base.rollbackNodeToVersion!(nodeId, version, rOpts);
-        },
-      };
-      cache.set(norm, wrapped);
-      return wrapped;
+      const store = createUnifiedRoomBlueprintStore(engine, norm);
+      cache.set(norm, store);
+      return store;
     },
     cachedCount(): number {
       return cache.size;
     },
     async listPersistedRooms(): Promise<string[]> {
-      await ensureMigrated();
+      await engine.ready();
       return engine.listRooms();
     },
     async close(): Promise<void> {

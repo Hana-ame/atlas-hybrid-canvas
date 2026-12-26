@@ -50,9 +50,3 @@ test('NEW-4 LOCK: deprecated server/pdfUnpack.ts and /api/pdf/* stub are fully r
   assert.ok(!/from\s+['"]\.\/pdfUnpack['"]/.test(serverSrc));
   assert.ok(!serverSrc.includes("app.all('/api/pdf/*'"));
 });
-
-test('AC-P1-5 LOCK: fileStore.ts propagates persist errors instead of swallowing them', () => {
-  const storeSrc = read('../server/storage/fileStore.ts');
-  assert.ok(storeSrc.includes('throw err;'));
-  assert.ok(storeSrc.includes('writeChain = nextWrite.catch(() => {});'));
-});
