@@ -177,7 +177,7 @@ export function computeTopologicalOrder(
 
 /**
  * 一次性隔离 Web Worker 执行引擎：
- * 同时兼容单按钮短脚本与统一控件脚本（vars.contents / on / onSubmit / emit / broadcast / widgets / canvas）
+ * 同时兼容旧房间统一控件脚本（vars.contents 只读回退 / on / onSubmit / emit / broadcast / widgets / canvas）
  */
 /**
  * 构造控件脚本运行时引导代码（前后端共享协议：`vars`/`on`/`onChange`/`onSubmit`/`emit`/`widgets`/`edges`/`canvas`）。

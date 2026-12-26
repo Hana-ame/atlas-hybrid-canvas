@@ -101,7 +101,7 @@ export function EsmPluginBlock({
     if (!trimmedEntry) return;
     setJsonData(null);
     setStatus('blocked');
-    setMessage('已禁用主窗口 ESM 动态加载以隔离 sessionStorage 凭据；请改用声明式 vars.contents 卡片');
+    setMessage('已禁用主窗口 ESM 动态加载以隔离 sessionStorage 凭据；请改用声明式组件卡片');
   }, [trimmedEntry]);
 
   // 模式 B：纯数据 / JSON API 型插件（直连 /pi/dsh/api/*）

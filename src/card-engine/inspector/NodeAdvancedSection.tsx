@@ -87,7 +87,7 @@ export function NodeAdvancedSection({
           className="w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
         />
         <div className="flex items-center justify-between text-[10px] text-slate-400">
-          <span>按钮点击写 on('编号', ...)，输入变化写 onChange([...], ...)；后端可用时执行 /fn，静态页回退到隔离 Worker。</span>
+          <span>按钮点击写 on('编号', ...)，输入变化写 onChange([...], ...)；后端可用时执行 /fn，纯静态页面在浏览器内隔离运行。</span>
           {scriptDirty && <span className="shrink-0 text-amber-600">有未保存修改</span>}
         </div>
       </div>

@@ -366,7 +366,7 @@ export interface BlueprintNode {
   body: string;
   category?: string;
   color: string;
-  /** 控件脚本：可动态产出 vars.contents（含文本/按钮/输入框/行排布），支持 on/onSubmit/emit/broadcast/widgets/canvas */
+  /** 控件统一脚本：只处理变量与事件（on/onSubmit/emit/broadcast/widgets/canvas），界面由 defaultVars.contents 声明 */
   script?: string;
   /** UI 锁：锁定后不可拖拽/缩放/删除，但内部按钮与输入框仍可正常交互 */
   locked?: boolean;
