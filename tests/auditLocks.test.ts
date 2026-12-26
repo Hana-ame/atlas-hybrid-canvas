@@ -53,8 +53,8 @@ test('AUDIT-LOCK-1: delete_node 广播服务端钳制后的 rev，而非客户�
   let c1: WebSocket | null = null;
   let c2: WebSocket | null = null;
   try {
-    const a = await connectClient(`ws://127.0.0.1:${port}/ws?room=audit-lock&cid=client-a`);
-    const b = await connectClient(`ws://127.0.0.1:${port}/ws?room=audit-lock&cid=client-b`);
+    const a = await connectClient(`ws://127.0.0.1:${port}/ws/audit-lock?cid=client-a`);
+    const b = await connectClient(`ws://127.0.0.1:${port}/ws/audit-lock?cid=client-b`);
     c1 = a.ws;
     c2 = b.ws;
 

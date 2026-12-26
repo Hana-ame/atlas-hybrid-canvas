@@ -565,7 +565,7 @@ export function attachRoomServer(
       socket.destroy();
       return;
     }
-    const parsedRoom = extractRoomPathFromWsPathname(url.pathname, wsPath, url.searchParams.get('room'));
+    const parsedRoom = extractRoomPathFromWsPathname(url.pathname, wsPath);
     if (!parsedRoom.matched) {
       // 不归房间服务处理。只有在确实存在其他 upgrade 监听器时才让位；否则明确回 404 并关掉。
       if (httpServer.listenerCount('upgrade') > 1) return;

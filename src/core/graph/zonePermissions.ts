@@ -4,7 +4,7 @@
  *
  * 规则：
  * 1. 优先识别显式父容器归属（`node.parentZoneId`）：即使分区被拖动或节点偏移边界，ACL 依然强制生效，
- *    从结构上根治“把分区拖走绕过 ACL”的漏洞；同时兼容老蓝图的几何中心点包含判定。
+ *    从结构上根治“把分区拖走绕过 ACL”的漏洞（仅认显式 `parentZoneId` 归属）。
  * 2. 优先级：`admin` 角色始终拥有全部权限；否则按 `acl.users[actor]` → `acl.users[role]` → `acl.users['*']` → `acl.default` → 默认放行 (`true`)。
  * 3. 若节点同时受多个分区约束，所有分区规则取严格交集（任一分区拒绝即拒绝）。
  * 4. 非管理员尝试移动/缩放/删除带 ACL 策略的分区时，必须具备该分区写权限，防止借挪动容器绕过保护。
@@ -29,52 +29,19 @@ export interface ZoneAccessResult {
   };
 }
 
-export function isPointInZone(
-  px: number,
-  py: number,
-  zone: Pick<CanvasAnnotation, 'x' | 'y' | 'width' | 'height'>
-): boolean {
-  const x = Number(zone.x) || 0;
-  const y = Number(zone.y) || 0;
-  const w = Number(zone.width) || 0;
-  const h = Number(zone.height) || 0;
-  if (w <= 0 || h <= 0) return false;
-  return px >= x && px <= x + w && py >= y && py <= y + h;
-}
-
 export function findAclZonesForNode(
-  node: Pick<BlueprintNode, 'x' | 'y' | 'width' | 'height' | 'parentZoneId'>,
+  node: Pick<BlueprintNode, 'parentZoneId'>,
   annotations: Record<string, CanvasAnnotation> | Iterable<CanvasAnnotation>
 ): CanvasAnnotation[] {
-  const cx = (Number(node.x) || 0) + (Number(node.width) || 0) / 2;
-  const cy = (Number(node.y) || 0) + (Number(node.height) || 0) / 2;
+  const explicitZoneId = typeof node.parentZoneId === 'string' ? node.parentZoneId.trim() : '';
+  if (!explicitZoneId) return [];
   const list =
     Symbol.iterator in Object(annotations)
       ? Array.from(annotations as Iterable<CanvasAnnotation>)
       : Object.values(annotations as Record<string, CanvasAnnotation>);
 
-  const matched: CanvasAnnotation[] = [];
-  const seen = new Set<string>();
-
-  // 1. 显式父容器优先（无论当前坐标是否偏移，只要显式归属该 ACL 分区即强制受控）
-  const explicitZoneId = typeof node.parentZoneId === 'string' ? node.parentZoneId.trim() : '';
-  if (explicitZoneId) {
-    const parentZone = list.find((ann) => ann && ann.id === explicitZoneId && ann.acl);
-    if (parentZone) {
-      matched.push(parentZone);
-      seen.add(parentZone.id);
-    }
-  }
-
-  // 2. 兼容老蓝图：几何中心落入的 ACL 分区同样生效（多分区取严格交集）
-  for (const ann of list) {
-    if (!ann || !ann.acl || seen.has(ann.id)) continue;
-    if (isPointInZone(cx, cy, ann)) {
-      matched.push(ann);
-      seen.add(ann.id);
-    }
-  }
-  return matched;
+  const parentZone = list.find((ann) => ann && ann.id === explicitZoneId && ann.acl);
+  return parentZone ? [parentZone] : [];
 }
 
 export function getZoneChildNodeIds(

@@ -5,18 +5,13 @@
  * v98/v143 独立测试：
  * 1. agentOps 仍校验 contents 图片 URL，同时放行受信任的自定义按钮脚本；
  * 2. CRDT minBaseRevById 同时抬高顶层 rev 与变更字段 fieldRevs，且不得反向降低 rev；
- * 3. fileStore 冷启动并发水合后，随后写入的新蓝图不会被迟到的磁盘水合覆盖。
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { applyAgentOperations } from '../src/core/runtime/agentOps.ts';
 import { computeRecordDiff, mergeRecordFieldsLWW } from '../src/core/sync/crdt.ts';
 import { createSeedBlueprint } from '../src/core/templates/seedBlueprint.ts';
-import { createRoomBlueprintStoreRegistry } from '../server/storage/fileStore.ts';
 
 test('独立B：update_widget 路径拒绝不安全 contents URL 并放行受信任按钮脚本', () => {
   const seed = createSeedBlueprint();
@@ -61,34 +56,6 @@ test('独立C：minBaseRevById 抬高顶层 rev 与字段戳，且不会反向�
 
   const unchanged = computeRecordDiff(after, after, 'self', () => 999);
   assert.equal(unchanged.upserts.length, 0, '未变更记录不应因外部下限而广播');
-});
-
-test('独立D：fileStore 冷启动并发读取后，新写入不会被迟到水合覆盖', async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-v98-independent-'));
-  try {
-    const initial = { version: 1, chunkSize: 512, nodes: { a: { id: 'a' } }, annotations: {}, edges: {} };
-    const writer = createRoomBlueprintStoreRegistry(tmpDir).getStore('race-room');
-    await writer.writeBlueprint(initial);
-    await writer.writeRevision(3);
-
-    // 新 registry 首次访问触发磁盘水合；并发读取必须共享同一次 in-flight Promise
-    const reader = createRoomBlueprintStoreRegistry(tmpDir).getStore('race-room');
-    const cold = await Promise.all([reader.readBlueprint(), reader.readBlueprint(), reader.readBlueprint(), reader.readRevision()]);
-    assert.deepEqual(cold[0], initial);
-    assert.deepEqual(cold[1], initial);
-    assert.deepEqual(cold[2], initial);
-    assert.equal(cold[3], 3);
-
-    const replacement = { version: 2, chunkSize: 512, nodes: { b: { id: 'b' } }, annotations: {}, edges: {} };
-    await reader.writeBlueprint(replacement);
-    await reader.writeRevision(9);
-
-    const recheck = createRoomBlueprintStoreRegistry(tmpDir).getStore('race-room');
-    assert.deepEqual(await recheck.readBlueprint(), replacement, '后写入的蓝图不得被冷启动水合回退');
-    assert.equal(await recheck.readRevision(), 9, '后写入的 revision 不得丢失');
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true });
-  }
 });
 
 test('独立E：同名字段的显式字段戳优先于对方记录级回退，墓碑仍按 rev 裁决', () => {

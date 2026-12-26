@@ -108,7 +108,7 @@ class Client {
 
 async function connect(port: number, room: string, cid: string): Promise<Client> {
   const ws = new WebSocket(
-    `ws://127.0.0.1:${port}/ws?room=${encodeURIComponent(room)}&cid=${encodeURIComponent(cid)}`
+    `ws://127.0.0.1:${port}/ws/${room.split('/').map(encodeURIComponent).join('/')}?cid=${encodeURIComponent(cid)}`
   );
   // 关键：在等待 open 之前就构造 Client，让 message 监听在连接建立的第一刻到位。
   const client = new Client(ws);
@@ -260,7 +260,7 @@ test('roomServer: 缺少 room 或 cid 的握手被拒绝', async (t) => {
   await assert.rejects(
     () =>
       new Promise<void>((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=only-room`);
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/only-room`);
         ws.once('open', () => {
           ws.close();
           resolve();
@@ -616,7 +616,7 @@ test('roomServer: WS 握手走 resolveClientIp（优先 CF-Connecting-IP，垃�
   });
 
   const sendRpcWithHeaders = async (headers: Record<string, string>) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=ip-test&cid=c1`, { headers });
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/ip-test?cid=c1`, { headers });
     const client = new Client(ws);
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());
@@ -661,8 +661,8 @@ test('focus_node broadcasts peer_focus to other peers in the same room', async (
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  const wsA = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?room=focus-room&cid=alice`);
-  const wsB = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?room=focus-room&cid=bob`);
+  const wsA = new WebSocket(`ws://127.0.0.1:${addr.port}/ws/focus-room?cid=alice`);
+  const wsB = new WebSocket(`ws://127.0.0.1:${addr.port}/ws/focus-room?cid=bob`);
   const clientA = new Client(wsA);
   const clientB = new Client(wsB);
   try {

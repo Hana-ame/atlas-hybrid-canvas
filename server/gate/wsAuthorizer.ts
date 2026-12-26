@@ -63,11 +63,7 @@ export function createWsUpgradeAuthorizer(
     let targetRoom = 'default';
     try {
       const parsedUrl = new URL(req.url || '/', 'http://localhost');
-      const extracted = extractRoomPathFromWsPathname(
-        parsedUrl.pathname,
-        '/ws',
-        parsedUrl.searchParams.get('room')
-      );
+      const extracted = extractRoomPathFromWsPathname(parsedUrl.pathname, '/ws');
       if (extracted.matched && extracted.roomPath) {
         targetRoom = extracted.roomPath;
       }

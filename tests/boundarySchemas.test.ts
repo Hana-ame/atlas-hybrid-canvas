@@ -7,13 +7,11 @@ import {
   parseClientId,
   parseEdgeId,
   parseNodeId,
-  parsePersistedBlueprintFile,
-  parsePersistedHistoryList,
   parseRemoteBlueprintEnvelope,
   parseWireMessage,
 } from '../src/core/boundarySchemas.ts';
 import { DEFAULT_ROOM_PATH, normalizeRoomPath } from '../src/core/sync/roomPath.ts';
-import { roomPathToFileKey } from '../server/storage/fileStore.ts';
+import { roomPathToFileKey } from '../server/storage/storageUtils.ts';
 
 test('Branded ID parsers reject empty, oversized, non-string, and prototype-pollution keys', () => {
   assert.equal(parseNodeId('node-1'), 'node-1');
@@ -102,36 +100,6 @@ test('parseBinaryRpcMeta() and isVersionedRecord() enforce strict boundary invar
   assert.equal(isVersionedRecord({ id: 'n1', rev: 1, cid: 'c1' }), true);
   assert.equal(isVersionedRecord({ id: 'n1', rev: Number.NaN, cid: 'c1' }), false);
   assert.equal(isVersionedRecord({ id: 'n1', rev: 1, cid: 'c1', huge: 'a'.repeat(600 * 1024) }), false);
-});
-
-test('parsePersistedBlueprintFile() and parsePersistedHistoryList() safely hydrate disk JSON', () => {
-  assert.equal(parsePersistedBlueprintFile(null), null);
-  assert.equal(parsePersistedBlueprintFile([1, 2, 3]), null);
-
-  const snap = parsePersistedBlueprintFile({
-    roomPath: ' team/design ',
-    revision: 7.9,
-    blueprint: { nodes: {} },
-    updatedAt: 1700000000000,
-  });
-  assert.ok(snap);
-  assert.equal(snap.roomPath, 'team/design');
-  assert.equal(snap.revision, 7);
-  assert.equal(snap.updatedAt, 1700000000000);
-
-  const history = parsePersistedHistoryList(
-    [
-      null,
-      { version: 'bad', ts: 1 },
-      { version: 1, ts: 100, action: 'publish', actor: 'admin', summary: 'init', blueprint: {} },
-      { version: 2, ts: 200, action: 'unknown_action', actor: 123, summary: 456, blueprint: {} },
-    ],
-    50
-  );
-  assert.equal(history.length, 2);
-  assert.equal(history[0].action, 'publish');
-  assert.equal(history[1].action, 'collab');
-  assert.equal(history[1].actor, 'system');
 });
 
 test('parseAgentOperation() validates op discriminant and strips prototype-pollution keys in defaultVars', () => {

@@ -23,7 +23,7 @@ import { buildGhostOverlayEdges, buildGhostOverlayNodes } from '../src/core/runt
 import { applyAgentOperations, getAgentToolSchema, listAgentTemplates, summarizeBlueprintForAgent } from '../src/core/runtime/agentOps.ts';
 import { createCanvasStore } from '../src/store/canvasStore.ts';
 import { registerAgentRoutes } from '../server/routes/agentRoutes.ts';
-import { createRoomBlueprintStoreRegistry } from '../server/storage/fileStore.ts';
+import { createUnifiedRoomBlueprintRegistry } from '../server/storage/unifiedStore.ts';
 import type { BlueprintEdge, BlueprintNode, CanvasAnnotation } from '../src/core/types.ts';
 
 function makeNode(id: string, overrides: Partial<BlueprintNode> = {}): BlueprintNode {
@@ -143,8 +143,9 @@ test('explicit parentZoneId enforces container ACL even when node coordinates ar
   assert.equal(aliceOnExplicit.canWrite, true);
   assert.equal(aliceOnExplicit.canRun, true);
 
-  const guestOnLegacy = evaluateZoneAccess(legacyInside, { [zone.id]: zone }, { actor: 'bob', role: 'member' });
-  assert.equal(guestOnLegacy.canWrite, false);
+  // 未显式绑定 parentZoneId 的节点不再受几何中心旧版回退约束
+  const guestOnUnbound = evaluateZoneAccess(legacyInside, { [zone.id]: zone }, { actor: 'bob', role: 'member' });
+  assert.equal(guestOnUnbound.canWrite, true);
 
   assert.equal(canMutateZoneAnnotation(zone, { actor: 'bob', role: 'member' }), false);
   assert.equal(canMutateZoneAnnotation(zone, { actor: 'alice', role: 'member' }), true);
@@ -207,7 +208,7 @@ test('canvasStore manages ghostDiff transitions cleanly', () => {
 
 test('POST /api/rooms/:room/commands supports dryRun ghostDiff, revision commit, and 409 conflict', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-cmd-test-'));
-  const registry = createRoomBlueprintStoreRegistry(tmpDir);
+  const registry = createUnifiedRoomBlueprintRegistry(tmpDir);
   const app = express();
   app.use(express.json());
 
@@ -281,6 +282,7 @@ test('POST /api/rooms/:room/commands supports dryRun ghostDiff, revision commit,
     assert.equal(conflictResp.status, 409);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await registry.close();
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });

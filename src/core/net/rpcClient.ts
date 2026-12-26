@@ -48,7 +48,11 @@ export class RpcClient {
     let target = url;
     try {
       const u = new URL(url);
-      if (!u.searchParams.get('room')) u.searchParams.set('room', '__rpc__');
+      const basePath = u.pathname.replace(/\/+$/, '');
+      if (basePath === '/ws') {
+        u.pathname = '/ws/__rpc__';
+      }
+      u.searchParams.delete('room');
       if (!u.searchParams.get('cid')) u.searchParams.set('cid', `rpc-${Math.random().toString(36).slice(2, 10)}`);
       target = u.toString();
     } catch {

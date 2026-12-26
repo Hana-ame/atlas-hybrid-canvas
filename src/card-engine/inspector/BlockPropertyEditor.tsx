@@ -16,7 +16,6 @@ interface BlockPropertyEditorProps {
   path: FlowPath;
   rowLength: number;
   canMergeUp: boolean;
-  isLegacyBody: boolean;
   suggestedName?: string;
   onPatchBlock: (patch: Record<string, unknown>, debounceHistory?: boolean) => void;
   onDuplicate?: () => void;
@@ -27,7 +26,6 @@ interface BlockPropertyEditorProps {
 
 export function BlockPropertyEditor({
   block,
-  isLegacyBody,
   suggestedName,
   onPatchBlock,
   onDuplicate,
@@ -324,7 +322,7 @@ export function BlockPropertyEditor({
           onChange={(e) => onPatchBlock({ name: e.target.value.trim() }, true)}
           className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500"
         />
-        {!isLegacyBody && type !== 'text' && type !== 'button' && onDuplicate && (
+        {type !== 'text' && type !== 'button' && onDuplicate && (
           <button
             type="button"
             onClick={onDuplicate}
@@ -335,7 +333,7 @@ export function BlockPropertyEditor({
         )}
       </div>
 
-      {!isLegacyBody && type === 'button' && (
+      {type === 'button' && (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           {type === 'button' ? (
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
